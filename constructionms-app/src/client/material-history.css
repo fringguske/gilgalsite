@@ -97,3 +97,4 @@
 .mh-batches small { color: #5c6d64; }
 .mh-batch-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 .mh-hint { margin: -.3rem 0 .7rem; color: #5c6d64; font-size: .9rem; }
+.mh-flag.mh-tag { display: inline-block; cursor: help; }

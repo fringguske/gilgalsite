@@ -214,7 +214,7 @@ function RecordsPanel(props: {
           <td><strong>{entry.material ?? 'Payment'}</strong>{movementLines(entry, site.id).map(line => <small key={line}>{line}</small>)}</td>
           <td>{[entry.supplier, entry.reference, entry.vehicle, entry.person].filter(Boolean).join(', ')}</td>
           <td>{entry.notes}
-            {entry.needsReview && !entry.voidedAt && <span className="mh-flag">Check: {entry.reviewNote ?? 'marked for review'}</span>}
+            {entry.needsReview && !entry.voidedAt && <span className="mh-flag mh-tag" title={entry.reviewNote ?? undefined}>To check</span>}
             {entry.voidedAt && <span className="mh-flag">Voided: {entry.voidReason}</span>}
             {entry.updatedAt && <small>Changed by {entry.updater}: {entry.changeReason}</small>}</td>
           <td className="mh-row-actions">
@@ -594,7 +594,7 @@ function PlanTable({ rows, sites }: { rows: ImportPlan['rows']; sites: Site[] })
         row.transferredOut && `Sent ${row.transferredOut} ${row.unit} to ${name(row.counterpartProjectId) || row.counterpart}`,
         row.transferredIn && `Came in ${row.transferredIn} ${row.unit} from ${row.counterpart}`, row.ordered && `Ordered ${row.ordered} ${row.unit}`, row.paid && `Paid KES ${row.paid}`]
         .filter(Boolean).map(text => <small key={String(text)}>{text}</small>)}</td>
-      <td>{row.notes}{row.needsReview && <span className="mh-flag">Check: {row.reviewNote}</span>}</td>
+      <td>{row.notes}{row.needsReview && <span className="mh-flag mh-tag" title={row.reviewNote ?? undefined}>To check</span>}</td>
     </tr>)}</tbody></table></div>
 }
 
