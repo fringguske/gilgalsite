@@ -642,6 +642,8 @@ export const materialHistoryApi = {
     request<{ id: number }>(`/material-history/${entryId}/restore`, { method: 'POST', body: { reason } }),
   voidBatch: (batch: string | null, projectId: number | null, reason: string) =>
     request<{ voided: number }>('/material-history/batches/void', { method: 'POST', body: { batch, projectId, reason } }),
+  restoreBatch: (batch: string | null, projectId: number | null, reason: string) =>
+    request<{ restored: number }>('/material-history/batches/restore', { method: 'POST', body: { batch, projectId, reason } }),
   rename: (rename: HistoryRename) =>
     request<{ updated: number }>('/material-history/rename', { method: 'POST', body: rename }),
   revisions: (entryId: number, signal?: AbortSignal) =>

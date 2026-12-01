@@ -200,6 +200,8 @@ export interface HistoryBatch {
   recorder: string
   active: number
   voided: number
+  /** Buildings this import added records to. */
+  buildings: string[]
 }
 
 export interface MaterialHistory {
@@ -229,8 +231,18 @@ export interface HistoryRevision {
   changes: { field: string; before: unknown; after: unknown }[]
 }
 
+const issueLabels: Record<string, string> = {
+  date: 'Record date', material: 'Material', unit: 'Unit', ordered: 'Ordered', received: 'Received', used: 'Used',
+  transferredIn: 'Transferred in', transferredOut: 'Transferred out', paid: 'Paid (KES)', counterpartProjectId: 'Sent to building',
+  counterpart: 'Other place', supplier: 'Supplier', reference: 'Reference', vehicle: 'Vehicle', person: 'Person', notes: 'Notes',
+  reviewNote: 'What needs checking', sourceRef: 'Source', projectId: 'Building', reason: 'Reason', factor: 'Multiply by',
+  toMaterial: 'New name', toUnit: 'Unit',
+}
+
+/** "Received: Enter a positive number…", using the field name a person sees on the form. */
 export function historyIssue(issue: { path: readonly PropertyKey[]; message: string }) {
-  return [issue.path.join('.'), issue.message].filter(Boolean).join(' — ')
+  const field = issue.path.map(String).filter(part => !/^\d+$/.test(part)).at(-1)
+  return field ? `${issueLabels[field] ?? field}: ${issue.message}` : issue.message
 }
 
 const unitWords: Record<string, string> = {

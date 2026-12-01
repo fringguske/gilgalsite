@@ -41,7 +41,7 @@ export function HistoryStockSummary({ currentUser }: { currentUser: CurrentUser 
     </header>
     <div className="mh-stock-grid">{buildings.map(building => <article key={building.projectId}>
       <h3>{building.projectName}</h3>
-      <small>{building.waiting.length} {building.waiting.length === 1 ? 'material' : 'materials'}{building.review ? ` · ${building.review} records to check` : ''}</small>
+      <small>{building.waiting.length} {building.waiting.length === 1 ? 'material' : 'materials'}{building.review ? `, ${building.review} records to check` : ''}</small>
       <ul>{building.waiting.slice(0, 8).map(line => <li key={line.key}>
         <span>{line.material}</span><strong>{quantity(line.balance)} {line.unit}</strong>
         {line.openingPending && <small>Opening stock awaiting approval</small>}

@@ -103,7 +103,7 @@ function plainNumber(cell: SheetCell | undefined, scale = 3): string | null {
   return /^\d+(?:\.\d+)?$/.test(value) ? decimalText(Number(value), scale) : null
 }
 
-/** "230 bags" → 230 bags, "9 X 9 – 700 feet" → 700 ft, "16.36 tonnes" → 16.36 tonnes, 15.78 → 15.78. */
+/** Reads "230 bags" as 230 bags, "9 X 9 – 700 feet" as 700 ft, "16.36 tonnes" as 16.36 tonnes and 15.78 as 15.78. */
 function amount(cell: SheetCell | undefined): { quantity: string; unit: string | null } | null {
   const number = plainNumber(cell)
   if (number !== null) return { quantity: number, unit: null }
@@ -176,7 +176,7 @@ function readDate(cell: SheetCell | undefined, usualYear: number | null): { date
   return { date, note, year }
 }
 
-/** "TIMBER 3 X 2" → "Timber 3 x 2", "SIKA BAR(WATER BAR)" → "Sika bar (water bar)", D-bars stay "D12". */
+/** Writes "TIMBER 3 X 2" as "Timber 3 x 2" and "SIKA BAR(WATER BAR)" as "Sika bar (water bar)"; D-bars stay "D12". */
 export function tidyMaterial(raw: string, category = ''): string {
   let name = raw.replace(/\s+/g, ' ').trim()
   if (name === name.toUpperCase() && /[A-Z]{3}/.test(name)) name = name.toLowerCase()
@@ -378,7 +378,7 @@ export function parseRegister(sheet: Sheet): ParsedSheet {
       person: text(get(cells, 'person')) || null,
       notes,
       review,
-      sourceRef: [`Row ${sheetRow}`, image && `photo ${image}${entry ? ` #${entry}` : ''}`].filter(Boolean).join(' · '),
+      sourceRef: [`Workbook row ${sheetRow}`, image && `photo ${image}${entry ? ` entry ${entry}` : ''}`].filter(Boolean).join(', '),
     }
     if (movement === 'Other') {
       skipped.push({ sheetRow, reason: 'Not a material movement', summary: describe(row) })
@@ -416,7 +416,7 @@ export function parseRegister(sheet: Sheet): ParsedSheet {
 
 function describe(row: ParsedRow) {
   return [row.date ?? 'no date', row.place, row.material, row.quantity && `${row.quantity} ${row.unit ?? ''}`.trim(), row.notes[0]]
-    .filter(Boolean).join(' · ')
+    .filter(Boolean).join(', ')
 }
 
 const aliasRules: { place: RegExp; project: RegExp }[] = [

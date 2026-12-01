@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import {
-  historyBatchLimit, historyImportLimit, historyIssue, historyLineSchema, historyPageSize, historyQuantityKeys,
+  historyImportLimit, historyIssue, historyLineSchema, historyPageSize, historyQuantityKeys,
   historyUpdateSchema, historyWriters, todayInKenya,
   type HistoryBalanceWithStock, type HistoryEntry, type HistoryLine, type HistoryRevision, type MaterialHistory,
 } from '@/ConstructionMS.Application/DTOs/Projects/MaterialHistory'
@@ -23,7 +23,7 @@ const fieldLabels = {
   date: 'Record date', material: 'Material', unit: 'Unit', received: 'Received', used: 'Used', ordered: 'Ordered',
   transferredIn: 'Transferred in', transferredOut: 'Transferred out', paid: 'Paid (KES)', supplier: 'Supplier',
   reference: 'Order, receipt or delivery no.', vehicle: 'Vehicle', person: 'Person', notes: 'Notes / work area',
-  counterpart: 'Other place (from / to)', reviewNote: 'What needs checking',
+  counterpart: 'Other place (if not one of our buildings)', reviewNote: 'What needs checking',
 } as const
 type TextKey = keyof typeof fieldLabels
 const quantityFields = ['received', 'used', 'transferredOut', 'transferredIn', 'ordered'] as const
@@ -34,9 +34,20 @@ const template = 'data:text/csv;charset=utf-8,' + encodeURIComponent(
   + 'Gilgal 3,2026-07-17,Transferred out,D12,pcs,20,SNEP HQ,,,,,Collins,\r\n')
 
 function display(value: string | null, money = false) {
-  if (value === null || value === undefined) return '—'
+  if (value === null || value === undefined) return ''
   const decimalPlaces = money ? 2 : (value.split('.')[1] ?? '').replace(/0+$/, '').length
   return formatNumber(value, decimalPlaces)
+}
+
+/** Shows "2026-11-20" as "20 Nov 2026". */
+function day(value: string) {
+  const [year, month, date] = value.split('-').map(Number)
+  return new Date(Date.UTC(year!, month! - 1, date!)).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+}
+
+/** Older imports stored the source with a middle dot and a hash sign; show it as plain words. */
+function source(value: string) {
+  return value.replace(/^Row /, 'workbook row ').replace(/^Workbook row /, 'workbook row ').replace(' \u00b7 ', ', ').replace(/ #(\d+)$/, ' entry $1')
 }
 
 function message(error: unknown) { return error instanceof Error ? error.message : 'The request failed. Please try again.' }
@@ -59,9 +70,7 @@ export default function MaterialHistoryView({ currentUser, embedded = false }: {
   }
   const tabs: [Tab, string][] = [['balances', 'Balances'], ['records', 'Records'], ...(writer ? [['import', 'Import workbook'], ['add', 'Add a record']] as [Tab, string][] : [])]
   return <div className={embedded ? 'mh-view' : 'lav-view mh-view'}>
-    {!embedded && <header className="lav-page-head"><div><h1>Material history</h1>
-      <p>Paper records from before each building used the live store. Import the register, correct it to match the site,
-        then send the balances as opening stock so they appear in current stock.</p></div></header>}
+    {!embedded && <header className="lav-page-head"><div><h1>Material history</h1></div></header>}
     <div className="mh-toolbar">
       <label className="lav-field mh-building">Building
         <select value={building?.id ?? ''} disabled={busy || !sites.length} onChange={event => setParam('projectId', event.target.value)}>
@@ -134,27 +143,23 @@ function BalancesPanel({ data, site, user, writer, onReview, onChanged }: {
     </div>
     {data.balances.length === 0 ? <p>No material records for {site.name} yet. {writer && 'Use Import workbook to bring in the paper register.'}</p> : <>
       <div className="mh-callout">
-        <strong>How these balances reach current stock</strong>
-        <p>Balance = received + transferred in − used − transferred out, per material and unit. Count the store, correct the records
-          or enter the counted figure, then the Storekeeper sends it as opening stock. After the Supervisor verifies and the CEO approves,
-          it appears under current stock and every later delivery, issue and transfer is tracked live.</p>
+        <p>Balance = received + transferred in − used − transferred out, per material and unit.</p>
         {user.role === 'Storekeeper' && ready.length > 0
           && <Link className="lav-button primary" to={`/opening-positions?history=1&projectId=${site.id}`}>Send balances as opening stock</Link>}
-        {short.length > 0 && <p className="mh-warning">{short.length} {short.length === 1 ? 'material shows' : 'materials show'} more used or sent out than received.
-          Some deliveries are probably missing from the records, or the material is named or measured differently. Rename or convert it, or add the missing delivery.</p>}
+        {short.length > 0 && <p className="mh-warning">{short.length} {short.length === 1 ? 'material shows' : 'materials show'} more used or sent out than received.</p>}
       </div>
       <div className="mh-scroll" tabIndex={0} aria-label="Balances by material and unit">
         <table><thead><tr>{['Material', 'Unit', 'Received', 'Transferred in', 'Used', 'Transferred out', 'Balance by records', 'In current stock', ...(writer ? [''] : [])]
           .map((label, index) => <th scope="col" key={index}>{label}</th>)}</tr></thead>
           <tbody>{data.balances.map(line => <tr key={line.key} className={dec(line.balance).lt(0) ? 'mh-short' : undefined}>
-            <th scope="row">{line.material}<small>{line.records} {line.records === 1 ? 'record' : 'records'}{line.flagged ? ` · ${line.flagged} to check` : ''}{line.lastDate ? ` · last ${line.lastDate}` : ''}</small></th>
+            <th scope="row">{line.material}<small>{line.records} {line.records === 1 ? 'record' : 'records'}{line.flagged ? `, ${line.flagged} to check` : ''}{line.lastDate ? `, last on ${day(line.lastDate)}` : ''}</small></th>
             <td>{line.unit}</td>
             <td>{display(line.received)}</td><td>{display(line.transferredIn)}</td>
             <td>{display(line.used)}</td><td>{display(line.transferredOut)}</td>
             <td><strong>{display(line.balance)}</strong></td>
             <td>{line.inStock !== null ? <>{display(line.inStock)}<small>in the stock ledger</small></>
               : line.openingPending ? <small>Opening stock awaiting approval</small>
-                : line.catalog ? <small>Not yet · catalog: {line.catalog.name}</small>
+                : line.catalog ? <small>Not yet (catalog name: {line.catalog.name})</small>
                   : <small>Not in the material catalog</small>}</td>
             {writer && <td><button type="button" className="mh-link" onClick={() => setRenaming(line)}>Rename or convert</button></td>}
           </tr>)}</tbody></table>
@@ -205,17 +210,17 @@ function RecordsPanel(props: {
     {data.total === 0 ? <p>No records match.</p> : <div className="mh-scroll" tabIndex={0} aria-label="Records">
       <table><thead><tr>{['Date', 'Material and movement', 'Supplier, reference, vehicle', 'Notes', ''].map((label, index) => <th scope="col" key={index}>{label}</th>)}</tr></thead>
         <tbody>{data.entries.map(row => ({ ...row, canEdit: writer && row.canEdit })).map(entry => <tr key={entry.id} className={entry.voidedAt ? 'mh-voided' : undefined}>
-          <td>{entry.date ?? <span className="mh-flag">No date</span>}<small>{entry.sourceRef}</small></td>
+          <td>{entry.date ? day(entry.date) : <span className="mh-flag">No date</span>}</td>
           <td><strong>{entry.material ?? 'Payment'}</strong>{movementLines(entry, site.id).map(line => <small key={line}>{line}</small>)}</td>
-          <td>{[entry.supplier, entry.reference, entry.vehicle, entry.person].filter(Boolean).join(' · ') || '—'}</td>
-          <td>{entry.notes ?? '—'}
+          <td>{[entry.supplier, entry.reference, entry.vehicle, entry.person].filter(Boolean).join(', ')}</td>
+          <td>{entry.notes}
             {entry.needsReview && !entry.voidedAt && <span className="mh-flag">Check: {entry.reviewNote ?? 'marked for review'}</span>}
             {entry.voidedAt && <span className="mh-flag">Voided: {entry.voidReason}</span>}
             {entry.updatedAt && <small>Changed by {entry.updater}: {entry.changeReason}</small>}</td>
           <td className="mh-row-actions">
             <button type="button" className="mh-link" onClick={() => setOpen(entry)}>{entry.canEdit && !entry.voidedAt ? 'Edit' : 'Details'}</button>
             {entry.canEdit && entry.needsReview && !entry.voidedAt && <button type="button" className="mh-link" onClick={() => ask('Mark as checked',
-              `${entry.material ?? 'Record'} · ${entry.date ?? 'no date'}`, async text => {
+              `${entry.material ?? 'Record'}, ${entry.date ? day(entry.date) : 'no date'}`, async text => {
                 const { id, projectId, ...rest } = entry
                 const update = historyUpdateSchema.parse({ ...pickLine(rest), projectId, needsReview: false, reviewNote: null, reason: text })
                 await materialHistoryApi.update(id, update)
@@ -231,15 +236,37 @@ function RecordsPanel(props: {
     {data.total > historyPageSize && <div className="mh-actions"><button className="lav-button secondary" disabled={page === 1} onClick={() => props.onPage(page - 1)}>Previous</button>
       <span>Page {page} of {pages}</span>
       <button className="lav-button secondary" disabled={page >= pages} onClick={() => props.onPage(page + 1)}>Next</button></div>}
-    {writer && data.batches.length > 0 && <details className="mh-totals"><summary>Imports for {site.name}</summary>
-      <p>Undo a whole import, for example to replace an earlier, incomplete upload with the full register. Voided records stay visible under Voided.</p>
-      <ul className="mh-plain">{data.batches.map(batch => <li key={batch.batch ?? 'earlier'}>
-        <strong>{batch.batch ? `Import of ${batch.recordedAt.slice(0, 10)}` : 'Records added before imports were tracked'}</strong>
-        {' '}· {batch.active} active{batch.voided ? `, ${batch.voided} voided` : ''} · by {batch.recorder}{' '}
-        {batch.active > 0 && <button type="button" className="mh-link" onClick={() => ask(batch.batch ? 'Void this import' : `Void earlier records for ${site.name}`,
-          batch.batch ? 'Every record from this import is voided, in every building it reached.' : `All ${batch.active} records for ${site.name} that were added before imports were tracked are voided.`,
-          async text => { const result = await materialHistoryApi.voidBatch(batch.batch, batch.batch ? null : site.id, text); return `${result.voided} records voided.` })}>Void</button>}
-      </li>)}</ul>
+    {writer && data.batches.length > 0 && <details className="mh-totals" open={data.batches.some(batch => batch.batch === null && batch.active > 0)}>
+      <summary>Imports and earlier uploads for {site.name}</summary>
+      <p>Each workbook import is one line. Voiding an import voids its records in <strong>every building it reached</strong>.
+        Records added before imports were tracked, such as an earlier CSV upload, are a separate line for this building only.
+        Voided records stay visible under Voided and can be restored.</p>
+      <div className="mh-batches">{data.batches.map(batch => {
+        const earlier = batch.batch === null
+        const when = new Date(batch.recordedAt).toLocaleString('en-KE', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })
+        const reach = batch.buildings.join(', ')
+        const elsewhere = batch.buildings.filter(name => name !== site.name)
+        return <article key={batch.batch ?? 'earlier'} className={earlier ? 'earlier' : undefined}>
+          <div>
+            <strong>{earlier ? `Earlier records for ${site.name}` : `Workbook import of ${when}`}</strong>
+            <small>{earlier ? 'Added before imports were tracked, for example the first CSV upload' : `Imported by ${batch.recorder}. Added records to ${reach}.`}</small>
+            <small>{batch.active} active here{batch.voided ? `, ${batch.voided} voided` : ''}</small>
+          </div>
+          <div className="mh-batch-actions">
+            {batch.active > 0 && <button type="button" className="lav-button secondary" onClick={() => ask(
+              earlier ? `Void the ${batch.active} earlier records for ${site.name}` : 'Void this whole import',
+              earlier ? `Only the ${batch.active} records for ${site.name} that were added before imports were tracked are voided. Records from workbook imports are not touched.`
+                : `Every record from this import is voided in ${reach}${elsewhere.length ? `, not only in ${site.name}` : ''}. To remove an earlier upload instead, use the "Earlier records" line.`,
+              async text => { const result = await materialHistoryApi.voidBatch(batch.batch, earlier ? site.id : null, text); return `${result.voided} records voided.` })}>
+              {earlier ? `Void these ${batch.active} earlier records` : elsewhere.length ? `Void this import in all ${batch.buildings.length} buildings` : 'Void this import'}</button>}
+            {batch.voided > 0 && <button type="button" className="lav-button secondary" onClick={() => ask(
+              earlier ? `Restore earlier records for ${site.name}` : 'Restore this import',
+              `Brings back the records voided together most recently${earlier ? '' : ` in ${reach}`}. Records voided one at a time before that stay voided.`,
+              async text => { const result = await materialHistoryApi.restoreBatch(batch.batch, earlier ? site.id : null, text); return `${result.restored} records restored.` })}>
+              {earlier ? 'Restore these earlier records' : 'Restore this import'}</button>}
+          </div>
+        </article>
+      })}</div>
     </details>}
     {open && <EntryDialog entry={open} site={site} sites={sites} user={user} onClose={() => setOpen(null)} onSaved={text => { setOpen(null); props.onChanged(text) }}/>}
     {reason && <ReasonDialog title={reason.title} detail={reason.detail} preset={reason.preset} onClose={() => setReason(null)}
@@ -374,13 +401,14 @@ function EntryFields({ draft, onChange, sites, materials, chooseBuilding }: {
       {input('unit', { list: 'mh-unit', placeholder: 'e.g. bags', maxLength: 40 })}
     </div>
     <h3 className="mh-subhead">Quantities</h3>
+    <p className="mh-hint">Usually one box per record: Received for a delivery, Used for work on site, Transferred out or in for material moved between places.</p>
     <div className="mh-grid">
       {quantityFields.map(key => input(key, decimal))}
       {input('paid', decimal)}
     </div>
     <div className="mh-grid">
-      <label className="lav-field">Transferred to building<select value={draft.counterpartProjectId} onChange={event => set('counterpartProjectId', event.target.value)}>
-        <option value="">Not one of our buildings</option>
+      <label className="lav-field">Sent to which of our buildings<select value={draft.counterpartProjectId} onChange={event => set('counterpartProjectId', event.target.value)}>
+        <option value="">None</option>
         {sites.filter(site => String(site.id) !== draft.projectId).map(site => <option key={site.id} value={site.id}>{site.name}</option>)}
       </select></label>
       {input('counterpart', { maxLength: 150, placeholder: 'e.g. Mashawnet, SCA quarry' })}
@@ -414,8 +442,8 @@ function EntryDialog({ entry, site, sites, user, onClose, onSaved }: {
   const incoming = entry.projectId !== site.id
   return <Dialog title={editable ? 'Edit record' : 'Record details'} onClose={busy ? () => undefined : onClose} wide>
     <div className="mh-panel">
-      <p className="mh-meta">Entered by {entry.recorder} ({entry.recordedRole}) on {entry.recordedAt.slice(0, 10)}
-        {entry.sourceRef ? ` · ${entry.sourceRef}` : ''}{incoming ? ` · recorded at ${entry.projectName}` : ''}</p>
+      <p className="mh-meta">Entered by {entry.recorder} ({entry.recordedRole}) on {day(entry.recordedAt.slice(0, 10))}
+        .{entry.sourceRef ? ` From ${source(entry.sourceRef)}.` : ''}{incoming ? ` Recorded at ${entry.projectName}.` : ''}</p>
       {editable ? <form onSubmit={async event => {
         event.preventDefault()
         const parsed = historyUpdateSchema.safeParse({ ...lineFromDraft(draft, entry.sourceRef), reason })
@@ -440,8 +468,8 @@ function EntryDialog({ entry, site, sites, user, onClose, onSaved }: {
       <h3 className="mh-subhead">Change history</h3>
       {revisions === null ? <p role="status">Loading…</p> : revisions.length === 0 ? <p>No changes since it was entered.</p>
         : <ol className="mh-revisions">{revisions.map(item => <li key={item.id}>
-          <strong>{item.changedAt.slice(0, 16).replace('T', ' ')} · {item.changedBy} ({item.changedRole})</strong> — {item.reason}
-          <ul>{item.changes.map(change => <li key={change.field}>{change.field}: {String(change.before ?? '—')} → {String(change.after ?? '—')}</li>)}</ul>
+          <strong>{new Date(item.changedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}, {item.changedBy} ({item.changedRole})</strong>: {item.reason}
+          <ul>{item.changes.map(change => <li key={change.field}>{change.field} changed from {String(change.before ?? 'blank')} to {String(change.after ?? 'blank')}</li>)}</ul>
         </li>)}</ol>}
     </div>
   </Dialog>
@@ -561,10 +589,11 @@ function PlanTable({ rows, sites }: { rows: ImportPlan['rows']; sites: Site[] })
   const name = (id: number | null) => sites.find(site => site.id === id)?.name ?? ''
   return <div className="mh-scroll" tabIndex={0}><table><thead><tr>{['Row', 'Building', 'Date', 'Material', 'Movement', 'Notes'].map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead>
     <tbody>{rows.map((row, index) => <tr key={index}>
-      <td>{row.sheetRow}</td><td>{name(row.projectId)}</td><td>{row.date ?? '—'}</td><td>{row.material ?? 'Payment'}</td>
-      <td>{[row.received && `Received ${row.received}`, row.used && `Used ${row.used}`, row.transferredOut && `Out ${row.transferredOut} → ${name(row.counterpartProjectId) || row.counterpart}`,
-        row.transferredIn && `In ${row.transferredIn} ← ${row.counterpart}`, row.ordered && `Ordered ${row.ordered}`, row.paid && `Paid ${row.paid}`]
-        .filter(Boolean).map(text => <small key={String(text)}>{text} {text && !String(text).startsWith('Paid') ? row.unit : ''}</small>)}</td>
+      <td>{row.sheetRow}</td><td>{name(row.projectId)}</td><td>{row.date ? day(row.date) : ''}</td><td>{row.material ?? 'Payment'}</td>
+      <td>{[row.received && `Received ${row.received} ${row.unit}`, row.used && `Used ${row.used} ${row.unit}`,
+        row.transferredOut && `Sent ${row.transferredOut} ${row.unit} to ${name(row.counterpartProjectId) || row.counterpart}`,
+        row.transferredIn && `Came in ${row.transferredIn} ${row.unit} from ${row.counterpart}`, row.ordered && `Ordered ${row.ordered} ${row.unit}`, row.paid && `Paid KES ${row.paid}`]
+        .filter(Boolean).map(text => <small key={String(text)}>{text}</small>)}</td>
       <td>{row.notes}{row.needsReview && <span className="mh-flag">Check: {row.reviewNote}</span>}</td>
     </tr>)}</tbody></table></div>
 }
@@ -609,9 +638,6 @@ function EntryForm({ site, sites, materials, onSaved, onBusy }: {
   }
   return <section className="lav-panel mh-panel" aria-label="Add a record">
     <h2>Add a record for {site.name}</h2>
-    <p>Use the date on the paper record and fill in what you know. If delivery, use or payment happened on different days, add each on its own date.
-      For a transfer to another of our buildings, enter it here at the sending building with the quantity transferred out.
-      Up to {historyBatchLimit} records can also be imported at once from the Import workbook tab.</p>
     <form onSubmit={submit}><fieldset disabled={busy}>
       <EntryFields draft={draft} onChange={setDraft} sites={sites} materials={materials} chooseBuilding={false}/>
       <label className="lav-field">Receipt photo or PDF (optional, up to 4 MB)

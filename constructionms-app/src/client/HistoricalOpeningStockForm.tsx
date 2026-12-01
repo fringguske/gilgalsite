@@ -18,7 +18,7 @@ const statusText = {
 } as const
 
 function display(value: string | null): string {
-  return value === null ? '—' : formatNumber(value, dec(value).decimalPlaces())
+  return value === null ? '' : formatNumber(value, dec(value).decimalPlaces())
 }
 
 function errorMessage(error: unknown) {
@@ -128,7 +128,7 @@ export function HistoricalOpeningStockForm({ projects, today, saving, onSaving, 
               <td>{display(line.difference)}</td>
               <td>{ready ? <input type="number" aria-label={`Opening quantity for ${name}`} min="0.001"
                 max="999999999999999.999" step="0.001" required={line.include} disabled={!line.include || saving}
-                value={line.quantity} onChange={event => changeLine(index, { quantity: event.currentTarget.value })}/> : '—'}</td>
+                value={line.quantity} onChange={event => changeLine(index, { quantity: event.currentTarget.value })}/> : null}</td>
               <td>{line.catalog && <small>{line.catalog.name} ({line.catalog.unit})</small>}
                 {line.status === 'Ready' ? (line.used === null ? 'No usage recorded. Include after review.' : null) : statusText[line.status]}
                 {line.flagged > 0 && <small>{line.flagged} {line.flagged === 1 ? 'record' : 'records'} still to check</small>}</td>

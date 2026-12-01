@@ -90,3 +90,10 @@
 .mh-panel td .mh-link { white-space: nowrap; }
 .mh-records .mh-scroll { max-height: none; }
 .mh-records td:first-child { white-space: nowrap; }
+.mh-batches { display: grid; gap: .6rem; }
+.mh-batches article { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .6rem 1rem; padding: .75rem .9rem; border: 1px solid #d7e0db; background: #f8fbf9; }
+.mh-batches article.earlier { border-left: 3px solid #b86d3c; }
+.mh-batches article > div:first-child { display: grid; gap: .15rem; min-width: 0; }
+.mh-batches small { color: #5c6d64; }
+.mh-batch-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.mh-hint { margin: -.3rem 0 .7rem; color: #5c6d64; font-size: .9rem; }

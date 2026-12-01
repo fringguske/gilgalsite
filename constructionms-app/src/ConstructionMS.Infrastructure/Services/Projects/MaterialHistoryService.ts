@@ -83,9 +83,9 @@ const activeFingerprint = { target: [history.projectId, history.fingerprint], wh
 
 const identicalRecord = 'An identical active record already exists in that building. Change a detail such as the reference or notes, or void the other record first.'
 
-async function friendlyConflict<T>(work: Promise<T>): Promise<T> {
+async function friendlyConflict<T>(work: Promise<T>, conflict = identicalRecord): Promise<T> {
   try { return await work } catch (error) {
-    if (isUniqueViolation(error)) throw new InvalidOperationError(identicalRecord)
+    if (isUniqueViolation(error)) throw new InvalidOperationError(conflict)
     throw error
   }
 }
@@ -219,6 +219,9 @@ export class MaterialHistoryService {
       }).from(history).innerJoin(recorder, eq(recorder.id, history.recordedBy))
         .where(and(eq(history.projectId, projectId), or(isNull(history.importBatch), sql`${history.importBatch} like 'IMPORT-%'`)))
         .groupBy(history.importBatch).orderBy(sql`min(${history.recordedAt}) desc`)
+      const importIds = batches.map(item => item.batch).filter((item): item is string => item !== null)
+      const reach = importIds.length ? await tx.selectDistinct({ batch: history.importBatch, projectId: history.projectId })
+        .from(history).where(inArray(history.importBatch, importIds)) : []
       return {
         total: totals!.total,
         paid: paid?.paid ?? '0',
@@ -226,7 +229,11 @@ export class MaterialHistoryService {
         entries,
         balances,
         suppliers: suppliers.map(row => ({ supplier: row.supplier ?? 'Supplier not written', paid: row.paid ?? '0' })),
-        batches,
+        batches: batches.map(item => ({
+          ...item,
+          buildings: item.batch === null ? [visible.get(projectId)!]
+            : reach.filter(row => row.batch === item.batch).map(row => visible.get(row.projectId) ?? 'another building'),
+        })),
       }
     }, { isolationLevel: 'repeatable read', accessMode: 'read only' })
   }
@@ -354,6 +361,32 @@ export class MaterialHistoryService {
       request.batch === null ? isNull(history.importBatch) : eq(history.importBatch, request.batch),
     )).returning({ id: history.id })
     return { voided: voided.length }
+  }
+
+  /**
+   * Undoes the most recent bulk void of one import (everywhere) or of a building's earlier records.
+   * Records voided one by one before that stay voided.
+   */
+  async restoreBatch(actor: Actor, request: { batch: string | null; projectId: number | null; reason: string }) {
+    const visible = await this.visibleProjects(actor.id)
+    if (request.batch === null && request.projectId === null) {
+      throw new ArgumentError('Choose the import or the building whose earlier records should be restored.', 'batch')
+    }
+    MaterialHistoryService.require(visible, request.projectId)
+    const scope = and(
+      isNotNull(history.voidedAt),
+      inArray(history.projectId, request.projectId === null ? [...visible.keys()] : [request.projectId]),
+      request.batch === null ? isNull(history.importBatch) : eq(history.importBatch, request.batch),
+    )
+    const restored = await friendlyConflict(this.db.transaction(async tx => {
+      const [latest] = await tx.select({ at: sql<Date | null>`max(${history.voidedAt})`.mapWith(value => value ? new Date(value) : null) })
+        .from(history).where(scope)
+      if (!latest?.at) throw new InvalidOperationError('Nothing from this import is voided.')
+      return tx.update(history).set({
+        voidedAt: null, voidedBy: null, voidReason: null, ...this.changed(actor, `Restored: ${request.reason}`),
+      }).where(and(scope, eq(history.voidedAt, latest.at))).returning({ id: history.id })
+    }), 'Some of these records are already active again, for example because the workbook was imported again. Void the newer copy first, or leave this import voided.')
+    return { restored: restored.length }
   }
 
   /** Renames or converts one material across every building the person can see. */
