@@ -1,4 +1,5 @@
 import type { HistoryLine, MaterialHistory } from '@/ConstructionMS.Application/DTOs/Projects/MaterialHistory'
+import type { HistoricalOpeningStockLineDto } from '@/ConstructionMS.Application/DTOs/Controls/ControlWorkspaceDtos'
 import { apiConfig } from './config'
 import type {
   AssignedProject,
@@ -1024,6 +1025,8 @@ export const tasksApi = {
 export const openingPositionsApi = {
   list: (projectId?: number, signal?: AbortSignal) =>
     request<OpeningPosition[]>('/controls/opening-positions', { signal }, { projectId }),
+  fromHistory: (projectId: number, asOfDate: string, signal?: AbortSignal) =>
+    request<HistoricalOpeningStockLineDto[]>('/controls/opening-positions/from-history', { signal }, { projectId, asOfDate }),
   create: (payload: CreateOpeningPositionRequest, signal?: AbortSignal) =>
     request<OpeningPosition>('/controls/opening-positions', { method: 'POST', body: payload, signal }),
   verify: (id: number, approve: boolean, notes: string, signal?: AbortSignal) =>

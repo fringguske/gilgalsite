@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto'
-import { and, asc, count, desc, eq, exists, gt, gte, inArray, lt, lte, max, ne, not, or, sql, type AnyColumn, type SQL } from 'drizzle-orm'
+import { and, asc, count, desc, eq, exists, gt, gte, inArray, isNotNull, lt, lte, max, ne, not, or, sql, sum, type AnyColumn, type SQL } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import { DecimalPrecision } from '@/ConstructionMS.Application/Common/DecimalPrecisionAttribute'
 import {
@@ -19,6 +19,7 @@ import type {
   CreateOpeningPositionRequestDto,
   CreateOperationalPeriodRequestDto,
   CustodyCloseoutResponseDto,
+  HistoricalOpeningStockLineDto,
   MaterialIssueDisputeResolutionResponseDto,
   MaterialReturnResponseDto,
   OpeningPositionDecisionRequestDto,
@@ -59,6 +60,7 @@ import {
   controlledCorrectionDecisions,
   controlledCorrections,
   goodsReceipts,
+  historicalMaterialEntries,
   materialCustodyCloseoutDecisions,
   materialCustodyCloseouts,
   materialIssueDisputeResolutions,
@@ -167,6 +169,83 @@ export class ControlWorkspaceService implements IControlWorkspaceService {
           : undefined,
       projectId !== null ? eq(openingPositionBatches.projectId, projectId) : undefined)
     return await loadOpeningPositionsAsync(this.db, filter, { orderBy: [desc(openingPositionBatches.submittedAt)], limit: 250 })
+  }
+
+  async getHistoricalOpeningStockAsync(
+    actorUserId: number, actorRole: string, projectId: number, asOfDate: string,
+  ): Promise<HistoricalOpeningStockLineDto[]> {
+    await this.requireRoleAsync(actorUserId, actorRole, 'Storekeeper')
+    InputNormalizer.positiveInt(projectId, 'ProjectId')
+    const date = new Date(`${asOfDate}T00:00:00Z`)
+    if (Number.isNaN(date.valueOf()) || date.toISOString().slice(0, 10) !== asOfDate
+      || asOfDate <= '0001-01-01' || asOfDate > businessToday()) {
+      throw new ArgumentError('The opening-position date must be today or earlier.', 'AsOfDate')
+    }
+
+    return this.db.transaction(async tx => {
+      await this.requireProjectAccessAsync(tx, actorUserId, projectId)
+      const [activeProject] = await tx.select({ id: projects.id }).from(projects)
+        .where(and(eq(projects.id, projectId), eq(projects.status, 'Active')))
+      if (!activeProject) throw new KeyNotFoundError('The active project was not found.')
+      const history = historicalMaterialEntries
+      const materialName = sql<string>`lower(${history.material})`
+      const unitName = sql<string>`lower(${history.unit})`
+      const rows = await tx.select({
+        material: sql<string>`min(${history.material})`,
+        unit: sql<string>`min(${history.unit})`,
+        received: sum(history.received),
+        used: sum(history.used),
+      }).from(history).where(and(
+        eq(history.projectId, projectId),
+        lte(history.date, asOfDate),
+        or(isNotNull(history.received), isNotNull(history.used)),
+      )).groupBy(materialName, unitName).orderBy(asc(materialName), asc(unitName))
+      if (!rows.length) return []
+
+      const catalog = await tx.select({
+        id: materials.id, name: materials.name, unit: materials.unit,
+        alreadyTracked: or(
+          exists(tx.select({ id: stockBalances.id }).from(stockBalances)
+            .where(and(eq(stockBalances.projectId, projectId), eq(stockBalances.materialId, materials.id)))),
+          exists(tx.select({ id: stockLedgerEntries.id }).from(stockLedgerEntries)
+            .where(and(eq(stockLedgerEntries.projectId, projectId), eq(stockLedgerEntries.materialId, materials.id)))),
+          exists(tx.select({ id: openingInventoryLines.id }).from(openingInventoryLines)
+            .innerJoin(openingPositionBatches, eq(openingInventoryLines.openingPositionBatchId, openingPositionBatches.id))
+            .where(and(eq(openingPositionBatches.projectId, projectId), eq(openingInventoryLines.materialId, materials.id),
+              ne(openingPositionBatches.status, OpeningPositionStatuses.Rejected)))),
+        )!.mapWith(Boolean),
+      }).from(materials)
+
+      const combined = new Map<string, typeof rows[number]>()
+      for (const row of rows) {
+        const key = JSON.stringify([openingStockMaterialName(row.material), openingStockUnit(row.unit)])
+        const previous = combined.get(key)
+        combined.set(key, previous ? {
+          ...previous,
+          received: addRecordedQuantities(previous.received, row.received),
+          used: addRecordedQuantities(previous.used, row.used),
+        } : row)
+      }
+
+      return [...combined.values()].map(row => {
+        const difference = dec(row.received).minus(row.used ?? 0)
+        const name = openingStockMaterialName(row.material)
+        const matches = catalog.filter(item => openingStockMaterialName(item.name) === name)
+        const sameUnit = matches.filter(item => openingStockUnit(item.unit) === openingStockUnit(row.unit))
+        const [match] = sameUnit.length === 1 ? sameUnit : []
+        let status: HistoricalOpeningStockLineDto['status'] = 'Ready'
+        if (difference.lte(0)) status = 'NoPositiveBalance'
+        else if (difference.gt('999999999999999.999')) status = 'QuantityTooLarge'
+        else if (!matches.length || sameUnit.length > 1) status = 'CatalogMissing'
+        else if (!match) status = 'UnitMismatch'
+        else if (match.alreadyTracked) status = 'AlreadyTracked'
+        const item = match ?? (matches.length === 1 ? matches[0] : undefined)
+        return {
+          ...row, difference: difference.toString(), status,
+          catalog: item ? { id: item.id, name: item.name, unit: item.unit } : null,
+        }
+      })
+    }, { isolationLevel: 'repeatable read', accessMode: 'read only' })
   }
 
   async createOpeningPositionAsync(
@@ -1540,6 +1619,27 @@ async function hasStockHistoryAsync(db: DbExecutor, projectId: number, materialI
     .where(and(eq(stockBalances.projectId, projectId), inArray(stockBalances.materialId, materialIds)))
     .limit(1)
   return balance !== undefined
+}
+
+function openingStockMaterialName(value: string): string {
+  const name = value.trim().toLowerCase().replaceAll('-', ' ').replace(/\s+/g, ' ')
+    .replace(/(\d)\s*[x×]\s*(?=\d)/g, '$1x')
+  if (/^d\d+$/.test(name)) return `${name} metal bars`
+  return name === 'sika bar (water bar)' ? 'sika bar' : name
+}
+
+function openingStockUnit(value: string): string {
+  const unit = value.trim().toLowerCase()
+  const equivalents: Record<string, string> = {
+    bags: 'bag', rolls: 'roll', tonnes: 'tonne', litres: 'litre',
+    liter: 'litre', liters: 'litre', trips: 'trip', pcs: 'piece', pieces: 'piece',
+    feet: 'ft', foot: 'ft', sheets: 'sheet', lengths: 'length',
+  }
+  return equivalents[unit] ?? unit
+}
+
+function addRecordedQuantities(left: string | null, right: string | null): string | null {
+  return left === null && right === null ? null : dec(left).plus(right ?? 0).toString()
 }
 
 async function hasActiveCloseoutAsync(db: DbExecutor, materialIssueId: number): Promise<boolean> {

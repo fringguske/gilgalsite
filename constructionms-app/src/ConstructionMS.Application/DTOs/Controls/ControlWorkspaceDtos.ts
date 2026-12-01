@@ -27,6 +27,16 @@ export const CreateOpeningPositionRequestDto = dto({
 })
 export type CreateOpeningPositionRequestDto = InferDto<typeof CreateOpeningPositionRequestDto>
 
+export interface HistoricalOpeningStockLineDto {
+  material: string
+  unit: string
+  received: string | null
+  used: string | null
+  difference: string
+  catalog: { id: number; name: string; unit: string } | null
+  status: 'Ready' | 'NoPositiveBalance' | 'CatalogMissing' | 'UnitMismatch' | 'AlreadyTracked' | 'QuantityTooLarge'
+}
+
 export const OpeningPositionDecisionRequestDto = dto({
   approve: f.bool(),
   notes: f.string().required().stringLength(1_000, 3),

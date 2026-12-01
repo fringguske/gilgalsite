@@ -1,4 +1,4 @@
-import { UnauthorizedAccessError } from '@/ConstructionMS.Application/Common/Exceptions'
+import { ArgumentError, UnauthorizedAccessError } from '@/ConstructionMS.Application/Common/Exceptions'
 import {
   CorrectionDecisionRequestDto,
   CreateControlledCorrectionRequestDto,
@@ -29,6 +29,13 @@ export class ControlWorkspaceControllerImpl extends ControllerBase {
   async getOpeningPositions(): Promise<ActionResult> {
     const projectId = this.queryInt('projectId', { defaultValue: null })
     return this.ok(ApiResponse.ok(await this.controls.getOpeningPositionsAsync(this.actorId(), this.role(), projectId)))
+  }
+
+  async getHistoricalOpeningStock(): Promise<ActionResult> {
+    const projectId = this.queryInt('projectId', { defaultValue: null })
+    const asOfDate = this.queryDateOnly('asOfDate')
+    if (projectId === null || asOfDate === null) throw new ArgumentError('Choose a project and an opening-stock date.')
+    return this.ok(ApiResponse.ok(await this.controls.getHistoricalOpeningStockAsync(this.actorId(), this.role(), projectId, asOfDate)))
   }
 
   async createOpeningPosition(): Promise<ActionResult> {
@@ -158,6 +165,7 @@ export const ControlWorkspaceController: ControllerMetadata<ControlWorkspaceCont
       handler: c => c.getOpeningPositions(),
     },
     { method: 'POST', template: 'opening-positions', roles: ['Storekeeper', 'Finance Officer'], handler: c => c.createOpeningPosition() },
+    { method: 'GET', template: 'opening-positions/from-history', roles: ['Storekeeper'], handler: c => c.getHistoricalOpeningStock() },
     { method: 'POST', template: 'opening-positions/{id:long}/decision', roles: ['CEO'], handler: c => c.decideOpeningPosition() },
     { method: 'POST', template: 'opening-positions/{id:long}/verify', roles: ['Supervisor'], handler: c => c.verifyOpeningPosition() },
     { method: 'GET', template: 'custody/returns', handler: c => c.getMaterialReturns() },

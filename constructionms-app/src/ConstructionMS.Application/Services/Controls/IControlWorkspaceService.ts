@@ -7,6 +7,7 @@ import type {
   CreateOpeningPositionRequestDto,
   CreateOperationalPeriodRequestDto,
   CustodyCloseoutResponseDto,
+  HistoricalOpeningStockLineDto,
   MaterialIssueDisputeResolutionResponseDto,
   MaterialReturnResponseDto,
   OpeningPositionDecisionRequestDto,
@@ -23,6 +24,7 @@ import type {
 export interface IControlWorkspaceService {
   getCashAccountsAsync(actorUserId: number, actorRole: string, projectId?: number | null): Promise<CashAccountResponseDto[]>
   getOpeningPositionsAsync(actorUserId: number, actorRole: string, projectId?: number | null): Promise<OpeningPositionResponseDto[]>
+  getHistoricalOpeningStockAsync(actorUserId: number, actorRole: string, projectId: number, asOfDate: string): Promise<HistoricalOpeningStockLineDto[]>
   createOpeningPositionAsync(request: CreateOpeningPositionRequestDto, actorUserId: number, actorRole: string): Promise<OpeningPositionResponseDto>
   verifyOpeningPositionAsync(id: number, request: OpeningPositionDecisionRequestDto, actorUserId: number, actorRole: string): Promise<OpeningPositionResponseDto>
   decideOpeningPositionAsync(id: number, request: OpeningPositionDecisionRequestDto, actorUserId: number, actorRole: string): Promise<OpeningPositionResponseDto>

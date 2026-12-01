@@ -29,3 +29,48 @@
   .record-evidence-register article{grid-template-columns:1fr}
   .governance-evidence-result{align-items:stretch;flex-direction:column}
 }
+
+.opening-position-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .55rem;
+}
+
+.opening-history-table {
+  overflow: auto;
+  max-height: 32rem;
+  border: 1px solid #dce3e6;
+}
+
+.opening-history-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: .86rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.opening-history-table th,
+.opening-history-table td {
+  padding: .6rem .8rem;
+  text-align: left;
+  border-bottom: 1px solid #dce3e6;
+}
+
+.opening-history-table thead {
+  background: #f3f6f6;
+  white-space: nowrap;
+}
+
+.opening-history-table small {
+  display: block;
+  margin-bottom: .2rem;
+}
+
+.opening-history-table input[type="number"] {
+  min-width: 8rem;
+}
+
+.opening-history-table input[type="checkbox"] {
+  width: 1rem;
+  height: 1rem;
+}
