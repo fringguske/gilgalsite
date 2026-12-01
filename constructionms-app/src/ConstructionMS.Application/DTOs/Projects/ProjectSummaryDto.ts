@@ -10,6 +10,7 @@ export interface ProjectSummaryDto {
   costCodes: CostCodeResponseDto[]
   latestProgress: ProjectProgressVerificationResponseDto | null
   progressVerificationCount: number
+  historicalMaterialCount: number | null
   pendingCommitmentAmount: number | null
   approvedCommitmentAmount: number | null
   remainingAfterCommitments: number | null

@@ -376,6 +376,7 @@ export interface ProjectSummary {
   costCodes: CostCode[]
   latestProgress: ProjectProgressVerification | null
   progressVerificationCount: number
+  historicalMaterialCount: number | null
   pendingCommitmentAmount: number | null
   approvedCommitmentAmount: number | null
   remainingAfterCommitments: number | null

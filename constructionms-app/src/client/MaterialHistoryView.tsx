@@ -1,9 +1,10 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { Link, useSearchParams } from 'react-router'
 import {
   historyBatchLimit, historyColumns, historyIssue, historyLineSchema, historyPageSize, todayInKenya,
   type HistoryLine, type MaterialHistory,
 } from '@/ConstructionMS.Application/DTOs/Projects/MaterialHistory'
-import { formatNumber } from '@/ConstructionMS.Application/Common/Money'
+import { dec, formatNumber } from '@/ConstructionMS.Application/Common/Money'
 import { documentsApi, projectsApi, type CurrentUser } from './api'
 import { EvidenceFiles, EvidenceReferenceField } from './EvidenceReferenceField'
 import { readMaterialHistorySheet } from './materialHistoryImport'
@@ -25,27 +26,32 @@ function display(value: string | null, money = false) {
 
 function message(error: unknown) { return error instanceof Error ? error.message : 'The request failed. Please try again.' }
 
-export default function MaterialHistoryView({ currentUser }: { currentUser: CurrentUser }) {
+export default function MaterialHistoryView({ currentUser, embedded = false }: { currentUser: CurrentUser; embedded?: boolean }) {
   const sites = currentUser.projects
-  const [projectId, setProjectId] = useState(sites.length === 1 ? sites[0]!.id : 0)
+  const [searchParams, setSearchParams] = useSearchParams()
+  const projectId = Number(searchParams.get('projectId') ?? (sites.length === 1 ? sites[0]!.id : 0))
   const [busy, setBusy] = useState(false)
   const building = sites.find(site => site.id === projectId)
-  return <div className="lav-view mh-view">
-    <header className="lav-page-head"><div><h1>Material history</h1>
+  return <div className={embedded ? 'mh-view' : 'lav-view mh-view'}>
+    {!embedded && <header className="lav-page-head"><div><h1>Material history</h1>
       <p>Record past orders, deliveries, use and payments from the building’s paper records.
-        These figures count towards historical totals only.</p></div></header>
+        These figures count towards historical totals only.</p></div></header>}
     <label className="lav-field mh-building">Building
-      <select value={building?.id ?? ''} disabled={busy || !sites.length} onChange={e => setProjectId(Number(e.target.value))}>
+      <select value={building?.id ?? ''} disabled={busy || !sites.length} onChange={e => {
+        const next = new URLSearchParams(searchParams)
+        next.set('projectId', e.target.value)
+        setSearchParams(next, { replace: true })
+      }}>
         <option value="">{sites.length ? 'Choose a building' : 'No assigned buildings'}</option>
         {sites.map(site => <option key={site.id} value={site.id}>{site.name}</option>)}
       </select>
     </label>
-    {building && <BuildingHistory key={building.id} projectId={building.id} name={building.name} user={currentUser} onBusy={setBusy}/>}
+    {building && <BuildingHistory key={building.id} projectId={building.id} name={building.name} user={currentUser} onBusy={setBusy} embedded={embedded}/>}
   </div>
 }
 
-function BuildingHistory({ projectId, name, user, onBusy }: {
-  projectId: number; name: string; user: CurrentUser; onBusy: (busy: boolean) => void
+function BuildingHistory({ projectId, name, user, onBusy, embedded }: {
+  projectId: number; name: string; user: CurrentUser; onBusy: (busy: boolean) => void; embedded: boolean
 }) {
   const [page, setPage] = useState(1)
   const [revision, setRevision] = useState(0)
@@ -62,21 +68,31 @@ function BuildingHistory({ projectId, name, user, onBusy }: {
       .finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
   }, [projectId, page, revision])
-  const canWrite = user.role === 'Finance Officer' || user.role === 'CEO'
+  const canWrite = !embedded && (user.role === 'Finance Officer' || user.role === 'CEO')
   return <>
     {canWrite && <EntryForm projectId={projectId} name={name} materials={data?.materials ?? []} onBusy={onBusy} onSaved={() => {
       setPage(1); setRevision(value => value + 1)
     }}/>}
     <section className="lav-panel mh-panel" aria-label="Historical totals">
       <h2>{name} history</h2>
+      {embedded && <Link to={`/material-history?projectId=${projectId}`}>Open material history</Link>}
       {loadError ? <p role="alert">{loadError} <button className="lav-button secondary" onClick={() => setRevision(value => value + 1)}>Retry</button></p>
         : loading || !data ? <p role="status">Loading history…</p> : <>
           <div className="mh-stat"><span>Total paid from historical records</span><strong>KES {display(data.paid, true)}</strong></div>
-          {data.materials.length > 0 && <details className="mh-totals"><summary>Totals by material and unit</summary>
-            <div className="mh-scroll"><table><thead><tr>{['Material', 'Unit', 'Ordered', 'Received', 'Used', 'Paid (KES)'].map(label => <th key={label}>{label}</th>)}</tr></thead>
-              <tbody>{data.materials.map(line => <tr key={JSON.stringify([line.material, line.unit])}>
-                <td>{line.material}</td><td>{line.unit ?? '—'}</td>{quantities.map(key => <td key={key}>{display(line[key], key === 'paid')}</td>)}
-              </tr>)}</tbody></table></div>
+          {data.materials.length > 0 && <details open={embedded} className="mh-totals"><summary>Totals by material and unit</summary>
+            <p>Compare recorded receipts and use in the same unit. Use a physical count to establish stock on hand.</p>
+            <div className="mh-scroll" tabIndex={0} aria-label="Historical totals by material and unit">
+              <table><thead><tr>{['Material', 'Unit', 'Ordered', 'Received', 'Used', 'Received minus used', 'Paid (KES)']
+                .map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead>
+                <tbody>{data.materials.map(line => {
+                  const difference = line.received === null || line.used === null ? null : dec(line.received).minus(line.used).toFixed(3)
+                  return <tr key={JSON.stringify([line.material, line.unit])}>
+                    <td>{line.material}</td><td>{line.unit ?? '—'}</td>
+                    <td>{display(line.ordered)}</td><td>{display(line.received)}</td><td>{display(line.used)}</td>
+                    <td>{display(difference)}</td><td>{display(line.paid, true)}</td>
+                  </tr>
+                })}</tbody></table>
+            </div>
           </details>}
           <h3>Records ({data.total.toLocaleString()})</h3>
           {data.total === 0 ? <p>No historical records for this building yet.</p> : <>

@@ -256,7 +256,11 @@ export function CeoOverview({ currentUser }: { currentUser: CurrentUser }) {
                 <span>{summary === null ? 'Unavailable' : summary.latestProgress ? `${number(summary.latestProgress.percentageComplete)}%` : 'Not recorded'}</span>
                 <span>{projectCash ? money(projectCash.totalUsed) : cashBook ? 'Not recorded' : moneyError ? 'Unavailable' : 'Loading'}</span>
                 <span>{projectCash ? money(projectCash.openCommitments) : cashBook ? 'Not recorded' : moneyError ? 'Unavailable' : 'Loading'}</span>
-                <span>{projectMaterials(project.id, inventory, inventoryError ? 'Unavailable' : 'Loading')}</span>
+                <span>{projectMaterials(project.id, inventory, inventoryError ? 'Unavailable' : 'Loading')}
+                  {!!summary?.historicalMaterialCount && <small><Link to={`/material-history?projectId=${project.id}`}>
+                    {number(summary.historicalMaterialCount)} in history
+                  </Link></small>}
+                </span>
                 <span>{tasks ? number(projectTasks.length) : 'Loading'}</span>
                 <span><b className={`ceo-project-state ${state.tone}`}>{state.label}</b></span>
               </div>
@@ -276,7 +280,7 @@ export function CeoOverview({ currentUser }: { currentUser: CurrentUser }) {
         <header className="ceo-overview-section-head"><h2>Materials</h2><Link to="/inventory">Open materials</Link></header>
         {inventoryError ? <div className="ceo-overview-state error"><span>{inventoryError}</span><button onClick={() => { setInventoryError(null); setInventory(null); setInventoryRefresh(value => value + 1) }}>Try again</button></div>
           : !materialTotals ? <div className="ceo-overview-state">Loading materials…</div>
-            : <dl className="ceo-overview-facts"><div><dt>Tracked</dt><dd>{number(materialTotals.tracked)}</dd></div><div className={materialTotals.outOfStock ? 'attention' : ''}><dt>Out of stock</dt><dd>{number(materialTotals.outOfStock)}</dd></div><div className={materialTotals.handovers ? 'attention' : ''}><dt>Handovers waiting</dt><dd>{number(materialTotals.handovers)}</dd></div><div className={materialTotals.differences ? 'attention' : ''}><dt>Count differences</dt><dd>{number(materialTotals.differences)}</dd></div></dl>}
+            : <dl className="ceo-overview-facts"><div><dt>Tracked in stock ledger</dt><dd>{number(materialTotals.tracked)}</dd></div><div className={materialTotals.outOfStock ? 'attention' : ''}><dt>Out of stock</dt><dd>{number(materialTotals.outOfStock)}</dd></div><div className={materialTotals.handovers ? 'attention' : ''}><dt>Handovers waiting</dt><dd>{number(materialTotals.handovers)}</dd></div><div className={materialTotals.differences ? 'attention' : ''}><dt>Count differences</dt><dd>{number(materialTotals.differences)}</dd></div></dl>}
       </section>
     </div>
   </div>

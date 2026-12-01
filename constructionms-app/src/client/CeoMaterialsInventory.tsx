@@ -15,8 +15,9 @@ import {
 } from './api'
 import './ceo-materials-inventory.css'
 import { EvidenceFiles } from './EvidenceReferenceField'
+import MaterialHistoryView from './MaterialHistoryView'
 
-type InventoryTab = 'overview' | 'ledger' | 'movements' | 'exceptions'
+type InventoryTab = 'overview' | 'ledger' | 'movements' | 'exceptions' | 'history'
 type StockState = 'In stock' | 'Low stock' | 'Out of stock'
 
 type MaterialPosition = {
@@ -288,6 +289,7 @@ export function CeoMaterialsInventory(props: Props) {
         ['ledger', 'Materials ledger'],
         ['movements', 'Movement history'],
         ['exceptions', 'Counts & exceptions'],
+        ['history', 'Historical materials'],
       ] as [InventoryTab, string][]).map(([value, label]) => <button
         type="button"
         key={value}
@@ -297,9 +299,11 @@ export function CeoMaterialsInventory(props: Props) {
       >{label}</button>)}
     </nav>
 
+    {tab === 'history' && <MaterialHistoryView currentUser={currentUser} embedded/>}
+
     {tab === 'overview' && <>
       <div className="ceo-inventory-summary">
-        <article><strong>{positions.length}</strong><span>materials tracked</span></article>
+        <article><strong>{positions.length}</strong><span>tracked in stock ledger</span></article>
         <article className={positions.some(item => item.status === 'Out of stock') ? 'attention' : ''}><strong>{positions.filter(item => item.status === 'Out of stock').length}</strong><span>out of stock</span></article>
         <article className={pendingHandovers.length ? 'attention' : ''}><strong>{pendingHandovers.length}</strong><span>handovers waiting for the Foreman</span></article>
         <article className={countDifferences.length ? 'attention' : ''}><strong>{countDifferences.length}</strong><span>count differences</span></article>

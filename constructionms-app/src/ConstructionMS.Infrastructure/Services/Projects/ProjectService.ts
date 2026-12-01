@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, exists, inArray, isNotNull, isNull, ne, sql, type SQL } from 'drizzle-orm'
+import { and, asc, count, desc, eq, exists, inArray, isNotNull, isNull, ne, or, sql, type SQL } from 'drizzle-orm'
 import { DecimalPrecision } from '@/ConstructionMS.Application/Common/DecimalPrecisionAttribute'
 import {
   ArgumentError,
@@ -14,6 +14,7 @@ import type { CostCodeResponseDto } from '@/ConstructionMS.Application/DTOs/Proj
 import type { CreateCostCodeRequestDto } from '@/ConstructionMS.Application/DTOs/Projects/CreateCostCodeRequestDto'
 import type { CreateProjectProgressVerificationRequestDto } from '@/ConstructionMS.Application/DTOs/Projects/CreateProjectProgressVerificationRequestDto'
 import { DefaultDateOnly, type CreateProjectRequestDto } from '@/ConstructionMS.Application/DTOs/Projects/CreateProjectRequestDto'
+import { historyReaders } from '@/ConstructionMS.Application/DTOs/Projects/MaterialHistory'
 import type { ProjectBudgetResponseDto } from '@/ConstructionMS.Application/DTOs/Projects/ProjectBudgetResponseDto'
 import type { ProjectProgressVerificationResponseDto } from '@/ConstructionMS.Application/DTOs/Projects/ProjectProgressVerificationResponseDto'
 import type { ProjectResponseDto } from '@/ConstructionMS.Application/DTOs/Projects/ProjectResponseDto'
@@ -29,6 +30,7 @@ import { compareCultureStrings } from '../../Common/StringComparison'
 import { IsolationLevel, type AppDbContext, type DbExecutor } from '../../Data/AppDbContext'
 import {
   costCodes,
+  historicalMaterialEntries,
   pettyCashRequests,
   projectBudgetAllocations,
   projectBudgets,
@@ -219,6 +221,14 @@ export class ProjectService implements IProjectService {
     const pendingTotal = sum(pendingCommitments.values())
     const approvedTotal = sum(approvedCommitments.values())
     const pettyCashTotal = sum(pettyCashCommitments.values())
+    const [history] = historyReaders.some(role => role === actor.roleName)
+      ? await this.db.select({
+        materialCount: sql<number>`count(distinct (lower(${historicalMaterialEntries.material}), lower(${historicalMaterialEntries.unit})))`.mapWith(Number),
+      }).from(historicalMaterialEntries).where(and(
+        eq(historicalMaterialEntries.projectId, id),
+        or(isNotNull(historicalMaterialEntries.ordered), isNotNull(historicalMaterialEntries.received), isNotNull(historicalMaterialEntries.used)),
+      ))
+      : []
     return {
       canViewFinancials: financials,
       project: toDto(project, financials),
@@ -228,6 +238,7 @@ export class ProjectService implements IProjectService {
         ? toProgressDto(latestProgress.verification, latestProgress.verifiedByUserName)
         : null,
       progressVerificationCount: verificationCount,
+      historicalMaterialCount: history?.materialCount ?? null,
       pendingCommitmentAmount: financials ? toNumber(pendingTotal) : null,
       approvedCommitmentAmount: financials ? toNumber(approvedTotal.plus(pettyCashTotal)) : null,
       remainingAfterCommitments: financials && currentBudget !== null
