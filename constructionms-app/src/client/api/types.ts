@@ -377,6 +377,7 @@ export interface ProjectSummary {
   latestProgress: ProjectProgressVerification | null
   progressVerificationCount: number
   historicalMaterialCount: number | null
+  historicalPaidAmount: number | null
   pendingCommitmentAmount: number | null
   approvedCommitmentAmount: number | null
   remainingAfterCommitments: number | null

@@ -254,7 +254,11 @@ export function CeoOverview({ currentUser }: { currentUser: CurrentUser }) {
               return <div className="ceo-project-row" key={project.id}>
                 <span><Link to={`/projects?projectId=${project.id}`}>{project.name}</Link><small>{project.location || project.status}</small></span>
                 <span>{summary === null ? 'Unavailable' : summary.latestProgress ? `${number(summary.latestProgress.percentageComplete)}%` : 'Not recorded'}</span>
-                <span>{projectCash ? money(projectCash.totalUsed) : cashBook ? 'Not recorded' : moneyError ? 'Unavailable' : 'Loading'}</span>
+                <span>{projectCash ? money(projectCash.totalUsed) : cashBook ? 'Not recorded' : moneyError ? 'Unavailable' : 'Loading'}
+                  {!!summary?.historicalPaidAmount && <small><Link to={`/material-history?projectId=${project.id}`}>
+                    + {money(summary.historicalPaidAmount)} in paper records
+                  </Link></small>}
+                </span>
                 <span>{projectCash ? money(projectCash.openCommitments) : cashBook ? 'Not recorded' : moneyError ? 'Unavailable' : 'Loading'}</span>
                 <span>{projectMaterials(project.id, inventory, inventoryError ? 'Unavailable' : 'Loading')}
                   {!!summary?.historicalMaterialCount && <small><Link to={`/material-history?projectId=${project.id}`}>

@@ -25,10 +25,12 @@ function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : 'The opening stock request could not be completed.'
 }
 
-export function HistoricalOpeningStockForm({ projects, today, saving, onSaving, onSaved }: {
+export function HistoricalOpeningStockForm({ projects, today, saving, onSaving, onSaved, initialProjectId }: {
   projects: CurrentUser['projects']; today: string; saving: boolean; onSaving: (busy: boolean) => void; onSaved: () => void
+  initialProjectId?: number
 }) {
-  const [projectId, setProjectId] = useState(projects.length === 1 ? String(projects[0]!.id) : '')
+  const [projectId, setProjectId] = useState(projects.some(project => project.id === initialProjectId) ? String(initialProjectId)
+    : projects.length === 1 ? String(projects[0]!.id) : '')
   const [asOfDate, setAsOfDate] = useState(today)
   const [lines, setLines] = useState<DraftLine[] | null>(null)
   const [notes, setNotes] = useState('')
@@ -91,7 +93,9 @@ export function HistoricalOpeningStockForm({ projects, today, saving, onSaving, 
 
   return <form className="lav-panel governance-form" onSubmit={submit}>
     <h2>Opening stock from material history</h2>
-    <p>Proposed quantities use recorded receipts minus recorded use through the chosen date. Review the estimates before sending them to the Supervisor.</p>
+    <p>Proposed quantities are received and transferred in, minus used and transferred out, from the material history up to the chosen date.
+      Count the store first and change any quantity that differs from what is on site before sending it to the Supervisor.
+      Correct the records themselves under <a href={`/material-history?tab=records${projectId ? `&projectId=${projectId}` : ''}`}>Material history</a>.</p>
     <div className="governance-fields">
       <label><span>Project</span><select required value={projectId} disabled={saving} onChange={event => {
         clearPreview(); setNotes(''); setEvidence(''); setProjectId(event.currentTarget.value)
@@ -110,7 +114,7 @@ export function HistoricalOpeningStockForm({ projects, today, saving, onSaving, 
     {!!lines?.length && <>
       <div className="opening-history-table" tabIndex={0} aria-label="Opening stock estimates">
         <table>
-          <thead><tr>{['Include', 'Material', 'Received', 'Used', 'Difference', 'Quantity to submit', 'Review']
+          <thead><tr>{['Include', 'Material', 'Received and in', 'Used and out', 'Balance by records', 'Quantity to submit', 'Review']
             .map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
           <tbody>{lines.map((line, index) => {
             const ready = line.status === 'Ready'
@@ -119,12 +123,15 @@ export function HistoricalOpeningStockForm({ projects, today, saving, onSaving, 
               <td>{ready && <input type="checkbox" aria-label={`Include ${name}`} checked={line.include} disabled={saving}
                 onChange={event => changeLine(index, { include: event.currentTarget.checked })}/>}</td>
               <th scope="row">{name}</th>
-              <td>{display(line.received)}</td><td>{display(line.used)}</td><td>{display(line.difference)}</td>
+              <td>{display(line.received)}{line.transferredIn !== '0' && <small>incl. {display(line.transferredIn)} transferred in</small>}</td>
+              <td>{display(line.used)}{line.transferredOut !== '0' && <small>incl. {display(line.transferredOut)} transferred out</small>}</td>
+              <td>{display(line.difference)}</td>
               <td>{ready ? <input type="number" aria-label={`Opening quantity for ${name}`} min="0.001"
                 max="999999999999999.999" step="0.001" required={line.include} disabled={!line.include || saving}
                 value={line.quantity} onChange={event => changeLine(index, { quantity: event.currentTarget.value })}/> : '—'}</td>
               <td>{line.catalog && <small>{line.catalog.name} ({line.catalog.unit})</small>}
-                {line.status === 'Ready' ? (line.used === null ? 'No usage recorded. Include after review.' : null) : statusText[line.status]}</td>
+                {line.status === 'Ready' ? (line.used === null ? 'No usage recorded. Include after review.' : null) : statusText[line.status]}
+                {line.flagged > 0 && <small>{line.flagged} {line.flagged === 1 ? 'record' : 'records'} still to check</small>}</td>
             </tr>
           })}</tbody>
         </table>

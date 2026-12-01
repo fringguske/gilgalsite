@@ -223,10 +223,11 @@ export class ProjectService implements IProjectService {
     const pettyCashTotal = sum(pettyCashCommitments.values())
     const [history] = historyReaders.some(role => role === actor.roleName)
       ? await this.db.select({
-        materialCount: sql<number>`count(distinct (lower(${historicalMaterialEntries.material}), lower(${historicalMaterialEntries.unit})))`.mapWith(Number),
+        materialCount: sql<number>`count(distinct (lower(${historicalMaterialEntries.material}), lower(${historicalMaterialEntries.unit}))) filter (where ${historicalMaterialEntries.material} is not null and ${historicalMaterialEntries.unit} is not null)`.mapWith(Number),
+        paid: sql<string | null>`sum(${historicalMaterialEntries.paid}) filter (where ${historicalMaterialEntries.projectId} = ${id})`,
       }).from(historicalMaterialEntries).where(and(
-        eq(historicalMaterialEntries.projectId, id),
-        or(isNotNull(historicalMaterialEntries.ordered), isNotNull(historicalMaterialEntries.received), isNotNull(historicalMaterialEntries.used)),
+        isNull(historicalMaterialEntries.voidedAt),
+        or(eq(historicalMaterialEntries.projectId, id), eq(historicalMaterialEntries.counterpartProjectId, id)),
       ))
       : []
     return {
@@ -239,6 +240,7 @@ export class ProjectService implements IProjectService {
         : null,
       progressVerificationCount: verificationCount,
       historicalMaterialCount: history?.materialCount ?? null,
+      historicalPaidAmount: financials && history ? toNumber(dec(history.paid ?? 0)) : null,
       pendingCommitmentAmount: financials ? toNumber(pendingTotal) : null,
       approvedCommitmentAmount: financials ? toNumber(approvedTotal.plus(pettyCashTotal)) : null,
       remainingAfterCommitments: financials && currentBudget !== null

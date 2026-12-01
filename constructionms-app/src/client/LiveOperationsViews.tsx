@@ -36,6 +36,7 @@ import {
 import './live-api.css'
 import './live-operations.css'
 import { CeoMaterialsInventory } from './CeoMaterialsInventory'
+import { HistoryStockSummary } from './HistoryStockSummary'
 import { EvidenceFiles } from './EvidenceReferenceField'
 import { statusText } from './statusLabels'
 
@@ -205,6 +206,7 @@ export function LiveInventoryView({ currentUser }: { currentUser: CurrentUser })
       ? <CeoMaterialsInventory currentUser={currentUser} balances={balances} ledger={ledger} issues={issues} transfers={transfers} counts={counts} receipts={receipts} returns={returns} onChanged={changed}/>
       : <>
         {!['Foreman', 'Finance Officer'].includes(role) && (!sectionedRole || inventorySection === 'stock') && <StockCards balances={balances}/>}
+        {['Storekeeper', 'Supervisor', 'Auditor'].includes(role) && (!sectionedRole || inventorySection === 'stock') && <HistoryStockSummary currentUser={currentUser}/>}
         {!['Foreman', 'Finance Officer'].includes(role) && (!sectionedRole || inventorySection === 'movements') && <section className="lav-panel ops-panel">
           {ledger.length ? <div className="ops-table"><div className="ops-row head"><span>Material</span><span>Movement</span><span>Quantity</span><span>Balance</span><span>Recorded by</span></div>{ledger.slice(0, 12).map(item => <div className="ops-row movement" key={item.id}><span data-label="Material"><b>{item.materialName}</b><small>{item.projectName}</small></span><span data-label="Movement">{item.movementType === 'TechnicalAcceptance' ? 'Engineer accepted' : item.movementType}</span><span data-label="Quantity" className={item.quantityDelta < 0 ? 'negative' : 'positive'}>{item.quantityDelta > 0 ? '+' : ''}{item.quantityDelta} {item.unit}</span><span data-label="Balance">{item.balanceAfter} {item.unit}</span><span data-label="Recorded by"><b>{item.actorName}</b><small>{when(item.occurredAt)}</small></span></div>)}</div> : <Empty>No receipts, issues, transfers or count adjustments yet.</Empty>}
         </section>}

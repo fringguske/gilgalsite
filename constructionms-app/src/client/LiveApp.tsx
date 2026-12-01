@@ -59,7 +59,7 @@ const roleNavigation: Record<ConstructionRole, readonly NavItem[]> = {
     { to: '/', label: 'Overview', glyph: 'OV' },
     { to: '/tasks', label: 'My work', glyph: 'TK' },
     { to: '/projects', label: 'Projects', glyph: 'PR' },
-    { to: '/requisitions', label: 'Materials', glyph: 'MR', activePaths: ['/sourcing', '/purchase-orders', '/inventory', '/opening-positions', '/custody-close-out'] },
+    { to: '/requisitions', label: 'Materials', glyph: 'MR', activePaths: ['/sourcing', '/purchase-orders', '/inventory', '/opening-positions', '/custody-close-out', '/material-history'] },
     { to: '/finance', label: 'Money', glyph: 'PA', activePaths: ['/petty-cash'] },
   ],
   Engineer: [
@@ -77,7 +77,7 @@ const roleNavigation: Record<ConstructionRole, readonly NavItem[]> = {
   Storekeeper: [
     { to: '/', label: 'Overview', glyph: 'OV' },
     { to: '/tasks', label: 'My work', glyph: 'TK' },
-    { to: '/inventory', label: 'Store', glyph: 'ST', activePaths: ['/purchase-orders', '/opening-positions', '/requisitions'] },
+    { to: '/inventory', label: 'Store', glyph: 'ST', activePaths: ['/purchase-orders', '/opening-positions', '/requisitions', '/material-history'] },
   ],
   'Procurement Officer': [
     { to: '/', label: 'Overview', glyph: 'OV' },
@@ -116,9 +116,9 @@ const additionalRoleRoutes: Partial<Record<ConstructionRole, readonly string[]>>
     '/petty-cash',
     '/period-close',
   ],
-  Supervisor: ['/sourcing', '/purchase-orders', '/inventory', '/opening-positions', '/custody-close-out', '/petty-cash'],
+  Supervisor: ['/sourcing', '/purchase-orders', '/inventory', '/opening-positions', '/custody-close-out', '/petty-cash', '/material-history'],
   Engineer: ['/delivery-checks'],
-  Storekeeper: ['/purchase-orders', '/opening-positions', '/requisitions'],
+  Storekeeper: ['/purchase-orders', '/opening-positions', '/requisitions', '/material-history'],
   'Finance Officer': ['/purchase-orders', '/inventory', '/opening-positions'],
   Auditor: [
     '/requisitions',
@@ -161,7 +161,7 @@ const roleContextSections: Partial<Record<ConstructionRole, readonly ContextSect
     ],
   }],
   Supervisor: [{
-    paths: ['/requisitions', '/sourcing', '/purchase-orders', '/inventory', '/opening-positions', '/custody-close-out'],
+    paths: ['/requisitions', '/sourcing', '/purchase-orders', '/inventory', '/opening-positions', '/custody-close-out', '/material-history'],
     label: 'Materials',
     links: [
       { to: '/requisitions', label: 'Requests' },
@@ -170,6 +170,7 @@ const roleContextSections: Partial<Record<ConstructionRole, readonly ContextSect
       { to: '/inventory?section=stock', label: 'Current stock' },
       { to: '/inventory?section=movements', label: 'Movements' },
       { to: '/opening-positions', label: 'Opening stock' },
+      { to: '/material-history', label: 'Material history' },
       { to: '/custody-close-out', label: 'Handover differences' },
     ],
   }, {
@@ -182,7 +183,7 @@ const roleContextSections: Partial<Record<ConstructionRole, readonly ContextSect
     ],
   }],
   Storekeeper: [{
-    paths: ['/inventory', '/purchase-orders', '/opening-positions', '/requisitions'],
+    paths: ['/inventory', '/purchase-orders', '/opening-positions', '/requisitions', '/material-history'],
     label: 'Store',
     links: [
       { to: '/inventory', label: 'Operations' },
@@ -191,6 +192,7 @@ const roleContextSections: Partial<Record<ConstructionRole, readonly ContextSect
       { to: '/purchase-orders', label: 'Expected deliveries' },
       { to: '/requisitions', label: 'Request tracker' },
       { to: '/opening-positions', label: 'Opening stock' },
+      { to: '/material-history', label: 'Material history' },
     ],
   }],
   'Finance Officer': [{

@@ -15,6 +15,7 @@ import {
 } from './api'
 import './ceo-materials-inventory.css'
 import { EvidenceFiles } from './EvidenceReferenceField'
+import { HistoryStockSummary } from './HistoryStockSummary'
 import MaterialHistoryView from './MaterialHistoryView'
 
 type InventoryTab = 'overview' | 'ledger' | 'movements' | 'exceptions' | 'history'
@@ -323,6 +324,8 @@ export function CeoMaterialsInventory(props: Props) {
         </div> : <InventoryEmpty>No materials have entered a project store.</InventoryEmpty>}
       </section>
 
+      <HistoryStockSummary currentUser={currentUser}/>
+
       <section className="ceo-inventory-panel recent-movements">
         <header><h2>Recent movements</h2></header>
         {contexts.length ? <div className="recent-movement-list">{contexts.slice(0, 5).map(item => <button type="button" key={item.entry.id} onClick={() => setAuditMovement(item)}>
@@ -361,6 +364,8 @@ export function CeoMaterialsInventory(props: Props) {
 
     {tab === 'movements' && <section className="ceo-inventory-panel">
       <header><h2>Movement history</h2></header>
+      <p className="inventory-history-note">These are movements in the live stock ledger. Deliveries, use and transfers from the paper registers
+        are under <button type="button" className="inventory-text-button" onClick={() => setTab('history')}>Historical materials</button>.</p>
       <MovementHistory
         movements={contexts}
         onMovementClick={setAuditMovement}

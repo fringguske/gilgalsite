@@ -1,227 +1,622 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import {
-  historyBatchLimit, historyColumns, historyIssue, historyLineSchema, historyPageSize, todayInKenya,
-  type HistoryLine, type MaterialHistory,
+  historyBatchLimit, historyImportLimit, historyIssue, historyLineSchema, historyPageSize, historyQuantityKeys,
+  historyUpdateSchema, historyWriters, todayInKenya,
+  type HistoryBalanceWithStock, type HistoryEntry, type HistoryLine, type HistoryRevision, type MaterialHistory,
 } from '@/ConstructionMS.Application/DTOs/Projects/MaterialHistory'
 import { dec, formatNumber } from '@/ConstructionMS.Application/Common/Money'
-import { documentsApi, projectsApi, type CurrentUser } from './api'
+import { documentsApi, materialHistoryApi, materialsApi, projectsApi, type CurrentUser } from './api'
 import { EvidenceFiles, EvidenceReferenceField } from './EvidenceReferenceField'
-import { readMaterialHistorySheet } from './materialHistoryImport'
+import {
+  parseRegister, planImport, readDelimited, readSpreadsheetFile, skippedCsv, suggestStore, suggestTarget,
+  type ImportPlan, type ParsedSheet, type PlaceTarget,
+} from './materialHistoryImport'
 import './live-api.css'
 import './material-history.css'
 
-const labels = {
-  date: 'Record date', material: 'Material', unit: 'Unit', ordered: 'Ordered', received: 'Received',
-  used: 'Used', paid: 'Paid (KES)', supplier: 'Supplier', reference: 'Order or receipt no.', notes: 'Notes / work area',
-}
-const quantities = ['ordered', 'received', 'used', 'paid'] as const
-const template = 'data:text/csv;charset=utf-8,' + encodeURIComponent(historyColumns.join(',') + '\r\n')
+type Tab = 'balances' | 'records' | 'import' | 'add'
+type View = 'active' | 'review' | 'voided' | 'all'
+type Site = CurrentUser['projects'][number]
+
+const fieldLabels = {
+  date: 'Record date', material: 'Material', unit: 'Unit', received: 'Received', used: 'Used', ordered: 'Ordered',
+  transferredIn: 'Transferred in', transferredOut: 'Transferred out', paid: 'Paid (KES)', supplier: 'Supplier',
+  reference: 'Order, receipt or delivery no.', vehicle: 'Vehicle', person: 'Person', notes: 'Notes / work area',
+  counterpart: 'Other place (from / to)', reviewNote: 'What needs checking',
+} as const
+type TextKey = keyof typeof fieldLabels
+const quantityFields = ['received', 'used', 'transferredOut', 'transferredIn', 'ordered'] as const
+const template = 'data:text/csv;charset=utf-8,' + encodeURIComponent(
+  'Building,Date,Movement,Material,Unit,Quantity,From / to,Paid (KES),Supplier,Reference,Vehicle,Person,Notes\r\n'
+  + 'Gilgal 3,2026-07-15,Received,Cement,bags,200,,,Supplier name,DN-123,KCH 123A,,1 truck\r\n'
+  + 'Gilgal 3,2026-07-16,Used,Cement,bags,40,,,,,,,Ground-floor slab\r\n'
+  + 'Gilgal 3,2026-07-17,Transferred out,D12,pcs,20,SNEP HQ,,,,,Collins,\r\n')
 
 function display(value: string | null, money = false) {
-  if (value === null) return '—'
+  if (value === null || value === undefined) return '—'
   const decimalPlaces = money ? 2 : (value.split('.')[1] ?? '').replace(/0+$/, '').length
   return formatNumber(value, decimalPlaces)
 }
 
 function message(error: unknown) { return error instanceof Error ? error.message : 'The request failed. Please try again.' }
 
+function canWrite(user: CurrentUser) { return historyWriters.some(role => role === user.role) }
+
 export default function MaterialHistoryView({ currentUser, embedded = false }: { currentUser: CurrentUser; embedded?: boolean }) {
   const sites = currentUser.projects
   const [searchParams, setSearchParams] = useSearchParams()
   const projectId = Number(searchParams.get('projectId') ?? (sites.length === 1 ? sites[0]!.id : 0))
+  const writer = !embedded && canWrite(currentUser)
+  const requested = searchParams.get('tab') as Tab | null
+  const tab: Tab = requested && (['balances', 'records'].includes(requested) || (writer && ['import', 'add'].includes(requested))) ? requested : 'balances'
   const [busy, setBusy] = useState(false)
   const building = sites.find(site => site.id === projectId)
+  const setParam = (key: string, value: string) => {
+    const next = new URLSearchParams(searchParams)
+    next.set(key, value)
+    setSearchParams(next, { replace: true })
+  }
+  const tabs: [Tab, string][] = [['balances', 'Balances'], ['records', 'Records'], ...(writer ? [['import', 'Import workbook'], ['add', 'Add a record']] as [Tab, string][] : [])]
   return <div className={embedded ? 'mh-view' : 'lav-view mh-view'}>
     {!embedded && <header className="lav-page-head"><div><h1>Material history</h1>
-      <p>Record past orders, deliveries, use and payments from the building’s paper records.
-        These figures count towards historical totals only.</p></div></header>}
-    <label className="lav-field mh-building">Building
-      <select value={building?.id ?? ''} disabled={busy || !sites.length} onChange={e => {
-        const next = new URLSearchParams(searchParams)
-        next.set('projectId', e.target.value)
-        setSearchParams(next, { replace: true })
-      }}>
-        <option value="">{sites.length ? 'Choose a building' : 'No assigned buildings'}</option>
-        {sites.map(site => <option key={site.id} value={site.id}>{site.name}</option>)}
-      </select>
-    </label>
-    {building && <BuildingHistory key={building.id} projectId={building.id} name={building.name} user={currentUser} onBusy={setBusy} embedded={embedded}/>}
+      <p>Paper records from before each building used the live store. Import the register, correct it to match the site,
+        then send the balances as opening stock so they appear in current stock.</p></div></header>}
+    <div className="mh-toolbar">
+      <label className="lav-field mh-building">Building
+        <select value={building?.id ?? ''} disabled={busy || !sites.length} onChange={event => setParam('projectId', event.target.value)}>
+          <option value="">{sites.length ? 'Choose a building' : 'No assigned buildings'}</option>
+          {sites.map(site => <option key={site.id} value={site.id}>{site.name}</option>)}
+        </select>
+      </label>
+      {building && <nav className="mh-tabs" aria-label="Material history sections">
+        {tabs.map(([value, label]) => <button type="button" key={value} disabled={busy} aria-current={tab === value ? 'page' : undefined}
+          className={tab === value ? 'active' : ''} onClick={() => setParam('tab', value)}>{label}</button>)}
+      </nav>}
+      {embedded && building && <Link className="mh-open" to={`/material-history?projectId=${building.id}`}>Open material history</Link>}
+    </div>
+    {building && <BuildingHistory key={building.id} site={building} sites={sites} user={currentUser} tab={tab}
+      writer={writer} onBusy={setBusy} onTab={value => setParam('tab', value)}/>}
   </div>
 }
 
-function BuildingHistory({ projectId, name, user, onBusy, embedded }: {
-  projectId: number; name: string; user: CurrentUser; onBusy: (busy: boolean) => void; embedded: boolean
+function BuildingHistory({ site, sites, user, tab, writer, onBusy, onTab }: {
+  site: Site; sites: Site[]; user: CurrentUser; tab: Tab; writer: boolean; onBusy: (busy: boolean) => void; onTab: (tab: Tab) => void
 }) {
   const [page, setPage] = useState(1)
+  const [query, setQuery] = useState('')
+  const [search, setSearch] = useState('')
+  const [view, setView] = useState<View>('active')
   const [revision, setRevision] = useState(0)
   const [data, setData] = useState<MaterialHistory | null>(null)
   const [loadError, setLoadError] = useState('')
   const [loading, setLoading] = useState(true)
+  const [notice, setNotice] = useState('')
   useEffect(() => {
     const controller = new AbortController()
     setLoading(true)
     setLoadError('')
-    projectsApi.materialHistory(projectId, page, controller.signal)
+    projectsApi.materialHistory(site.id, { page, q: search || undefined, view }, controller.signal)
       .then(result => { if (!controller.signal.aborted) setData(result) })
       .catch(error => { if (!controller.signal.aborted) setLoadError(message(error)) })
       .finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
-  }, [projectId, page, revision])
-  const canWrite = !embedded && (user.role === 'Finance Officer' || user.role === 'CEO')
+  }, [site.id, page, search, view, revision])
+  const refresh = (text?: string) => { if (text) setNotice(text); setRevision(value => value + 1) }
+
+  if (tab === 'import') return <ImportPanel site={site} sites={sites} onBusy={onBusy} onImported={text => { setNotice(text); setPage(1); refresh(); onTab('balances') }}/>
+  if (tab === 'add') return <EntryForm site={site} sites={sites} materials={data?.balances ?? []} onBusy={onBusy} onSaved={() => { setPage(1); refresh() }}/>
   return <>
-    {canWrite && <EntryForm projectId={projectId} name={name} materials={data?.materials ?? []} onBusy={onBusy} onSaved={() => {
-      setPage(1); setRevision(value => value + 1)
-    }}/>}
-    <section className="lav-panel mh-panel" aria-label="Historical totals">
-      <h2>{name} history</h2>
-      {embedded && <Link to={`/material-history?projectId=${projectId}`}>Open material history</Link>}
-      {loadError ? <p role="alert">{loadError} <button className="lav-button secondary" onClick={() => setRevision(value => value + 1)}>Retry</button></p>
-        : loading || !data ? <p role="status">Loading history…</p> : <>
-          <div className="mh-stat"><span>Total paid from historical records</span><strong>KES {display(data.paid, true)}</strong></div>
-          {data.materials.length > 0 && <details open={embedded} className="mh-totals"><summary>Totals by material and unit</summary>
-            <p>Compare recorded receipts and use in the same unit. Use a physical count to establish stock on hand.</p>
-            <div className="mh-scroll" tabIndex={0} aria-label="Historical totals by material and unit">
-              <table><thead><tr>{['Material', 'Unit', 'Ordered', 'Received', 'Used', 'Received minus used', 'Paid (KES)']
-                .map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead>
-                <tbody>{data.materials.map(line => {
-                  const difference = line.received === null || line.used === null ? null : dec(line.received).minus(line.used).toFixed(3)
-                  return <tr key={JSON.stringify([line.material, line.unit])}>
-                    <td>{line.material}</td><td>{line.unit ?? '—'}</td>
-                    <td>{display(line.ordered)}</td><td>{display(line.received)}</td><td>{display(line.used)}</td>
-                    <td>{display(difference)}</td><td>{display(line.paid, true)}</td>
-                  </tr>
-                })}</tbody></table>
-            </div>
-          </details>}
-          <h3>Records ({data.total.toLocaleString()})</h3>
-          {data.total === 0 ? <p>No historical records for this building yet.</p> : <>
-            <HistoryTable rows={data.entries} receipt={(i) => {
-              const entry = data.entries[i]!
-              return <><small>Entered by {entry.recorder}</small><EvidenceFiles kind="Receipt" label="Receipt files"
-                sourceType="HistoricalMaterialEntry" sourceId={entry.id} canUpload={canWrite && user.id === entry.recordedBy && user.role === entry.recordedRole}/></>
-            }}/>
-            {data.total > historyPageSize && <div className="mh-actions"><button className="lav-button secondary" disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</button>
-              <span>Page {page} of {Math.ceil(data.total / historyPageSize)}</span>
-              <button className="lav-button secondary" disabled={page * historyPageSize >= data.total} onClick={() => setPage(page + 1)}>Next</button></div>}
-          </>}
-        </>}
-    </section>
+    {notice && <p role="status" className="mh-notice mh-banner">{notice} <button type="button" className="mh-link" onClick={() => setNotice('')}>Dismiss</button></p>}
+    {loadError ? <section className="lav-panel mh-panel"><p role="alert">{loadError} <button className="lav-button secondary" onClick={() => refresh()}>Retry</button></p></section>
+      : !data ? <section className="lav-panel mh-panel"><p role="status">Loading history…</p></section>
+        : tab === 'balances'
+          ? <BalancesPanel data={data} site={site} user={user} writer={writer} onReview={() => { setView('review'); setPage(1); onTab('records') }} onChanged={refresh}/>
+          : <RecordsPanel data={data} site={site} sites={sites} user={user} writer={writer} loading={loading} page={page} view={view} query={query}
+            onPage={setPage} onView={value => { setView(value); setPage(1) }} onQuery={setQuery}
+            onSearch={() => { setSearch(query.trim()); setPage(1) }} onChanged={refresh}/>}
   </>
 }
 
-function HistoryTable({ rows, receipt }: { rows: HistoryLine[]; receipt?: (index: number) => ReactNode }) {
-  return <div className="mh-scroll" tabIndex={0} aria-label={receipt ? 'Saved records' : 'Rows to import'}>
-    <table><thead><tr>{['Date / material', 'Ordered', 'Received', 'Used', 'Paid (KES)', 'Supplier / reference', 'Notes', ...(receipt ? ['Receipt'] : [])].map(label => <th key={label}>{label}</th>)}</tr></thead>
-      <tbody>{rows.map((line, index) => <tr key={index}>
-        <td><strong>{line.material || 'Payment'}</strong><small>{line.date}{line.unit && ` · ${line.unit}`}</small></td>
-        {quantities.map(key => <td key={key}>{display(line[key], key === 'paid')}</td>)}
-        <td>{line.supplier || '—'}<small>{line.reference}</small></td><td>{line.notes || '—'}</td>
-        {receipt && <td>{receipt(index)}</td>}
-      </tr>)}</tbody>
-    </table>
-  </div>
+function BalancesPanel({ data, site, user, writer, onReview, onChanged }: {
+  data: MaterialHistory; site: Site; user: CurrentUser; writer: boolean; onReview: () => void; onChanged: (notice: string) => void
+}) {
+  const [renaming, setRenaming] = useState<HistoryBalanceWithStock | null>(null)
+  const ready = data.balances.filter(line => dec(line.balance).gt(0) && line.inStock === null && !line.openingPending)
+  const short = data.balances.filter(line => dec(line.balance).lt(0))
+  return <section className="lav-panel mh-panel" aria-label={`${site.name} balances`}>
+    <div className="mh-stats">
+      <div className="mh-stat"><span>Materials in the records</span><strong>{data.balances.length}</strong></div>
+      <div className="mh-stat"><span>Paid in the records</span><strong>KES {display(data.paid, true)}</strong></div>
+      <div className="mh-stat"><span>Records to check</span><strong>{data.counts.review}</strong>
+        {data.counts.review > 0 && <button type="button" className="mh-link" onClick={onReview}>Review them</button>}</div>
+      <div className="mh-stat"><span>Not yet in current stock</span><strong>{ready.length}</strong></div>
+    </div>
+    {data.balances.length === 0 ? <p>No material records for {site.name} yet. {writer && 'Use Import workbook to bring in the paper register.'}</p> : <>
+      <div className="mh-callout">
+        <strong>How these balances reach current stock</strong>
+        <p>Balance = received + transferred in − used − transferred out, per material and unit. Count the store, correct the records
+          or enter the counted figure, then the Storekeeper sends it as opening stock. After the Supervisor verifies and the CEO approves,
+          it appears under current stock and every later delivery, issue and transfer is tracked live.</p>
+        {user.role === 'Storekeeper' && ready.length > 0
+          && <Link className="lav-button primary" to={`/opening-positions?history=1&projectId=${site.id}`}>Send balances as opening stock</Link>}
+        {short.length > 0 && <p className="mh-warning">{short.length} {short.length === 1 ? 'material shows' : 'materials show'} more used or sent out than received.
+          Some deliveries are probably missing from the records, or the material is named or measured differently. Rename or convert it, or add the missing delivery.</p>}
+      </div>
+      <div className="mh-scroll" tabIndex={0} aria-label="Balances by material and unit">
+        <table><thead><tr>{['Material', 'Unit', 'Received', 'Transferred in', 'Used', 'Transferred out', 'Balance by records', 'In current stock', ...(writer ? [''] : [])]
+          .map((label, index) => <th scope="col" key={index}>{label}</th>)}</tr></thead>
+          <tbody>{data.balances.map(line => <tr key={line.key} className={dec(line.balance).lt(0) ? 'mh-short' : undefined}>
+            <th scope="row">{line.material}<small>{line.records} {line.records === 1 ? 'record' : 'records'}{line.flagged ? ` · ${line.flagged} to check` : ''}{line.lastDate ? ` · last ${line.lastDate}` : ''}</small></th>
+            <td>{line.unit}</td>
+            <td>{display(line.received)}</td><td>{display(line.transferredIn)}</td>
+            <td>{display(line.used)}</td><td>{display(line.transferredOut)}</td>
+            <td><strong>{display(line.balance)}</strong></td>
+            <td>{line.inStock !== null ? <>{display(line.inStock)}<small>in the stock ledger</small></>
+              : line.openingPending ? <small>Opening stock awaiting approval</small>
+                : line.catalog ? <small>Not yet · catalog: {line.catalog.name}</small>
+                  : <small>Not in the material catalog</small>}</td>
+            {writer && <td><button type="button" className="mh-link" onClick={() => setRenaming(line)}>Rename or convert</button></td>}
+          </tr>)}</tbody></table>
+      </div>
+      {data.suppliers.length > 0 && <details className="mh-totals"><summary>Paid by supplier</summary>
+        <ul className="mh-plain">{data.suppliers.map(item => <li key={item.supplier}>{item.supplier}: <strong>KES {display(item.paid, true)}</strong></li>)}</ul>
+      </details>}
+    </>}
+    {renaming && <RenameDialog line={renaming} onClose={() => setRenaming(null)} onSaved={text => { setRenaming(null); onChanged(text) }}/>}
+  </section>
 }
 
-function EntryForm({ projectId, name, materials, onSaved, onBusy }: {
-  projectId: number
-  name: string
-  materials: MaterialHistory['materials']
-  onSaved: () => void
-  onBusy: (busy: boolean) => void
+function movementLines(entry: HistoryEntry, projectId: number): string[] {
+  const unit = entry.unit ?? ''
+  if (entry.projectId !== projectId) return [`Transferred in ${display(entry.transferredOut)} ${unit} from ${entry.projectName}`]
+  const lines: string[] = []
+  if (entry.received) lines.push(`Received ${display(entry.received)} ${unit}`)
+  if (entry.used) lines.push(`Used ${display(entry.used)} ${unit}`)
+  if (entry.transferredOut) lines.push(`Transferred out ${display(entry.transferredOut)} ${unit} to ${entry.counterpartProjectName ?? entry.counterpart ?? 'a place not written'}`)
+  if (entry.transferredIn) lines.push(`Transferred in ${display(entry.transferredIn)} ${unit} from ${entry.counterpart ?? 'a place not written'}`)
+  if (entry.ordered) lines.push(`Ordered ${display(entry.ordered)} ${unit}`)
+  if (entry.paid) lines.push(`Paid KES ${display(entry.paid, true)}`)
+  if (!lines.length) lines.push(entry.counterpart ? `Movement to or from ${entry.counterpart}, quantity not written` : 'Quantity not written')
+  return lines
+}
+
+function RecordsPanel(props: {
+  data: MaterialHistory; site: Site; sites: Site[]; user: CurrentUser; writer: boolean; loading: boolean; page: number; view: View; query: string
+  onPage: (page: number) => void; onView: (view: View) => void; onQuery: (query: string) => void; onSearch: () => void; onChanged: (notice: string) => void
 }) {
-  const [bulk, setBulk] = useState(false)
-  const [sheet, setSheet] = useState('')
-  const [preview, setPreview] = useState<HistoryLine[]>([])
+  const { data, site, sites, user, writer, loading, page, view, query } = props
+  const [open, setOpen] = useState<HistoryEntry | null>(null)
+  const [reason, setReason] = useState<{ title: string; detail: string; preset?: string; action: (reason: string) => Promise<string> } | null>(null)
+  const pages = Math.max(1, Math.ceil(data.total / historyPageSize))
+  const ask = (title: string, detail: string, action: (reason: string) => Promise<string>, preset?: string) => setReason({ title, detail, action, preset })
+  return <section className="lav-panel mh-panel mh-records" aria-label={`${site.name} records`}>
+    <form className="mh-filters" onSubmit={event => { event.preventDefault(); props.onSearch() }}>
+      <label className="lav-field">Search<input type="search" value={query} maxLength={100} placeholder="Material, supplier, note, vehicle…" onChange={event => props.onQuery(event.target.value)}/></label>
+      <label className="lav-field">Show<select value={view} onChange={event => props.onView(event.target.value as View)}>
+        <option value="active">Active records ({data.counts.active})</option>
+        <option value="review">To check ({data.counts.review})</option>
+        <option value="voided">Voided ({data.counts.voided})</option>
+        <option value="all">All</option>
+      </select></label>
+      <button type="submit" className="lav-button secondary">Search</button>
+    </form>
+    {loading && <p role="status">Updating…</p>}
+    {data.total === 0 ? <p>No records match.</p> : <div className="mh-scroll" tabIndex={0} aria-label="Records">
+      <table><thead><tr>{['Date', 'Material and movement', 'Supplier, reference, vehicle', 'Notes', ''].map((label, index) => <th scope="col" key={index}>{label}</th>)}</tr></thead>
+        <tbody>{data.entries.map(row => ({ ...row, canEdit: writer && row.canEdit })).map(entry => <tr key={entry.id} className={entry.voidedAt ? 'mh-voided' : undefined}>
+          <td>{entry.date ?? <span className="mh-flag">No date</span>}<small>{entry.sourceRef}</small></td>
+          <td><strong>{entry.material ?? 'Payment'}</strong>{movementLines(entry, site.id).map(line => <small key={line}>{line}</small>)}</td>
+          <td>{[entry.supplier, entry.reference, entry.vehicle, entry.person].filter(Boolean).join(' · ') || '—'}</td>
+          <td>{entry.notes ?? '—'}
+            {entry.needsReview && !entry.voidedAt && <span className="mh-flag">Check: {entry.reviewNote ?? 'marked for review'}</span>}
+            {entry.voidedAt && <span className="mh-flag">Voided: {entry.voidReason}</span>}
+            {entry.updatedAt && <small>Changed by {entry.updater}: {entry.changeReason}</small>}</td>
+          <td className="mh-row-actions">
+            <button type="button" className="mh-link" onClick={() => setOpen(entry)}>{entry.canEdit && !entry.voidedAt ? 'Edit' : 'Details'}</button>
+            {entry.canEdit && entry.needsReview && !entry.voidedAt && <button type="button" className="mh-link" onClick={() => ask('Mark as checked',
+              `${entry.material ?? 'Record'} · ${entry.date ?? 'no date'}`, async text => {
+                const { id, projectId, ...rest } = entry
+                const update = historyUpdateSchema.parse({ ...pickLine(rest), projectId, needsReview: false, reviewNote: null, reason: text })
+                await materialHistoryApi.update(id, update)
+                return 'Record marked as checked.'
+              }, 'Checked against the paper record')}>Mark checked</button>}
+            {entry.canEdit && <button type="button" className="mh-link" onClick={() => entry.voidedAt
+              ? ask('Restore record', 'The record will count in the balances again.', async text => { await materialHistoryApi.restore(entry.id, text); return 'Record restored.' })
+              : ask('Void record', 'A voided record stays in the history but no longer counts in the balances.', async text => { await materialHistoryApi.void(entry.id, text); return 'Record voided.' })}>
+              {entry.voidedAt ? 'Restore' : 'Void'}</button>}
+          </td>
+        </tr>)}</tbody></table>
+    </div>}
+    {data.total > historyPageSize && <div className="mh-actions"><button className="lav-button secondary" disabled={page === 1} onClick={() => props.onPage(page - 1)}>Previous</button>
+      <span>Page {page} of {pages}</span>
+      <button className="lav-button secondary" disabled={page >= pages} onClick={() => props.onPage(page + 1)}>Next</button></div>}
+    {writer && data.batches.length > 0 && <details className="mh-totals"><summary>Imports for {site.name}</summary>
+      <p>Undo a whole import, for example to replace an earlier, incomplete upload with the full register. Voided records stay visible under Voided.</p>
+      <ul className="mh-plain">{data.batches.map(batch => <li key={batch.batch ?? 'earlier'}>
+        <strong>{batch.batch ? `Import of ${batch.recordedAt.slice(0, 10)}` : 'Records added before imports were tracked'}</strong>
+        {' '}· {batch.active} active{batch.voided ? `, ${batch.voided} voided` : ''} · by {batch.recorder}{' '}
+        {batch.active > 0 && <button type="button" className="mh-link" onClick={() => ask(batch.batch ? 'Void this import' : `Void earlier records for ${site.name}`,
+          batch.batch ? 'Every record from this import is voided, in every building it reached.' : `All ${batch.active} records for ${site.name} that were added before imports were tracked are voided.`,
+          async text => { const result = await materialHistoryApi.voidBatch(batch.batch, batch.batch ? null : site.id, text); return `${result.voided} records voided.` })}>Void</button>}
+      </li>)}</ul>
+    </details>}
+    {open && <EntryDialog entry={open} site={site} sites={sites} user={user} onClose={() => setOpen(null)} onSaved={text => { setOpen(null); props.onChanged(text) }}/>}
+    {reason && <ReasonDialog title={reason.title} detail={reason.detail} preset={reason.preset} onClose={() => setReason(null)}
+      onConfirm={async text => { const result = await reason.action(text); setReason(null); props.onChanged(result) }}/>}
+  </section>
+}
+
+function pickLine(entry: Partial<HistoryEntry>): Record<string, unknown> {
+  const keys = ['date', 'material', 'unit', ...historyQuantityKeys, 'paid', 'counterpartProjectId', 'counterpart', 'supplier', 'reference',
+    'vehicle', 'person', 'notes', 'needsReview', 'reviewNote', 'sourceRef'] as const
+  return Object.fromEntries(keys.map(key => [key, entry[key] ?? null]))
+}
+
+function Dialog({ title, onClose, children, wide = false }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+  useEffect(() => {
+    const close = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose() }
+    document.addEventListener('keydown', close)
+    return () => document.removeEventListener('keydown', close)
+  }, [onClose])
+  return <div className="mh-dialog-wrap"><button type="button" className="mh-dialog-backdrop" aria-label="Close" onClick={onClose}/>
+    <section className={`lav-panel mh-dialog${wide ? ' wide' : ''}`} role="dialog" aria-modal="true" aria-label={title}>
+      <header><h2>{title}</h2><button type="button" aria-label="Close" onClick={onClose}>×</button></header>
+      {children}
+    </section></div>
+}
+
+function ReasonDialog({ title, detail, preset, onClose, onConfirm }: {
+  title: string; detail: string; preset?: string; onClose: () => void; onConfirm: (reason: string) => Promise<void>
+}) {
+  const [reason, setReason] = useState(preset ?? '')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  return <Dialog title={title} onClose={busy ? () => undefined : onClose}>
+    <form className="mh-panel" onSubmit={async event => {
+      event.preventDefault()
+      setBusy(true); setError('')
+      try { await onConfirm(reason.trim()) } catch (cause) { setError(message(cause)); setBusy(false) }
+    }}><p>{detail}</p>
+      <label className="lav-field">Reason<textarea autoFocus required minLength={3} maxLength={300} rows={2} value={reason} onChange={event => setReason(event.target.value)}/></label>
+      {error && <p role="alert" className="mh-error">{error}</p>}
+      <div className="mh-actions"><button type="button" className="lav-button secondary" disabled={busy} onClick={onClose}>Cancel</button>
+        <button type="submit" className="lav-button primary" disabled={busy || reason.trim().length < 3}>{busy ? 'Saving…' : 'Confirm'}</button></div>
+    </form>
+  </Dialog>
+}
+
+function RenameDialog({ line, onClose, onSaved }: { line: HistoryBalanceWithStock; onClose: () => void; onSaved: (notice: string) => void }) {
+  const [form, setForm] = useState({ toMaterial: line.material, toUnit: line.unit, factor: '1', reason: '' })
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [catalog, setCatalog] = useState<{ id: number; name: string; unit: string }[]>([])
+  useEffect(() => {
+    const controller = new AbortController()
+    materialsApi.list({ page: 1, pageSize: 100 }, controller.signal)
+      .then(result => setCatalog(result.items.map(item => ({ id: item.id, name: item.name, unit: item.unit }))
+        .sort((a, b) => a.name.localeCompare(b.name))))
+      .catch(() => setCatalog([]))
+    return () => controller.abort()
+  }, [])
+  const chosen = catalog.find(item => item.name === form.toMaterial && item.unit === form.toUnit)
+  return <Dialog title={`Rename or convert ${line.material}`} onClose={busy ? () => undefined : onClose}>
+    <form className="mh-panel" onSubmit={async event => {
+      event.preventDefault()
+      setBusy(true); setError('')
+      try {
+        const result = await materialHistoryApi.rename({ material: line.material, unit: line.unit, ...form, reason: form.reason.trim() })
+        onSaved(`${result.updated} records now use ${form.toMaterial} (${form.toUnit}).`)
+      } catch (cause) { setError(message(cause)); setBusy(false) }
+    }}>
+      <p>Changes every active record of {line.material} in {line.unit}, in every building you can see. Use the same name as another
+        material to merge them. To convert units, multiply: for example 36 jerricans of 25 litres become litres with a factor of 25.</p>
+      {catalog.length > 0 && <label className="lav-field">Match a catalog material (so it can become opening stock)
+        <select value={chosen ? String(chosen.id) : ''} onChange={event => {
+          const item = catalog.find(entry => String(entry.id) === event.target.value)
+          if (item) setForm({ ...form, toMaterial: item.name, toUnit: item.unit })
+        }}><option value="">Keep my own name</option>
+          {catalog.map(item => <option key={item.id} value={item.id}>{item.name} ({item.unit})</option>)}
+        </select>
+        {line.catalog && <small>Already matches {line.catalog.name} ({line.catalog.unit}).</small>}
+        {chosen && chosen.unit.toLowerCase() !== line.unit.toLowerCase() && <small>The catalog counts in {chosen.unit}; set how many {chosen.unit} make one {line.unit} below.</small>}
+      </label>}
+      <div className="mh-grid">
+        <label className="lav-field">New name<input required maxLength={150} value={form.toMaterial} onChange={event => setForm({ ...form, toMaterial: event.target.value })}/></label>
+        <label className="lav-field">Unit<input required maxLength={40} value={form.toUnit} onChange={event => setForm({ ...form, toUnit: event.target.value })}/></label>
+        <label className="lav-field">Multiply quantities by<input required inputMode="decimal" value={form.factor} onChange={event => setForm({ ...form, factor: event.target.value })}/></label>
+      </div>
+      <label className="lav-field">Reason<textarea required minLength={3} maxLength={300} rows={2} value={form.reason} onChange={event => setForm({ ...form, reason: event.target.value })}/></label>
+      {error && <p role="alert" className="mh-error">{error}</p>}
+      <div className="mh-actions"><button type="button" className="lav-button secondary" disabled={busy} onClick={onClose}>Cancel</button>
+        <button type="submit" className="lav-button primary" disabled={busy || form.reason.trim().length < 3}>{busy ? 'Saving…' : 'Apply'}</button></div>
+    </form>
+  </Dialog>
+}
+
+type Draft = Record<TextKey | 'received' | 'used' | 'ordered' | 'transferredIn' | 'transferredOut' | 'counterpartProjectId' | 'projectId', string> & { needsReview: boolean }
+
+function draftFrom(entry: Partial<HistoryEntry> & { projectId: number }): Draft {
+  // The database pads decimals ("1.000"); show them as written ("1").
+  const numeric = new Set<keyof HistoryEntry>([...historyQuantityKeys, 'paid'])
+  const value = (key: keyof HistoryEntry) => {
+    if (entry[key] === null || entry[key] === undefined) return ''
+    const text = String(entry[key])
+    return numeric.has(key) ? text.replace(/^(\d+)\.(\d*?)0+$/, (_, whole: string, fraction: string) => fraction ? `${whole}.${fraction}` : whole) : text
+  }
+  return {
+    date: value('date'), material: value('material'), unit: value('unit'), received: value('received'), used: value('used'),
+    ordered: value('ordered'), transferredIn: value('transferredIn'), transferredOut: value('transferredOut'), paid: value('paid'),
+    supplier: value('supplier'), reference: value('reference'), vehicle: value('vehicle'), person: value('person'), notes: value('notes'),
+    counterpart: value('counterpart'), reviewNote: value('reviewNote'), counterpartProjectId: value('counterpartProjectId'),
+    projectId: String(entry.projectId), needsReview: Boolean(entry.needsReview),
+  }
+}
+
+function lineFromDraft(draft: Draft, sourceRef: string | null) {
+  const { projectId, counterpartProjectId, ...rest } = draft
+  return { ...rest, counterpartProjectId: counterpartProjectId || null, sourceRef, projectId: Number(projectId) }
+}
+
+function EntryFields({ draft, onChange, sites, materials, chooseBuilding }: {
+  draft: Draft; onChange: (draft: Draft) => void; sites: Site[]; materials: HistoryBalanceWithStock[]; chooseBuilding: boolean
+}) {
+  const set = (key: keyof Draft, value: string | boolean) => onChange({ ...draft, [key]: value })
+  const input = (key: TextKey | (typeof quantityFields)[number], extra: Record<string, unknown> = {}) => <label key={key} className="lav-field">
+    {fieldLabels[key]}<input name={key} value={draft[key]} onChange={event => set(key, event.target.value)} {...extra}/></label>
+  const decimal = { inputMode: 'decimal', autoComplete: 'off' }
+  return <>
+    <div className="mh-grid">
+      {chooseBuilding && <label className="lav-field">Building<select value={draft.projectId} onChange={event => set('projectId', event.target.value)}>
+        {sites.map(site => <option key={site.id} value={site.id}>{site.name}</option>)}</select></label>}
+      {input('date', { type: 'date', max: todayInKenya(), required: !draft.needsReview })}
+      {input('material', { list: 'mh-material', placeholder: 'e.g. Cement', maxLength: 150 })}
+      {input('unit', { list: 'mh-unit', placeholder: 'e.g. bags', maxLength: 40 })}
+    </div>
+    <h3 className="mh-subhead">Quantities</h3>
+    <div className="mh-grid">
+      {quantityFields.map(key => input(key, decimal))}
+      {input('paid', decimal)}
+    </div>
+    <div className="mh-grid">
+      <label className="lav-field">Transferred to building<select value={draft.counterpartProjectId} onChange={event => set('counterpartProjectId', event.target.value)}>
+        <option value="">Not one of our buildings</option>
+        {sites.filter(site => String(site.id) !== draft.projectId).map(site => <option key={site.id} value={site.id}>{site.name}</option>)}
+      </select></label>
+      {input('counterpart', { maxLength: 150, placeholder: 'e.g. Mashawnet, SCA quarry' })}
+    </div>
+    <div className="mh-grid">
+      {input('supplier', { maxLength: 150 })}{input('reference', { maxLength: 120 })}{input('vehicle', { maxLength: 40 })}{input('person', { maxLength: 100 })}
+    </div>
+    <label className="lav-field">{fieldLabels.notes}<textarea maxLength={500} rows={2} value={draft.notes} onChange={event => set('notes', event.target.value)}/></label>
+    <label className="mh-check"><input type="checkbox" checked={draft.needsReview} onChange={event => set('needsReview', event.target.checked)}/> Needs checking against the paper record or the site</label>
+    {draft.needsReview && input('reviewNote', { maxLength: 500 })}
+    {(['material', 'unit'] as const).map(key => <datalist id={`mh-${key}`} key={key}>
+      {[...new Set(materials.map(line => line[key]))].map(value => <option key={value} value={value}/>)}
+    </datalist>)}
+  </>
+}
+
+function EntryDialog({ entry, site, sites, user, onClose, onSaved }: {
+  entry: HistoryEntry; site: Site; sites: Site[]; user: CurrentUser; onClose: () => void; onSaved: (notice: string) => void
+}) {
+  const editable = entry.canEdit && !entry.voidedAt
+  const [draft, setDraft] = useState(() => draftFrom(entry))
+  const [reason, setReason] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [revisions, setRevisions] = useState<HistoryRevision[] | null>(null)
+  useEffect(() => {
+    const controller = new AbortController()
+    materialHistoryApi.revisions(entry.id, controller.signal).then(setRevisions).catch(() => setRevisions([]))
+    return () => controller.abort()
+  }, [entry.id])
+  const incoming = entry.projectId !== site.id
+  return <Dialog title={editable ? 'Edit record' : 'Record details'} onClose={busy ? () => undefined : onClose} wide>
+    <div className="mh-panel">
+      <p className="mh-meta">Entered by {entry.recorder} ({entry.recordedRole}) on {entry.recordedAt.slice(0, 10)}
+        {entry.sourceRef ? ` · ${entry.sourceRef}` : ''}{incoming ? ` · recorded at ${entry.projectName}` : ''}</p>
+      {editable ? <form onSubmit={async event => {
+        event.preventDefault()
+        const parsed = historyUpdateSchema.safeParse({ ...lineFromDraft(draft, entry.sourceRef), reason })
+        if (!parsed.success) { setError(historyIssue(parsed.error.issues[0]!)); return }
+        setBusy(true); setError('')
+        try { await materialHistoryApi.update(entry.id, parsed.data); onSaved('Record updated. The balances use the new figures.') }
+        catch (cause) { setError(message(cause)); setBusy(false) }
+      }}><fieldset disabled={busy}>
+        <EntryFields draft={draft} onChange={setDraft} sites={sites} materials={[]} chooseBuilding/>
+        <label className="lav-field">Why is this changing?<textarea required minLength={3} maxLength={300} rows={2} value={reason}
+          placeholder="e.g. Counted on site 2 December; delivery note shows 220 bags" onChange={event => setReason(event.target.value)}/></label>
+        {error && <p role="alert" className="mh-error">{error}</p>}
+        <div className="mh-actions"><button type="button" className="lav-button secondary" onClick={onClose}>Cancel</button>
+          <button type="submit" className="lav-button primary">{busy ? 'Saving…' : 'Save changes'}</button></div>
+      </fieldset></form> : <dl className="mh-details">
+        {movementLines(entry, site.id).map(line => <div key={line}><dt>Movement</dt><dd>{line}</dd></div>)}
+        {(['date', 'material', 'supplier', 'reference', 'vehicle', 'person', 'notes', 'reviewNote'] as const).filter(key => entry[key])
+          .map(key => <div key={key}><dt>{fieldLabels[key]}</dt><dd>{String(entry[key])}</dd></div>)}
+      </dl>}
+      {!incoming && <EvidenceFiles kind="Receipt" label="Receipt files" sourceType="HistoricalMaterialEntry" sourceId={entry.id}
+        canUpload={editable && user.id === entry.recordedBy && user.role === entry.recordedRole}/>}
+      <h3 className="mh-subhead">Change history</h3>
+      {revisions === null ? <p role="status">Loading…</p> : revisions.length === 0 ? <p>No changes since it was entered.</p>
+        : <ol className="mh-revisions">{revisions.map(item => <li key={item.id}>
+          <strong>{item.changedAt.slice(0, 16).replace('T', ' ')} · {item.changedBy} ({item.changedRole})</strong> — {item.reason}
+          <ul>{item.changes.map(change => <li key={change.field}>{change.field}: {String(change.before ?? '—')} → {String(change.after ?? '—')}</li>)}</ul>
+        </li>)}</ol>}
+    </div>
+  </Dialog>
+}
+
+const placeMemoryKey = 'mh-place-mapping'
+
+function rememberedPlaces(): Record<string, PlaceTarget> {
+  try { return JSON.parse(localStorage.getItem(placeMemoryKey) ?? '{}') as Record<string, PlaceTarget> } catch { return {} }
+}
+
+function ImportPanel({ site, sites, onBusy, onImported }: {
+  site: Site; sites: Site[]; onBusy: (busy: boolean) => void; onImported: (notice: string) => void
+}) {
+  const [parsed, setParsed] = useState<ParsedSheet | null>(null)
+  const [fileName, setFileName] = useState('')
+  const [pasted, setPasted] = useState('')
+  const [mapping, setMapping] = useState<Record<string, PlaceTarget>>({})
+  const [storeId, setStoreId] = useState(site.id)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [showAll, setShowAll] = useState(false)
+  const plan: ImportPlan | null = useMemo(() => parsed ? planImport(parsed, sites, mapping, storeId) : null, [parsed, sites, mapping, storeId])
+
+  function working(value: boolean) { setBusy(value); onBusy(value) }
+  function load(sheetRows: Parameters<typeof parseRegister>[0], name: string) {
+    const result = parseRegister(sheetRows)
+    const memory = rememberedPlaces()
+    const next = Object.fromEntries(result.places.map(place => {
+      const saved = memory[place.key]
+      const valid = saved === 'outside' || sites.some(item => item.id === saved)
+      return [place.key, valid ? saved! : suggestTarget(place.key, sites)]
+    }))
+    setMapping(next)
+    setStoreId(result.hasBuildingColumn ? suggestStore(result, next) ?? site.id : site.id)
+    setParsed(result)
+    setFileName(name)
+    setShowAll(false)
+  }
+  async function readFile(file?: File) {
+    if (!file) return
+    setError(''); setParsed(null); working(true)
+    try { load(await readSpreadsheetFile(file), file.name) } catch (cause) { setError(message(cause)) } finally { working(false) }
+  }
+  async function save() {
+    if (!plan?.rows.length) return
+    working(true); setError('')
+    try {
+      try { localStorage.setItem(placeMemoryKey, JSON.stringify({ ...rememberedPlaces(), ...mapping })) } catch { /* per-browser convenience only */ }
+      const result = await materialHistoryApi.import(plan.rows.map(({ sheetRow: _row, ...row }) => row))
+      const parts = result.byProject.map(item => `${item.projectName} ${item.added}`).join(', ')
+      onImported(`${result.added} records imported (${parts}).${result.duplicates ? ` ${result.duplicates} were already recorded and were skipped.` : ''}`)
+    } catch (cause) { setError(message(cause)); working(false) }
+  }
+
+  const perBuilding = plan ? sites.map(item => {
+    const rows = plan.rows.filter(row => row.projectId === item.id)
+    const incoming = plan.rows.filter(row => row.counterpartProjectId === item.id)
+    return { site: item, rows: rows.length, incoming: incoming.length, review: rows.filter(row => row.needsReview).length,
+      paid: rows.reduce((total, row) => total.plus(row.paid ?? 0), dec(0)) }
+  }).filter(item => item.rows || item.incoming) : []
+  const tooMany = (plan?.rows.length ?? 0) > historyImportLimit
+  return <section className="lav-panel mh-panel" aria-label="Import workbook">
+    <h2>Import the paper register</h2>
+    <p>Choose the Excel workbook (.xlsx) or a CSV. The register layout is read as it is: Building, Record date, Material, Unit, Quantity,
+      Movement type (Received, Delivery, Used, Transfer), Net weight, LENGTH, Paid, Supplier, DELIVERY NO, vehicle, person and review notes.
+      Nothing is saved until you press Import. Importing the same workbook again only adds rows that are new. <a href={template} download="material-history-template.csv">Download a blank template</a></p>
+    <fieldset disabled={busy}>
+      <label className="lav-field">Workbook or CSV<input type="file" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; void readFile(file) }}/></label>
+      <details><summary>Or paste rows copied from Excel</summary>
+        <label className="lav-field">Rows including the headings<textarea rows={4} value={pasted} onChange={event => setPasted(event.target.value)}/></label>
+        <button type="button" className="lav-button secondary" disabled={!pasted.trim()} onClick={() => {
+          setError('')
+          try { load({ name: 'Pasted rows', rows: readDelimited(pasted) }, 'pasted rows') } catch (cause) { setError(message(cause)) }
+        }}>Read pasted rows</button>
+      </details>
+    </fieldset>
+    {error && <p role="alert" className="mh-error">{error}</p>}
+    {parsed && plan && <>
+      <h3 className="mh-subhead">1. Check where each place goes</h3>
+      <p>Read {parsed.rows.length + parsed.skipped.length} rows from “{parsed.sheetName}” in {fileName}.
+        {parsed.ignoredColumns.length > 0 && ` Columns not used: ${parsed.ignoredColumns.join(', ')}.`}</p>
+      <div className="mh-grid">
+        <label className="lav-field">Store that keeps this register
+          <select value={storeId} onChange={event => setStoreId(Number(event.target.value))}>
+            {sites.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
+          <small>Receipts with no building written are recorded here, and transfers in the register leave from here.</small>
+        </label>
+      </div>
+      {parsed.places.length > 0 && <div className="mh-scroll" tabIndex={0}><table><thead><tr><th scope="col">Written in the register</th><th scope="col">Rows</th><th scope="col">Goes to</th></tr></thead>
+        <tbody>{parsed.places.map(place => <tr key={place.key}><td>{place.label}</td><td>{place.rows}</td><td>
+          <select aria-label={`Building for ${place.label}`} value={String(mapping[place.key] ?? 'outside')}
+            onChange={event => setMapping({ ...mapping, [place.key]: event.target.value === 'outside' ? 'outside' : Number(event.target.value) })}>
+            {sites.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+            <option value="outside">Not one of our buildings</option>
+          </select></td></tr>)}</tbody></table></div>}
+      <h3 className="mh-subhead">2. Review what will be saved</h3>
+      <div className="mh-scroll" tabIndex={0}><table><thead><tr>{['Building', 'Records', 'Transfers arriving from the store', 'To check', 'Paid (KES)'].map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead>
+        <tbody>{perBuilding.map(item => <tr key={item.site.id}><td>{item.site.name}</td><td>{item.rows}</td><td>{item.incoming}</td><td>{item.review}</td><td>{display(item.paid.toString(), true)}</td></tr>)}</tbody></table></div>
+      {plan.skipped.length > 0 && <details className="mh-totals"><summary>{plan.skipped.length} rows will not be imported</summary>
+        <a href={'data:text/csv;charset=utf-8,' + encodeURIComponent(skippedCsv(plan.skipped))} download="rows-not-imported.csv">Download this list</a>
+        <ul className="mh-plain">{plan.skipped.map(item => <li key={`${item.sheetRow}-${item.reason}`}>Row {item.sheetRow}: {item.reason}<small>{item.summary}</small></li>)}</ul>
+      </details>}
+      <details className="mh-totals" onToggle={event => setShowAll((event.target as HTMLDetailsElement).open)}><summary>See the {plan.rows.length} records</summary>
+        {showAll && <PlanTable rows={plan.rows} sites={sites}/>}
+      </details>
+      <p>Records marked “to check” are saved and counted, with the reason, so you can correct them on the Records tab.</p>
+      {tooMany && <p role="alert" className="mh-error">Import up to {historyImportLimit} records at a time. Split the workbook and import each part.</p>}
+      <button type="button" className="lav-button primary" disabled={busy || !plan.rows.length || tooMany} onClick={() => void save()}>
+        {busy ? 'Importing…' : `Import ${plan.rows.length} records`}</button>
+    </>}
+  </section>
+}
+
+function PlanTable({ rows, sites }: { rows: ImportPlan['rows']; sites: Site[] }) {
+  const name = (id: number | null) => sites.find(site => site.id === id)?.name ?? ''
+  return <div className="mh-scroll" tabIndex={0}><table><thead><tr>{['Row', 'Building', 'Date', 'Material', 'Movement', 'Notes'].map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead>
+    <tbody>{rows.map((row, index) => <tr key={index}>
+      <td>{row.sheetRow}</td><td>{name(row.projectId)}</td><td>{row.date ?? '—'}</td><td>{row.material ?? 'Payment'}</td>
+      <td>{[row.received && `Received ${row.received}`, row.used && `Used ${row.used}`, row.transferredOut && `Out ${row.transferredOut} → ${name(row.counterpartProjectId) || row.counterpart}`,
+        row.transferredIn && `In ${row.transferredIn} ← ${row.counterpart}`, row.ordered && `Ordered ${row.ordered}`, row.paid && `Paid ${row.paid}`]
+        .filter(Boolean).map(text => <small key={String(text)}>{text} {text && !String(text).startsWith('Paid') ? row.unit : ''}</small>)}</td>
+      <td>{row.notes}{row.needsReview && <span className="mh-flag">Check: {row.reviewNote}</span>}</td>
+    </tr>)}</tbody></table></div>
+}
+
+function EntryForm({ site, sites, materials, onSaved, onBusy }: {
+  site: Site; sites: Site[]; materials: HistoryBalanceWithStock[]; onSaved: () => void; onBusy: (busy: boolean) => void
+}) {
+  const empty = () => draftFrom({ projectId: site.id })
+  const [draft, setDraft] = useState(empty)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [receiptRetry, setReceiptRetry] = useState<number | null>(null)
-
-  function setWorking(value: boolean) { setBusy(value); onBusy(value) }
-  function updateSheet(value: string) { setSheet(value); setPreview([]); setError(''); setNotice('') }
-  async function readFile(file?: File) {
-    if (!file) return
-    updateSheet('')
-    setWorking(true)
-    try {
-      if (file.size > 2 * 1024 * 1024) throw new Error('Split this spreadsheet into CSV files smaller than 2 MB.')
-      const contents = await file.text()
-      updateSheet(contents)
-      setPreview(readMaterialHistorySheet(contents))
-    } catch (cause) { setPreview([]); setError(message(cause)) }
-    finally { setWorking(false) }
-  }
+  function working(value: boolean) { setBusy(value); onBusy(value) }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = event.currentTarget
     setError(''); setNotice(''); setReceiptRetry(null)
-    if (bulk && !preview.length) {
-      try { setPreview(readMaterialHistorySheet(sheet)) } catch (cause) { setError(message(cause)) }
-      return
-    }
-    const fields = new FormData(form)
-    const receipt = fields.get('receipt')
-    let lines = preview
-    if (!bulk) {
-      const result = historyLineSchema.safeParse(Object.fromEntries(historyColumns.map(key => [key, fields.get(key)])))
-      if (!result.success) { setError(historyIssue(result.error.issues[0]!)); return }
-      if (receipt instanceof File && receipt.size > 4 * 1024 * 1024) { setError('Choose a receipt up to 4 MB.'); return }
-      lines = [result.data]
-    }
-    setWorking(true)
+    const receipt = new FormData(form).get('receipt')
+    const { projectId: _project, ...line } = lineFromDraft(draft, null)
+    const result = historyLineSchema.safeParse(line)
+    if (!result.success) { setError(historyIssue(result.error.issues[0]!)); return }
+    if (receipt instanceof File && receipt.size > 4 * 1024 * 1024) { setError('Choose a receipt up to 4 MB.'); return }
+    working(true)
     try {
-      const result = await projectsApi.addMaterialHistory(projectId, lines)
-      const summary = [`${result.added} ${result.added === 1 ? 'record' : 'records'} added to ${name}.`,
-        result.duplicates ? `${result.duplicates} already recorded.` : ''].filter(Boolean).join(' ')
+      const saved = await projectsApi.addMaterialHistory(site.id, [result.data as HistoryLine])
+      const summary = saved.added ? `Record added to ${site.name}.` : 'An identical record already exists. Add a reference or note to record a separate one.'
       setNotice(summary)
-      form.reset(); setPreview([]); setSheet('')
+      setDraft(empty()); form.reset()
       onSaved()
-      if (!bulk && receipt instanceof File && receipt.size) {
-        if (result.receiptEntryId === null) setError('This row was entered by someone else. Its recorder can attach the receipt.')
-        else {
-          try {
-            await documentsApi.uploadEvidence(receipt, 'HistoricalMaterialEntry', result.receiptEntryId, 'Receipt')
-            setNotice(`${summary} Receipt attached.`)
-          } catch (cause) {
-            setError(`The record is saved. Receipt upload failed: ${message(cause)}`)
-            setReceiptRetry(result.receiptEntryId)
-          }
+      if (receipt instanceof File && receipt.size && saved.receiptEntryId !== null) {
+        try {
+          await documentsApi.uploadEvidence(receipt, 'HistoricalMaterialEntry', saved.receiptEntryId, 'Receipt')
+          setNotice(`${summary} Receipt attached.`)
+        } catch (cause) {
+          setError(`The record is saved. Receipt upload failed: ${message(cause)}`)
+          setReceiptRetry(saved.receiptEntryId)
         }
       }
     } catch (cause) { setError(message(cause)) }
-    finally { setWorking(false) }
+    finally { working(false) }
   }
-  return <section className="lav-panel mh-panel"><div className="mh-actions mh-modes">
-    {['One record', 'Import spreadsheet'].map((label, index) => <button type="button" key={label} aria-pressed={bulk === Boolean(index)}
-      disabled={busy} className={`lav-button ${bulk === Boolean(index) ? 'primary' : 'secondary'}`}
-      onClick={() => { setBulk(Boolean(index)); setError(''); setNotice(''); setReceiptRetry(null) }}>{label}</button>)}
-    </div>
+  return <section className="lav-panel mh-panel" aria-label="Add a record">
+    <h2>Add a record for {site.name}</h2>
+    <p>Use the date on the paper record and fill in what you know. If delivery, use or payment happened on different days, add each on its own date.
+      For a transfer to another of our buildings, enter it here at the sending building with the quantity transferred out.
+      Up to {historyBatchLimit} records can also be imported at once from the Import workbook tab.</p>
     <form onSubmit={submit}><fieldset disabled={busy}>
-      {bulk ? <>
-        <p>Paste rows from Excel or choose a CSV, including the headings. Use YYYY-MM-DD or DD/MM/YYYY.
-          Import up to {historyBatchLimit} rows per batch. <a href={template} download="material-history.csv">Download blank template</a></p>
-        <label className="lav-field">CSV file<input type="file" accept=".csv,text/csv" onChange={e => { const file = e.target.files?.[0]; e.target.value = ''; void readFile(file) }}/></label>
-        <label className="lav-field">Spreadsheet rows<textarea value={sheet} onChange={e => updateSheet(e.target.value)} rows={4} placeholder={historyColumns.join(',')}/></label>
-        <p>For a receipt covering several materials, enter its full payment on just one row. Identical rows in a building count once. Use a distinct reference for separate transactions.</p>
-        {preview.length > 0 && <><h3>Review {preview.length} {preview.length === 1 ? 'row' : 'rows'} for {name}</h3><HistoryTable rows={preview}/></>}
-      </> : <>
-        <p>Use the date on the record. Fill in what you know. If delivery, use or payment happened later, enter it on its own date.</p>
-        <div className="mh-grid">
-          {historyColumns.map(key => <label key={key} className="lav-field">{labels[key]}<input name={key}
-            required={key === 'date'} type={key === 'date' ? 'date' : 'text'} max={key === 'date' ? todayInKenya() : undefined}
-            list={key === 'material' || key === 'unit' ? `mh-${key}` : undefined}
-            inputMode={quantities.some(field => field === key) ? 'decimal' : undefined}
-            placeholder={key === 'material' ? 'e.g. Cement' : key === 'unit' ? 'e.g. bags' : undefined}/></label>)}
-        </div>
-        {(['material', 'unit'] as const).map(key => <datalist id={`mh-${key}`} key={key}>
-          {[...new Set(materials.map(line => line[key]).filter(Boolean))].map(value => <option key={value} value={value!}/>)}
-        </datalist>)}
-        <p>For one payment covering several materials, enter the receipt total once on a payment-only row.</p>
-        <label className="lav-field">Receipt photo or PDF (optional, up to 4 MB)
-          <input name="receipt" type="file" accept="image/jpeg,image/png,image/webp,application/pdf"/></label>
-      </>}
-      <button type="submit" className="lav-button primary">{busy ? 'Working…' : bulk ? preview.length ? `Save ${preview.length} to ${name}` : 'Preview rows' : 'Save record'}</button>
+      <EntryFields draft={draft} onChange={setDraft} sites={sites} materials={materials} chooseBuilding={false}/>
+      <label className="lav-field">Receipt photo or PDF (optional, up to 4 MB)
+        <input name="receipt" type="file" accept="image/jpeg,image/png,image/webp,application/pdf"/></label>
+      <button type="submit" className="lav-button primary">{busy ? 'Saving…' : 'Save record'}</button>
     </fieldset></form>
     {notice && <p role="status" className="mh-notice">{notice}</p>}
     {error && <p role="alert" className="mh-error">{error}</p>}
@@ -229,3 +624,4 @@ function EntryForm({ projectId, name, materials, onSaved, onBusy }: {
       sourceType="HistoricalMaterialEntry" sourceId={receiptRetry} evidenceKind="Receipt" showReferenceInput={false}/>}
   </section>
 }
+

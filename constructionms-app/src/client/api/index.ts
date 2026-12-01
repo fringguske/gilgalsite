@@ -6,6 +6,7 @@ export {
   dashboardApi,
   documentsApi,
   materialsApi,
+  materialHistoryApi,
   materialCatalogRequestsApi,
   inventoryApi,
   financeApi,

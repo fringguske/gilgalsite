@@ -1,4 +1,6 @@
-import type { HistoryLine, MaterialHistory } from '@/ConstructionMS.Application/DTOs/Projects/MaterialHistory'
+import type {
+  BuildingHistoryBalances, HistoryImportRow, HistoryLine, HistoryRename, HistoryRevision, HistoryUpdate, MaterialHistory,
+} from '@/ConstructionMS.Application/DTOs/Projects/MaterialHistory'
 import type { HistoricalOpeningStockLineDto } from '@/ConstructionMS.Application/DTOs/Controls/ControlWorkspaceDtos'
 import { apiConfig } from './config'
 import type {
@@ -627,9 +629,28 @@ export const suppliersApi = {
     }),
 }
 
+export const materialHistoryApi = {
+  balances: (signal?: AbortSignal) => request<BuildingHistoryBalances[]>('/material-history/balances', { signal }),
+  import: (rows: HistoryImportRow[]) =>
+    request<{ batch: string; added: number; duplicates: number; byProject: { projectId: number; projectName: string; added: number; duplicates: number }[] }>(
+      '/material-history/import', { method: 'POST', body: { rows } }),
+  update: (entryId: number, update: HistoryUpdate) =>
+    request<{ id: number }>(`/material-history/${entryId}`, { method: 'PATCH', body: update }),
+  void: (entryId: number, reason: string) =>
+    request<{ id: number }>(`/material-history/${entryId}/void`, { method: 'POST', body: { reason } }),
+  restore: (entryId: number, reason: string) =>
+    request<{ id: number }>(`/material-history/${entryId}/restore`, { method: 'POST', body: { reason } }),
+  voidBatch: (batch: string | null, projectId: number | null, reason: string) =>
+    request<{ voided: number }>('/material-history/batches/void', { method: 'POST', body: { batch, projectId, reason } }),
+  rename: (rename: HistoryRename) =>
+    request<{ updated: number }>('/material-history/rename', { method: 'POST', body: rename }),
+  revisions: (entryId: number, signal?: AbortSignal) =>
+    request<HistoryRevision[]>(`/material-history/${entryId}/revisions`, { signal }),
+}
+
 export const projectsApi = {
-  materialHistory: (projectId: number, page: number, signal?: AbortSignal) =>
-    request<MaterialHistory>(`/projects/${projectId}/material-history`, { signal }, { page }),
+  materialHistory: (projectId: number, query: { page: number; q?: string; view?: string }, signal?: AbortSignal) =>
+    request<MaterialHistory>(`/projects/${projectId}/material-history`, { signal }, query),
   addMaterialHistory: (projectId: number, lines: HistoryLine[]) =>
     request<{ added: number; duplicates: number; receiptEntryId: number | null }>(`/projects/${projectId}/material-history`, { method: 'POST', body: lines }),
 

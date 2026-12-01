@@ -30,8 +30,14 @@ export type CreateOpeningPositionRequestDto = InferDto<typeof CreateOpeningPosit
 export interface HistoricalOpeningStockLineDto {
   material: string
   unit: string
+  /** Received plus transferred in. */
   received: string | null
+  /** Used plus transferred out. */
   used: string | null
+  transferredIn: string
+  transferredOut: string
+  /** Records still marked for review that count towards this material. */
+  flagged: number
   difference: string
   catalog: { id: number; name: string; unit: string } | null
   status: 'Ready' | 'NoPositiveBalance' | 'CatalogMissing' | 'UnitMismatch' | 'AlreadyTracked' | 'QuantityTooLarge'

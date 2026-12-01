@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import {
   accountingPeriodsApi,
   ApiError,
@@ -158,7 +158,10 @@ export function OpeningPositionsView({ currentUser }: { currentUser: CurrentUser
   const [refresh, setRefresh] = useState(0)
   const [decision, setDecision] = useState<{ item: OpeningPosition; approve: boolean; stage: 'verify' | 'decide' } | null>(null)
   const [decisionNotes, setDecisionNotes] = useState('')
-  const [createMode, setCreateMode] = useState<'manual' | 'history' | null>(null)
+  const [searchParams] = useSearchParams()
+  const historyProjectId = Number(searchParams.get('projectId')) || undefined
+  const [createMode, setCreateMode] = useState<'manual' | 'history' | null>(
+    () => searchParams.get('history') === '1' && currentUser.role === 'Storekeeper' ? 'history' : null)
   const today = localInputDate(new Date())
   const [form, setForm] = useState({ projectId: '', materialId: '', quantity: '', unitCost: '', accountName: '', amount: '', asOfDate: today, evidenceReference: '', notes: '' })
   const positionType = currentUser.role === 'Storekeeper' ? 'Inventory' : 'Cash'
@@ -214,7 +217,7 @@ export function OpeningPositionsView({ currentUser }: { currentUser: CurrentUser
       </div> : <span className="lav-count-chip">{positions.length} records</span>}
     </header>
     {error && <Notice tone="error">{error}</Notice>}{notice && <Notice tone="success">{notice}</Notice>}
-    {canCreate && createMode === 'history' && <HistoricalOpeningStockForm projects={currentUser.projects} today={today}
+    {canCreate && createMode === 'history' && <HistoricalOpeningStockForm projects={currentUser.projects} today={today} initialProjectId={historyProjectId}
       saving={busy} onSaving={setBusy} onSaved={() => {
       setCreateMode(null)
       setNotice('Opening stock estimate sent to the Supervisor.')

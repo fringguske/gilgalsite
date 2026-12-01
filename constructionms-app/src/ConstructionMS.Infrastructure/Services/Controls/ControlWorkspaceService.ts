@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto'
-import { and, asc, count, desc, eq, exists, gt, gte, inArray, isNotNull, lt, lte, max, ne, not, or, sql, sum, type AnyColumn, type SQL } from 'drizzle-orm'
+import { and, asc, count, desc, eq, exists, gt, gte, inArray, lt, lte, max, ne, not, or, sql, type AnyColumn, type SQL } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import { DecimalPrecision } from '@/ConstructionMS.Application/Common/DecimalPrecisionAttribute'
 import {
@@ -32,6 +32,7 @@ import type {
   ReviewCustodyCloseoutRequestDto,
   SubmitCustodyCloseoutRequestDto,
 } from '@/ConstructionMS.Application/DTOs/Controls/ControlWorkspaceDtos'
+import { catalogMatchName, catalogMatchUnit, historyBalances } from '@/ConstructionMS.Application/DTOs/Projects/MaterialHistory'
 import type { IActorRoleResolver } from '@/ConstructionMS.Application/Services/Auth/IActorRoleResolver'
 import type { IControlWorkspaceService } from '@/ConstructionMS.Application/Services/Controls/IControlWorkspaceService'
 import {
@@ -60,7 +61,6 @@ import {
   controlledCorrectionDecisions,
   controlledCorrections,
   goodsReceipts,
-  historicalMaterialEntries,
   materialCustodyCloseoutDecisions,
   materialCustodyCloseouts,
   materialIssueDisputeResolutions,
@@ -88,6 +88,7 @@ import {
   users,
 } from '../../Data/schema'
 import { ControlEventWriter } from '../ControlEventWriter'
+import { loadBalanceInputs } from '../Projects/MaterialHistoryService'
 
 type OpeningPositionBatchRow = typeof openingPositionBatches.$inferSelect
 type OperationalPeriodRow = typeof operationalPeriods.$inferSelect
@@ -187,19 +188,9 @@ export class ControlWorkspaceService implements IControlWorkspaceService {
       const [activeProject] = await tx.select({ id: projects.id }).from(projects)
         .where(and(eq(projects.id, projectId), eq(projects.status, 'Active')))
       if (!activeProject) throw new KeyNotFoundError('The active project was not found.')
-      const history = historicalMaterialEntries
-      const materialName = sql<string>`lower(${history.material})`
-      const unitName = sql<string>`lower(${history.unit})`
-      const rows = await tx.select({
-        material: sql<string>`min(${history.material})`,
-        unit: sql<string>`min(${history.unit})`,
-        received: sum(history.received),
-        used: sum(history.used),
-      }).from(history).where(and(
-        eq(history.projectId, projectId),
-        lte(history.date, asOfDate),
-        or(isNotNull(history.received), isNotNull(history.used)),
-      )).groupBy(materialName, unitName).orderBy(asc(materialName), asc(unitName))
+      const inputs = await loadBalanceInputs(tx, [projectId], asOfDate)
+      const rows = historyBalances(inputs, projectId, asOfDate)
+        .filter(row => [row.received, row.transferredIn, row.used, row.transferredOut].some(value => value !== '0'))
       if (!rows.length) return []
 
       const catalog = await tx.select({
@@ -216,22 +207,13 @@ export class ControlWorkspaceService implements IControlWorkspaceService {
         )!.mapWith(Boolean),
       }).from(materials)
 
-      const combined = new Map<string, typeof rows[number]>()
-      for (const row of rows) {
-        const key = JSON.stringify([openingStockMaterialName(row.material), openingStockUnit(row.unit)])
-        const previous = combined.get(key)
-        combined.set(key, previous ? {
-          ...previous,
-          received: addRecordedQuantities(previous.received, row.received),
-          used: addRecordedQuantities(previous.used, row.used),
-        } : row)
-      }
-
-      return [...combined.values()].map(row => {
-        const difference = dec(row.received).minus(row.used ?? 0)
-        const name = openingStockMaterialName(row.material)
-        const matches = catalog.filter(item => openingStockMaterialName(item.name) === name)
-        const sameUnit = matches.filter(item => openingStockUnit(item.unit) === openingStockUnit(row.unit))
+      return rows.map(row => {
+        const received = dec(row.received).plus(row.transferredIn)
+        const used = dec(row.used).plus(row.transferredOut)
+        const difference = dec(row.balance)
+        const name = catalogMatchName(row.material)
+        const matches = catalog.filter(item => catalogMatchName(item.name) === name)
+        const sameUnit = matches.filter(item => catalogMatchUnit(item.unit) === catalogMatchUnit(row.unit))
         const [match] = sameUnit.length === 1 ? sameUnit : []
         let status: HistoricalOpeningStockLineDto['status'] = 'Ready'
         if (difference.lte(0)) status = 'NoPositiveBalance'
@@ -241,7 +223,15 @@ export class ControlWorkspaceService implements IControlWorkspaceService {
         else if (match.alreadyTracked) status = 'AlreadyTracked'
         const item = match ?? (matches.length === 1 ? matches[0] : undefined)
         return {
-          ...row, difference: difference.toString(), status,
+          material: row.material,
+          unit: row.unit,
+          received: received.isZero() ? null : received.toString(),
+          used: used.isZero() ? null : used.toString(),
+          transferredIn: row.transferredIn,
+          transferredOut: row.transferredOut,
+          flagged: row.flagged,
+          difference: difference.toString(),
+          status,
           catalog: item ? { id: item.id, name: item.name, unit: item.unit } : null,
         }
       })
@@ -1619,27 +1609,6 @@ async function hasStockHistoryAsync(db: DbExecutor, projectId: number, materialI
     .where(and(eq(stockBalances.projectId, projectId), inArray(stockBalances.materialId, materialIds)))
     .limit(1)
   return balance !== undefined
-}
-
-function openingStockMaterialName(value: string): string {
-  const name = value.trim().toLowerCase().replaceAll('-', ' ').replace(/\s+/g, ' ')
-    .replace(/(\d)\s*[x×]\s*(?=\d)/g, '$1x')
-  if (/^d\d+$/.test(name)) return `${name} metal bars`
-  return name === 'sika bar (water bar)' ? 'sika bar' : name
-}
-
-function openingStockUnit(value: string): string {
-  const unit = value.trim().toLowerCase()
-  const equivalents: Record<string, string> = {
-    bags: 'bag', rolls: 'roll', tonnes: 'tonne', litres: 'litre',
-    liter: 'litre', liters: 'litre', trips: 'trip', pcs: 'piece', pieces: 'piece',
-    feet: 'ft', foot: 'ft', sheets: 'sheet', lengths: 'length',
-  }
-  return equivalents[unit] ?? unit
-}
-
-function addRecordedQuantities(left: string | null, right: string | null): string | null {
-  return left === null && right === null ? null : dec(left).plus(right ?? 0).toString()
 }
 
 async function hasActiveCloseoutAsync(db: DbExecutor, materialIssueId: number): Promise<boolean> {
