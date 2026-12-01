@@ -25,6 +25,7 @@ import {
 import type { AppDbContext } from '../../Data/AppDbContext'
 import {
   controlledCorrections,
+  historicalMaterialEntries,
   evidenceAttachments,
   evidenceDocuments,
   goodsReceiptTechnicalAcceptances,
@@ -267,6 +268,15 @@ export class EvidenceService implements IEvidenceService {
 
   private async resolveSourceAsync(sourceType: string, sourceId: number): Promise<EvidenceSourceContext> {
     switch (sourceType) {
+      case EvidenceSourceTypes.HistoricalMaterialEntry: {
+        if (sourceId > INT_MAX) throw sourceNotFound()
+        const [entry] = await this.db.select({
+          projectId: historicalMaterialEntries.projectId, ownerId: historicalMaterialEntries.recordedBy,
+          role: historicalMaterialEntries.recordedRole,
+        }).from(historicalMaterialEntries).where(eq(historicalMaterialEntries.id, sourceId))
+        if (!entry) throw sourceNotFound()
+        return context(entry.projectId, entry.ownerId, entry.role, roleSet('CEO', 'Finance Officer', 'Auditor'), kindSet(EvidenceKinds.Receipt), false)
+      }
       case EvidenceSourceTypes.ProjectProgressVerification: {
         if (sourceId > INT_MAX) throw sourceNotFound()
         const [item] = await this.db

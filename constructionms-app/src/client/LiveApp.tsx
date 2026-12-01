@@ -15,6 +15,7 @@ import { PendingVerification } from './pendingVerification'
 import './live-shell.css'
 import './live-shell-extras.css'
 
+const MaterialHistoryView = lazy(() => import('./MaterialHistoryView'))
 const LiveDashboardView = lazy(() => import('./LiveApiViews').then(module => ({ default: module.LiveDashboardView })))
 const LiveLoginView = lazy(() => import('./LiveApiViews').then(module => ({ default: module.LiveLoginView })))
 const PublicLandingView = lazy(() => import('./LiveApiViews').then(module => ({ default: module.PublicLandingView })))
@@ -37,6 +38,8 @@ const PeriodClosingView = lazy(() => import('./LiveGovernanceViews').then(module
 
 type NavItem = { to: string; label: string; glyph: string; activePaths?: readonly string[] }
 
+const materialHistoryNav = { to: '/material-history', label: 'Material history', glyph: 'MH' }
+
 const roleNavigation: Record<ConstructionRole, readonly NavItem[]> = {
   Administrator: [
     { to: '/', label: 'Overview', glyph: 'OV' },
@@ -49,6 +52,7 @@ const roleNavigation: Record<ConstructionRole, readonly NavItem[]> = {
     { to: '/inventory', label: 'Materials', glyph: 'MI', activePaths: ['/requisitions', '/sourcing', '/suppliers', '/purchase-orders'] },
     { to: '/finance', label: 'Money', glyph: 'MO', activePaths: ['/petty-cash'] },
     { to: '/tasks', label: 'My decisions', glyph: 'TK', activePaths: ['/opening-positions', '/period-close'] },
+    materialHistoryNav,
     { to: '/audit', label: 'Records & audit', glyph: 'AU' },
   ],
   Supervisor: [
@@ -87,6 +91,7 @@ const roleNavigation: Record<ConstructionRole, readonly NavItem[]> = {
     { to: '/suppliers', label: 'Suppliers', glyph: 'SU' },
     { to: '/finance', label: 'Supplier payments', glyph: 'IN', activePaths: ['/purchase-orders', '/inventory'] },
     { to: '/petty-cash', label: 'Petty cash', glyph: 'PC' },
+    materialHistoryNav,
     { to: '/cash-book', label: 'Cash book', glyph: 'CB' },
     { to: '/projects', label: 'Finance controls', glyph: 'PR', activePaths: ['/opening-positions'] },
   ],
@@ -95,6 +100,7 @@ const roleNavigation: Record<ConstructionRole, readonly NavItem[]> = {
     { to: '/projects', label: 'Projects', glyph: 'PR' },
     { to: '/inventory', label: 'Materials', glyph: 'MI', activePaths: ['/requisitions', '/sourcing', '/suppliers', '/purchase-orders'] },
     { to: '/finance', label: 'Money', glyph: 'MO', activePaths: ['/petty-cash'] },
+    materialHistoryNav,
     { to: '/audit', label: 'Records', glyph: 'AU', activePaths: ['/opening-positions'] },
   ],
 }
@@ -554,6 +560,7 @@ function Shell({ currentUser, onLogout, onRoleChanged, onUserChanged, onCredenti
         <Route path="/delivery-checks" element={canAccess('/delivery-checks') ? <LiveTechnicalAcceptanceView currentUser={currentUser}/> : <AccessRestricted role={currentUser.role}/>}/>
         <Route path="/finance" element={canAccess('/finance') ? <LiveFinanceView currentUser={currentUser}/> : <AccessRestricted role={currentUser.role}/>}/>
         <Route path="/petty-cash" element={canAccess('/petty-cash') ? <LivePettyCashView currentUser={currentUser}/> : <AccessRestricted role={currentUser.role}/>}/>
+        <Route path="/material-history" element={canAccess('/material-history') ? <MaterialHistoryView key={currentUser.id + currentUser.role} currentUser={currentUser}/> : <AccessRestricted role={currentUser.role}/>}/>
         <Route path="/cash-book" element={canAccess('/cash-book') ? <LiveCashBookView/> : <AccessRestricted role={currentUser.role}/>}/>
         <Route path="/opening-positions" element={canAccess('/opening-positions') ? <OpeningPositionsView currentUser={currentUser}/> : <AccessRestricted role={currentUser.role}/>}/>
         <Route path="/custody-close-out" element={canAccess('/custody-close-out') ? <HandoverDifferencesView currentUser={currentUser}/> : <AccessRestricted role={currentUser.role}/>}/>

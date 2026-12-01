@@ -1,3 +1,4 @@
+import type { HistoryLine, MaterialHistory } from '@/ConstructionMS.Application/DTOs/Projects/MaterialHistory'
 import { apiConfig } from './config'
 import type {
   AssignedProject,
@@ -626,6 +627,11 @@ export const suppliersApi = {
 }
 
 export const projectsApi = {
+  materialHistory: (projectId: number, page: number, signal?: AbortSignal) =>
+    request<MaterialHistory>(`/projects/${projectId}/material-history`, { signal }, { page }),
+  addMaterialHistory: (projectId: number, lines: HistoryLine[]) =>
+    request<{ added: number; duplicates: number; receiptEntryId: number | null }>(`/projects/${projectId}/material-history`, { method: 'POST', body: lines }),
+
   list: (query: PageQuery = {}, signal?: AbortSignal) =>
     request<PaginatedResult<Project>>('/projects', { signal }, pageQuery(query)),
 

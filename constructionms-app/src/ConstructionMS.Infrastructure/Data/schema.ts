@@ -828,3 +828,22 @@ export const purchaseOrders = pgTable("PurchaseOrders", {
 	rejectedAt: timestamp("RejectedAt", { withTimezone: true, mode: 'date' }),
 	cancelledAt: timestamp("CancelledAt", { withTimezone: true, mode: 'date' }),
 });
+
+export const historicalMaterialEntries = pgTable('HistoricalMaterialEntries', {
+  id: integer('Id').primaryKey().generatedByDefaultAsIdentity(),
+  projectId: integer('ProjectId').notNull(),
+  date: date('RecordDate').notNull(),
+  material: varchar('Material', { length: 150 }),
+  unit: varchar('Unit', { length: 40 }),
+  ordered: numeric('Ordered', { precision: 15, scale: 3 }),
+  received: numeric('Received', { precision: 15, scale: 3 }),
+  used: numeric('Used', { precision: 15, scale: 3 }),
+  paid: numeric('Paid', { precision: 15, scale: 2 }),
+  supplier: varchar('Supplier', { length: 150 }),
+  reference: varchar('Reference', { length: 120 }),
+  notes: varchar('Notes', { length: 500 }),
+  recordedBy: integer('RecordedByUserId').notNull(),
+  recordedRole: varchar('RecordedRole', { length: 80 }).notNull(),
+  recordedAt: timestamp('RecordedAt', { withTimezone: true }).notNull().defaultNow(),
+  fingerprint: varchar('Fingerprint', { length: 64 }).notNull(),
+})

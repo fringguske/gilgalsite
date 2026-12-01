@@ -128,7 +128,7 @@ export const EvidenceController: ControllerMetadata<EvidenceControllerImpl> = {
     {
       method: 'POST',
       template: '',
-      roles: ['Supervisor', 'Engineer', 'Foreman', 'Storekeeper', 'Procurement Officer', 'Finance Officer'],
+      roles: ['CEO', 'Supervisor', 'Engineer', 'Foreman', 'Storekeeper', 'Procurement Officer', 'Finance Officer'],
       rateLimit: 'evidence-upload',
       handler: c => c.upload(),
     },

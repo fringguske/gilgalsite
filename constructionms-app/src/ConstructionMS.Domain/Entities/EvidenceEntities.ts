@@ -1,5 +1,6 @@
 /** Source records that may own uploaded evidence. The allowlist is deliberately closed so a client cannot invent an entity name and bypass source-level access. */
 export const EvidenceSourceTypes = Object.freeze({
+  HistoricalMaterialEntry: 'HistoricalMaterialEntry',
   ProjectProgressVerification: 'ProjectProgressVerification',
   GoodsReceipt: 'GoodsReceipt',
   GoodsReceiptTechnicalAcceptance: 'GoodsReceiptTechnicalAcceptance',
@@ -14,7 +15,7 @@ export const EvidenceSourceTypes = Object.freeze({
   MaterialIssueDisputeResolution: 'MaterialIssueDisputeResolution',
   MaterialCustodyCloseout: 'MaterialCustodyCloseout',
   ControlledCorrection: 'ControlledCorrection',
-  All: new Set<string>(['ProjectProgressVerification', 'GoodsReceipt', 'GoodsReceiptTechnicalAcceptance', 'MaterialUsageRecord', 'SupplierInvoice', 'Payment', 'PettyCashDisbursement', 'PettyCashReconciliation', 'OpeningPositionBatch', 'MaterialReturn', 'MaterialReturnReceipt', 'MaterialIssueDisputeResolution', 'MaterialCustodyCloseout', 'ControlledCorrection']) as ReadonlySet<string>,
+  All: new Set<string>(['HistoricalMaterialEntry', 'ProjectProgressVerification', 'GoodsReceipt', 'GoodsReceiptTechnicalAcceptance', 'MaterialUsageRecord', 'SupplierInvoice', 'Payment', 'PettyCashDisbursement', 'PettyCashReconciliation', 'OpeningPositionBatch', 'MaterialReturn', 'MaterialReturnReceipt', 'MaterialIssueDisputeResolution', 'MaterialCustodyCloseout', 'ControlledCorrection']) as ReadonlySet<string>,
 })
 
 export const EvidenceKinds = Object.freeze({

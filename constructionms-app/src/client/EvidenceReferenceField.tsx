@@ -62,8 +62,8 @@ export function EvidenceReferenceField({
     const file = event.currentTarget.files?.[0]
     event.currentTarget.value = ''
     if (!file) return
-    if (file.size > 10 * 1024 * 1024) {
-      setError('Choose a file smaller than 10 MB.')
+    if (file.size > 4 * 1024 * 1024) {
+      setError('Choose a file up to 4 MB.')
       return
     }
 

@@ -13,6 +13,7 @@ import { UserProjectAssignmentService } from '@/ConstructionMS.Infrastructure/Se
 import { DashboardService } from '@/ConstructionMS.Infrastructure/Services/Dashboard/DashboardService'
 import { UserService } from '@/ConstructionMS.Infrastructure/Services/Users/UserService'
 import { RoleService } from '@/ConstructionMS.Infrastructure/Services/Roles/RoleService'
+import { MaterialHistoryService } from '@/ConstructionMS.Infrastructure/Services/Projects/MaterialHistoryService'
 import { ProjectService } from '@/ConstructionMS.Infrastructure/Services/Projects/ProjectService'
 import { MaterialService } from '@/ConstructionMS.Infrastructure/Services/Materials/MaterialService'
 import { MaterialCatalogRequestService } from '@/ConstructionMS.Infrastructure/Services/Materials/MaterialCatalogRequestService'
@@ -91,6 +92,7 @@ export class ServiceScope {
   get dashboardService() { return this.once('dashboard', () => new DashboardService(this.db, this.authenticationService)) }
   get userService() { return this.once('users', () => new UserService(this.db)) }
   get roleService() { return this.once('roleService', () => new RoleService(this.db)) }
+  get materialHistoryService() { return this.once('materialHistory', () => new MaterialHistoryService(this.db, this.projectService)) }
   get projectService() { return this.once('projects', () => new ProjectService(this.db, this.actorRoleResolver)) }
   get materialService() { return this.once('materials', () => new MaterialService(this.db)) }
   get materialCatalogRequestService() {
