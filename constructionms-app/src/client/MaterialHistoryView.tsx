@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 're
 import { Link, useSearchParams } from 'react-router'
 import {
   historyImportLimit, historyIssue, historyLineSchema, historyPageSize, historyQuantityKeys,
-  historyUpdateSchema, historyWriters, todayInKenya,
+  historyUpdateSchema, historyWriters, receiptTypes, todayInKenya,
   type BuildingHistoryBalances, type HistoryBalanceWithStock, type HistoryEntry, type HistoryLine, type HistoryRevision, type MaterialHistory,
 } from '@/ConstructionMS.Application/DTOs/Projects/MaterialHistory'
 import { dec, formatNumber } from '@/ConstructionMS.Application/Common/Money'
@@ -22,16 +22,16 @@ type Site = CurrentUser['projects'][number]
 const fieldLabels = {
   date: 'Record date', material: 'Material', unit: 'Unit', received: 'Received', used: 'Used', ordered: 'Ordered',
   transferredIn: 'Transferred in', transferredOut: 'Transferred out', paid: 'Paid (KES)', supplier: 'Supplier',
-  reference: 'Order, receipt or delivery no.', vehicle: 'Vehicle', person: 'Person', notes: 'Notes / work area',
+  reference: 'Order, receipt or delivery no.', receiptType: 'Receipt type', vehicle: 'Vehicle', person: 'Person', notes: 'Notes / work area',
   counterpart: 'Other place (if not one of our buildings)', reviewNote: 'What needs checking',
 } as const
 type TextKey = keyof typeof fieldLabels
 const quantityFields = ['received', 'used', 'transferredOut', 'transferredIn', 'ordered'] as const
 const template = 'data:text/csv;charset=utf-8,' + encodeURIComponent(
-  'Building,Date,Movement,Material,Unit,Quantity,From / to,Paid (KES),Supplier,Reference,Vehicle,Person,Notes\r\n'
-  + 'Gilgal 3,2026-07-15,Received,Cement,bags,200,,,Supplier name,DN-123,KCH 123A,,1 truck\r\n'
-  + 'Gilgal 3,2026-07-16,Used,Cement,bags,40,,,,,,,Ground-floor slab\r\n'
-  + 'Gilgal 3,2026-07-17,Transferred out,D12,pcs,20,SNEP HQ,,,,,Collins,\r\n')
+  'Building,Date,Movement,Material,Unit,Quantity,From / to,Paid (KES),Supplier,Reference,Receipt type,Vehicle,Person,Notes\r\n'
+  + 'Gilgal 3,2026-07-15,Received,Cement,bags,200,,45000,Supplier name,INV-123,Invoice receipt,KCH 123A,,1 truck\r\n'
+  + 'Gilgal 3,2026-07-16,Used,Cement,bags,40,,,,,,,,Ground-floor slab\r\n'
+  + 'Gilgal 3,2026-07-17,Transferred out,D12,pcs,20,SNEP HQ,,,,,,Collins,\r\n')
 
 function display(value: string | null, money = false) {
   if (value === null || value === undefined) return ''
@@ -281,12 +281,12 @@ function RecordsPanel(props: {
       Records without a date are hidden while dates are set. <button type="button" className="mh-link" onClick={() => props.onDates({ from: '', to: '' })}>Clear dates</button></p>}
     {loading && <p role="status">Updating…</p>}
     {data.total === 0 ? <p>No records match.</p> : <div className="mh-scroll" tabIndex={0} aria-label="Records">
-      <table><thead><tr>{['Date', ...(site ? [] : ['Building']), 'Material and movement', 'Supplier, reference, vehicle', 'Notes', ''].map((label, index) => <th scope="col" key={index}>{label}</th>)}</tr></thead>
+      <table><thead><tr>{['Date', ...(site ? [] : ['Building']), 'Material and movement', 'Supplier, receipt, vehicle', 'Notes', ''].map((label, index) => <th scope="col" key={index}>{label}</th>)}</tr></thead>
         <tbody>{data.entries.map(row => ({ ...row, canEdit: writer && row.canEdit })).map(entry => <tr key={entry.id} className={entry.voidedAt ? 'mh-voided' : undefined}>
           <td>{entry.date ? day(entry.date) : <span className="mh-flag">No date</span>}</td>
           {!site && <td>{entry.projectName}</td>}
           <td><strong>{entry.material ?? 'Payment'}</strong>{movementLines(entry, perspective(entry)).map(line => <small key={line}>{line}</small>)}</td>
-          <td>{[entry.supplier, entry.reference, entry.vehicle, entry.person].filter(Boolean).join(', ')}</td>
+          <td>{[entry.supplier, entry.receiptType, entry.reference, entry.vehicle, entry.person].filter(Boolean).join(', ')}</td>
           <td>{entry.notes}
             {entry.needsReview && !entry.voidedAt && <span className="mh-flag mh-tag" title={entry.reviewNote ?? undefined}>To check</span>}
             {entry.voidedAt && <span className="mh-flag">Voided: {entry.voidReason}</span>}
@@ -350,7 +350,7 @@ function RecordsPanel(props: {
 
 function pickLine(entry: Partial<HistoryEntry>): Record<string, unknown> {
   const keys = ['date', 'material', 'unit', ...historyQuantityKeys, 'paid', 'counterpartProjectId', 'counterpart', 'supplier', 'reference',
-    'vehicle', 'person', 'notes', 'needsReview', 'reviewNote', 'sourceRef'] as const
+    'receiptType', 'vehicle', 'person', 'notes', 'needsReview', 'reviewNote', 'sourceRef'] as const
   return Object.fromEntries(keys.map(key => [key, entry[key] ?? null]))
 }
 
@@ -450,6 +450,7 @@ function draftFrom(entry: Partial<HistoryEntry> & { projectId: number }): Draft 
     ordered: value('ordered'), transferredIn: value('transferredIn'), transferredOut: value('transferredOut'), paid: value('paid'),
     supplier: value('supplier'), reference: value('reference'), vehicle: value('vehicle'), person: value('person'), notes: value('notes'),
     counterpart: value('counterpart'), reviewNote: value('reviewNote'), counterpartProjectId: value('counterpartProjectId'),
+    receiptType: value('receiptType'),
     projectId: String(entry.projectId), needsReview: Boolean(entry.needsReview),
   }
 }
@@ -488,7 +489,12 @@ function EntryFields({ draft, onChange, sites, materials, chooseBuilding }: {
       {input('counterpart', { maxLength: 150, placeholder: 'e.g. Mashawnet, SCA quarry' })}
     </div>
     <div className="mh-grid">
-      {input('supplier', { maxLength: 150 })}{input('reference', { maxLength: 120 })}{input('vehicle', { maxLength: 40 })}{input('person', { maxLength: 100 })}
+      {input('supplier', { maxLength: 150 })}{input('reference', { maxLength: 120 })}
+      <label className="lav-field">{fieldLabels.receiptType}<select value={draft.receiptType} onChange={event => set('receiptType', event.target.value)}>
+        <option value="">Not recorded</option>
+        {receiptTypes.map(item => <option key={item} value={item}>{item}</option>)}
+      </select></label>
+      {input('vehicle', { maxLength: 40 })}{input('person', { maxLength: 100 })}
     </div>
     <label className="lav-field">{fieldLabels.notes}<textarea maxLength={500} rows={2} value={draft.notes} onChange={event => set('notes', event.target.value)}/></label>
     <label className="mh-check"><input type="checkbox" checked={draft.needsReview} onChange={event => set('needsReview', event.target.checked)}/> Needs checking against the paper record or the site</label>
@@ -534,7 +540,7 @@ function EntryDialog({ entry, site, sites, user, onClose, onSaved }: {
           <button type="submit" className="lav-button primary">{busy ? 'Saving…' : 'Save changes'}</button></div>
       </fieldset></form> : <dl className="mh-details">
         {movementLines(entry, site?.id ?? entry.projectId).map(line => <div key={line}><dt>Movement</dt><dd>{line}</dd></div>)}
-        {(['date', 'material', 'supplier', 'reference', 'vehicle', 'person', 'notes', 'reviewNote'] as const).filter(key => entry[key])
+        {(['date', 'material', 'supplier', 'reference', 'receiptType', 'vehicle', 'person', 'notes', 'reviewNote'] as const).filter(key => entry[key])
           .map(key => <div key={key}><dt>{fieldLabels[key]}</dt><dd>{String(entry[key])}</dd></div>)}
       </dl>}
       {!incoming && <EvidenceFiles kind="Receipt" label="Receipt files" sourceType="HistoricalMaterialEntry" sourceId={entry.id}

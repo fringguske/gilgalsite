@@ -7,6 +7,8 @@ export const historyPageSize = 25
 export const historyWriters = ['CEO', 'Finance Officer', 'Storekeeper'] as const
 export const historyReaders = [...historyWriters, 'Supervisor', 'Auditor'] as const
 export const historyQuantityKeys = ['ordered', 'received', 'used', 'transferredIn', 'transferredOut'] as const
+export const receiptTypes = ['Sales receipt', 'Invoice receipt', 'Delivery note'] as const
+export type ReceiptType = (typeof receiptTypes)[number]
 
 const kenyaDate = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Africa/Nairobi', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -62,6 +64,17 @@ const projectReference = z.union([z.number(), z.string(), z.null()]).optional().
   return value
 })
 
+const receiptType = z.union([z.string(), z.null()]).optional().transform((raw, ctx) => {
+  const value = (raw ?? '').trim()
+  if (!value) return null
+  const match = receiptTypes.find(item => item.toLowerCase() === value.toLowerCase())
+  if (!match) {
+    ctx.addIssue({ code: 'custom', message: `Choose ${receiptTypes.join(', ')} or leave it blank.` })
+    return z.NEVER
+  }
+  return match
+})
+
 const lineShape = {
   date: recordDate,
   material: optionalText(150),
@@ -76,6 +89,7 @@ const lineShape = {
   counterpart: optionalText(150),
   supplier: optionalText(150),
   reference: optionalText(120),
+  receiptType,
   vehicle: optionalText(40),
   person: optionalText(100),
   notes: optionalText(500),
@@ -228,7 +242,7 @@ export interface HistoryRevision {
 const issueLabels: Record<string, string> = {
   date: 'Record date', material: 'Material', unit: 'Unit', ordered: 'Ordered', received: 'Received', used: 'Used',
   transferredIn: 'Transferred in', transferredOut: 'Transferred out', paid: 'Paid (KES)', counterpartProjectId: 'Sent to building',
-  counterpart: 'Other place', supplier: 'Supplier', reference: 'Reference', vehicle: 'Vehicle', person: 'Person', notes: 'Notes',
+  counterpart: 'Other place', supplier: 'Supplier', reference: 'Reference', receiptType: 'Receipt type', vehicle: 'Vehicle', person: 'Person', notes: 'Notes',
   reviewNote: 'What needs checking', sourceRef: 'Source', projectId: 'Building', reason: 'Reason', factor: 'Multiply by',
   toMaterial: 'New name', toUnit: 'Unit',
 }

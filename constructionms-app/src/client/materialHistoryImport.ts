@@ -1,5 +1,5 @@
 import {
-  historyImportRowSchema, historyIssue, historyQuantityKeys, todayInKenya, withoutTranscriberPhrase, type HistoryImportRow,
+  historyImportRowSchema, historyIssue, historyQuantityKeys, todayInKenya, withoutTranscriberPhrase, type HistoryImportRow, type ReceiptType,
 } from '@/ConstructionMS.Application/DTOs/Projects/MaterialHistory'
 import { readXlsx, type Sheet, type SheetCell } from './xlsxReader'
 
@@ -49,6 +49,7 @@ export interface ParsedRow {
   fromTo: string | null
   supplier: string | null
   reference: string | null
+  receiptType: ReceiptType | null
   vehicle: string | null
   person: string | null
   notes: string[]
@@ -130,6 +131,16 @@ function unitName(raw: string): string {
   if (/^sheets?$/.test(unit)) return 'sheets'
   if (/^lengths?$/.test(unit)) return 'lengths'
   return unit
+}
+
+/** "delivery note", "Invoice", "Cash sale receipt" and similar words from the register's receipt columns. */
+function receiptKind(...values: string[]): ReceiptType | null {
+  for (const value of values.map(item => item.toLowerCase())) {
+    if (/invoice/.test(value)) return 'Invoice receipt'
+    if (/sales?\b|cash sale/.test(value)) return 'Sales receipt'
+    if (/delivery/.test(value)) return 'Delivery note'
+  }
+  return null
 }
 
 function movementOf(value: string): Movement | null {
@@ -374,6 +385,7 @@ export function parseRegister(sheet: Sheet): ParsedSheet {
       fromTo: text(get(cells, 'fromTo')) || null,
       supplier: text(get(cells, 'supplier')) || null,
       reference: text(get(cells, 'reference')) || text(get(cells, 'deliveryNo')) || null,
+      receiptType: receiptKind(text(get(cells, 'receiptType')), text(get(cells, 'receiptFile'))),
       vehicle: text(get(cells, 'vehicle')) || null,
       person: text(get(cells, 'person')) || null,
       notes,
@@ -591,6 +603,7 @@ export function planImport(
       counterpart,
       supplier: row.supplier,
       reference: row.reference,
+      receiptType: row.receiptType,
       vehicle: row.vehicle,
       person: row.person,
       notes: notes.join('; ').slice(0, 500) || null,

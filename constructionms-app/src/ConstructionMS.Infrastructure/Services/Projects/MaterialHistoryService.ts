@@ -5,7 +5,7 @@ import { ArgumentError, InvalidOperationError, KeyNotFoundError } from '@/Constr
 import {
   balanceKey, catalogMatchName, catalogMatchUnit, historyBalances, historyPageSize, historyWriters, withoutTranscriberPhrase,
   type BalanceInput, type BuildingHistoryBalances, type HistoryBalance, type HistoryBalanceWithStock, type HistoryEntry,
-  type HistoryImportRow, type HistoryLine, type HistoryRename, type HistoryRevision, type HistoryUpdate, type MaterialHistory,
+  type HistoryImportRow, type HistoryLine, type ReceiptType, type HistoryRename, type HistoryRevision, type HistoryUpdate, type MaterialHistory,
 } from '@/ConstructionMS.Application/DTOs/Projects/MaterialHistory'
 import type { IProjectService } from '@/ConstructionMS.Application/Services/Projects/IProjectService'
 import { OpeningPositionStatuses } from '@/ConstructionMS.Domain/Entities/ControlWorkspaceEntities'
@@ -29,7 +29,7 @@ const lineColumns = {
   date: history.date, material: history.material, unit: history.unit, ordered: history.ordered,
   received: history.received, used: history.used, transferredIn: history.transferredIn,
   transferredOut: history.transferredOut, paid: history.paid, counterpartProjectId: history.counterpartProjectId,
-  counterpart: history.counterpart, supplier: history.supplier, reference: history.reference, vehicle: history.vehicle,
+  counterpart: history.counterpart, supplier: history.supplier, reference: history.reference, receiptType: history.receiptType, vehicle: history.vehicle,
   person: history.person, notes: history.notes, needsReview: history.needsReview, reviewNote: history.reviewNote,
   sourceRef: history.sourceRef,
 }
@@ -45,7 +45,7 @@ const revisionLabels: Record<string, string> = {
   ProjectId: 'Building', RecordDate: 'Date', Material: 'Material', Unit: 'Unit', Ordered: 'Ordered',
   Received: 'Received', Used: 'Used', TransferredIn: 'Transferred in', TransferredOut: 'Transferred out',
   Paid: 'Paid (KES)', CounterpartProjectId: 'Transfer building', Counterpart: 'From / to', Supplier: 'Supplier',
-  Reference: 'Reference', Vehicle: 'Vehicle', Person: 'Person', Notes: 'Notes', NeedsReview: 'Needs review',
+  Reference: 'Reference', ReceiptType: 'Receipt type', Vehicle: 'Vehicle', Person: 'Person', Notes: 'Notes', NeedsReview: 'Needs review',
   ReviewNote: 'Review note', SourceRef: 'Source', VoidedAt: 'Voided', VoidReason: 'Void reason',
 }
 
@@ -74,7 +74,7 @@ function lineValues(line: HistoryLine) {
     date: line.date, material: line.material, unit: line.unit, ordered: line.ordered, received: line.received,
     used: line.used, transferredIn: line.transferredIn, transferredOut: line.transferredOut, paid: line.paid,
     counterpartProjectId: line.counterpartProjectId, counterpart: line.counterpart, supplier: line.supplier,
-    reference: line.reference, vehicle: line.vehicle, person: line.person, notes: line.notes,
+    reference: line.reference, receiptType: line.receiptType, vehicle: line.vehicle, person: line.person, notes: line.notes,
     needsReview: line.needsReview, reviewNote: line.reviewNote, sourceRef: line.sourceRef,
   }
 }
@@ -172,7 +172,7 @@ export class MaterialHistoryService {
       : options.view === 'review' ? and(isNull(history.voidedAt), eq(history.needsReview, true))
         : options.view === 'all' ? undefined : isNull(history.voidedAt)
     const pattern = options.q ? `%${escapeLike(options.q)}%` : null
-    const search = pattern ? or(...[history.material, history.notes, history.supplier, history.reference, history.person,
+    const search = pattern ? or(...[history.material, history.notes, history.supplier, history.reference, history.receiptType, history.person,
       history.vehicle, history.counterpart, history.reviewNote, history.sourceRef].map(column => ilike(column, pattern))) : undefined
     const filter = and(involves, view, search, dates)
     const recorder = alias(users, 'recorder')
@@ -209,6 +209,8 @@ export class MaterialHistoryService {
         // Records imported before the importer dropped this phrase still contain it.
         notes: withoutTranscriberPhrase(row.notes),
         reviewNote: withoutTranscriberPhrase(row.reviewNote),
+        // The database only accepts the listed receipt types.
+        receiptType: row.receiptType as ReceiptType | null,
         recordedAt: row.recordedAt.toISOString(),
         updatedAt: row.updatedAt?.toISOString() ?? null,
         voidedAt: row.voidedAt?.toISOString() ?? null,

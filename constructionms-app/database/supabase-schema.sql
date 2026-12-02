@@ -6488,6 +6488,12 @@ BEGIN
     END LOOP;
 END
 $unique$;
+-- Optional receipt type (upgrade-material-history-receipt-type.sql).
+ALTER TABLE "HistoricalMaterialEntries" ADD COLUMN IF NOT EXISTS "ReceiptType" varchar(30);
+ALTER TABLE "HistoricalMaterialEntries" DROP CONSTRAINT IF EXISTS "CK_HistoricalMaterialEntries_ReceiptType";
+ALTER TABLE "HistoricalMaterialEntries" ADD CONSTRAINT "CK_HistoricalMaterialEntries_ReceiptType"
+    CHECK ("ReceiptType" IS NULL OR "ReceiptType" IN ('Sales receipt', 'Invoice receipt', 'Delivery note'));
+
 CREATE UNIQUE INDEX IF NOT EXISTS "UX_HistoricalMaterialEntries_ActiveFingerprint"
     ON "HistoricalMaterialEntries" ("ProjectId", "Fingerprint") WHERE "VoidedAt" IS NULL;
 

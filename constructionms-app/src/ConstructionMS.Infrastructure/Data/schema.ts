@@ -845,6 +845,7 @@ export const historicalMaterialEntries = pgTable('HistoricalMaterialEntries', {
   counterpart: varchar('Counterpart', { length: 150 }),
   supplier: varchar('Supplier', { length: 150 }),
   reference: varchar('Reference', { length: 120 }),
+  receiptType: varchar('ReceiptType', { length: 30 }),
   vehicle: varchar('Vehicle', { length: 40 }),
   person: varchar('Person', { length: 100 }),
   notes: varchar('Notes', { length: 500 }),
