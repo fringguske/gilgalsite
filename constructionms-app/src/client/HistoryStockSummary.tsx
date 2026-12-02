@@ -36,8 +36,7 @@ export function HistoryStockSummary({ currentUser }: { currentUser: CurrentUser 
     <header>
       <span>From the paper records</span>
       <h2>On hand by the records, not yet in current stock</h2>
-      <p>Balances from the imported material history: received and transferred in, less used and transferred out. They join current stock
-        after the Storekeeper sends them as opening stock, the Supervisor verifies and the CEO approves. Count the store first.</p>
+      <p>Balances from the imported material history: received and transferred in, less used and transferred out.</p>
     </header>
     <div className="mh-stock-grid">{buildings.map(building => <article key={building.projectId}>
       <h3>{building.projectName}</h3>
