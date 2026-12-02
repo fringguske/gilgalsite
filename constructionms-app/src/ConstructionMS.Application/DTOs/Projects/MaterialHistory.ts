@@ -234,6 +234,14 @@ const issueLabels: Record<string, string> = {
 }
 
 /** "Received: Enter a positive number…", using the field name a person sees on the form. */
+/** Removes the transcriber phrase "not explicitly stated on page" from a note. */
+export function withoutTranscriberPhrase(text: string): string
+export function withoutTranscriberPhrase(text: string | null): string | null
+export function withoutTranscriberPhrase(text: string | null): string | null {
+  if (text === null) return null
+  return text.replace(/\s*;?\s*not explicitly stated on (the )?page\.?/gi, '').replace(/^[\s;]+|[\s;]+$/g, '') || null
+}
+
 export function historyIssue(issue: { path: readonly PropertyKey[]; message: string }) {
   const field = issue.path.map(String).filter(part => !/^\d+$/.test(part)).at(-1)
   return field ? `${issueLabels[field] ?? field}: ${issue.message}` : issue.message

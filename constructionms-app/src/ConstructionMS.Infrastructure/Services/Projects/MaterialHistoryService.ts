@@ -3,7 +3,7 @@ import { and, count, desc, eq, gte, ilike, inArray, isNotNull, isNull, lte, or, 
 import { alias } from 'drizzle-orm/pg-core'
 import { ArgumentError, InvalidOperationError, KeyNotFoundError } from '@/ConstructionMS.Application/Common/Exceptions'
 import {
-  balanceKey, catalogMatchName, catalogMatchUnit, historyBalances, historyPageSize, historyWriters,
+  balanceKey, catalogMatchName, catalogMatchUnit, historyBalances, historyPageSize, historyWriters, withoutTranscriberPhrase,
   type BalanceInput, type BuildingHistoryBalances, type HistoryBalance, type HistoryBalanceWithStock, type HistoryEntry,
   type HistoryImportRow, type HistoryLine, type HistoryRename, type HistoryRevision, type HistoryUpdate, type MaterialHistory,
 } from '@/ConstructionMS.Application/DTOs/Projects/MaterialHistory'
@@ -206,6 +206,9 @@ export class MaterialHistoryService {
         .limit(historyPageSize).offset((options.page - 1) * historyPageSize)
       const entries: HistoryEntry[] = rows.map(row => ({
         ...row,
+        // Records imported before the importer dropped this phrase still contain it.
+        notes: withoutTranscriberPhrase(row.notes),
+        reviewNote: withoutTranscriberPhrase(row.reviewNote),
         recordedAt: row.recordedAt.toISOString(),
         updatedAt: row.updatedAt?.toISOString() ?? null,
         voidedAt: row.voidedAt?.toISOString() ?? null,
