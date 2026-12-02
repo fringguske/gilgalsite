@@ -75,7 +75,6 @@ type DashboardCountKey =
   | 'pendingRequisitionCount'
   | 'approvedRequisitionCount'
   | 'pendingAccessRequestCount'
-  | 'pendingSupplierOnboardingCount'
   | 'pendingGoodsReceiptCount'
   | 'pendingMaterialIssueCount'
   | 'pendingMaterialConfirmationCount'
@@ -262,7 +261,6 @@ function dashboardActions(role: CurrentUser['role']): DashboardAction[] {
     case 'Procurement Officer':
       return [
         { destination: 'sourcing', label: 'Supplier sourcing', detail: 'Collect quotes for approved needs', count: 'approvedRequisitionCount', countLabel: 'approved requests' },
-        { destination: 'suppliers', label: 'Supplier onboarding', detail: 'Submit companies for independent approval', count: 'pendingSupplierOnboardingCount', countLabel: 'awaiting review' },
         { destination: 'finance', label: 'Supplier invoices', detail: 'Capture invoices only after Stores receives goods', count: 'pendingInvoiceCaptureCount', countLabel: 'ready for invoice' },
       ]
     case 'Storekeeper':
@@ -272,7 +270,6 @@ function dashboardActions(role: CurrentUser['role']): DashboardAction[] {
       ]
     case 'Finance Officer':
       return [
-        { destination: 'suppliers', label: 'Supplier approvals', detail: 'Verify supplier identity before sourcing', count: 'pendingSupplierOnboardingCount', countLabel: 'waiting for review' },
         { destination: 'finance', label: 'Invoice matching', detail: 'Match invoice, order and received goods', count: 'pendingInvoiceReviewCount', countLabel: 'waiting for review' },
         { destination: 'finance', label: 'Ready to pay', detail: 'Record payments for matched invoices', count: 'pendingPaymentCount', countLabel: 'payments waiting' },
       ]
@@ -316,7 +313,7 @@ function dashboardSummary(role: CurrentUser['role'], dashboard: DashboardRespons
         { label: 'Issues ready', value: dashboard.pendingMaterialIssueCount, detail: 'Approved requests waiting for stock issue.', tone: 'approved' }]
     case 'Finance Officer':
       return [
-        { label: 'Suppliers to review', value: dashboard.pendingSupplierOnboardingCount, detail: 'Companies not yet available for sourcing.', tone: 'projects' },
+        projects,
         { label: 'Invoices to match', value: dashboard.pendingInvoiceReviewCount, detail: 'Waiting for the three-way check.', tone: 'pending' },
         { label: 'Ready to pay', value: dashboard.pendingPaymentCount, detail: 'Matched invoices ready for payment.', tone: 'approved' }]
     default:

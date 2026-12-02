@@ -3,7 +3,7 @@ import { DecimalPrecision } from '@/ConstructionMS.Application/Common/DecimalPre
 import { utf8ByteCount } from '@/ConstructionMS.Application/Common/Validation'
 
 const UsernamePattern = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/
-// string.Trim(OuterWhitespace): only these six characters, exactly like the C# version.
+// Trims only these six whitespace characters from both ends.
 const OuterWhitespace = /^[ \t\n\v\f\r]+|[ \t\n\v\f\r]+$/g
 
 function isNullOrWhiteSpace(value: string | null | undefined): value is null | undefined {
@@ -91,7 +91,7 @@ export const InputNormalizer = Object.freeze({
     return InputNormalizer.optionalText(value, parameterName, maximumLength)?.toUpperCase() ?? null
   },
 
-  /** C# Positive(int) overload. */
+  /** Positive integer check. */
   positiveInt(value: number, parameterName: string): number {
     if (value <= 0) {
       throw new ArgumentOutOfRangeError(parameterName, 'The value must be greater than zero.')
@@ -109,7 +109,7 @@ export const InputNormalizer = Object.freeze({
     return value
   },
 
-  /** C# Positive(decimal, ...) overload. */
+  /** Positive decimal check. */
   positive(value: number, parameterName: string, precision: number, scale: number): number {
     if (value <= 0) {
       throw new ArgumentOutOfRangeError(parameterName, 'The value must be greater than zero.')

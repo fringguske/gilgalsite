@@ -410,7 +410,7 @@ export class InventoryWorkflowService implements IInventoryWorkflowService {
     }, Serializable)
 
     const [loaded] = await loadReceiptsAsync(this.db, eq(goodsReceipts.id, receiptId), { limit: 1 })
-    if (!loaded) throw new InvalidOperationError('Sequence contains no elements')
+    if (!loaded) throw new InvalidOperationError('No matching record was found.')
     return toTechnicalAcceptanceDto(loaded)
   }
 
@@ -1202,19 +1202,19 @@ export class InventoryWorkflowService implements IInventoryWorkflowService {
 
   private async loadIssueAsync(id: number): Promise<MaterialIssueResponseDto> {
     const [issue] = await loadIssuesAsync(this.db, eq(materialIssues.id, id), { limit: 2 })
-    if (!issue) throw new InvalidOperationError('Sequence contains no elements')
+    if (!issue) throw new InvalidOperationError('No matching record was found.')
     return issue
   }
 
   private async loadTransferAsync(id: number): Promise<StockTransferResponseDto> {
     const [transfer] = await loadTransfersAsync(this.db, eq(stockTransfers.id, id), { limit: 2 })
-    if (!transfer) throw new InvalidOperationError('Sequence contains no elements')
+    if (!transfer) throw new InvalidOperationError('No matching record was found.')
     return transfer
   }
 
   private async loadCountAsync(id: number): Promise<StockCountResponseDto> {
     const [stockCount] = await loadCountsAsync(this.db, eq(stockCounts.id, id), { limit: 2 })
-    if (!stockCount) throw new InvalidOperationError('Sequence contains no elements')
+    if (!stockCount) throw new InvalidOperationError('No matching record was found.')
     return stockCount
   }
 }
@@ -1234,9 +1234,9 @@ async function countRows(query: Promise<{ value: number }[]>): Promise<number> {
   return row?.value ?? 0
 }
 
-/** LINQ SingleOrDefault over at most two fetched rows. */
+/** One row or none; more than one is an error (checks at most two fetched rows). */
 function singleOrDefault<T>(rows: T[]): T | null {
-  if (rows.length > 1) throw new InvalidOperationError('Sequence contains more than one element')
+  if (rows.length > 1) throw new InvalidOperationError('More than one matching record was found.')
   return rows[0] ?? null
 }
 

@@ -76,7 +76,7 @@ const routes: CompiledRoute[] = controllers
     action,
     ...compile(controller.route, action.template),
   })))
-  // Literal segments beat route parameters (ASP.NET route precedence).
+  // Literal segments beat route parameters.
   .sort((a, b) => b.literalSegments - a.literalSegments)
 
 const healthLive = () => ({ kind: 'json', status: 200, body: { status: 'alive' } }) as ActionResult
@@ -100,7 +100,7 @@ function hasRole(required: readonly string[] | undefined, role: string | null): 
   return !required || required.length === 0 || (role !== null && required.includes(role))
 }
 
-/** Executes the ASP.NET pipeline for one request and returns the HTTP response. */
+/** Handles one API request (routing, authentication, roles, rate limits) and returns the response. */
 export async function handleRequest(request: Request): Promise<Response> {
   const context = new HttpContext(request)
   const cors = corsHeaders(request)
@@ -121,8 +121,8 @@ export async function handleRequest(request: Request): Promise<Response> {
 
 /**
  * CORS policy "Frontend": only the origins listed in CORS_ALLOWED_ORIGINS (comma separated),
- * with credentials. In production the frontend should reach this API same-origin through the
- * rewrite in constructionms-frontend/vercel.json, so the list is normally empty (no CORS).
+ * with credentials. The browser app is served from the same origin as the API, so the list is
+ * normally empty (no CORS).
  */
 function corsHeaders(request: Request): Record<string, string> | null {
   const origin = request.headers.get('origin')
@@ -158,7 +158,7 @@ async function dispatch(context: HttpContext): Promise<ActionResult> {
     if (!anonymous) {
       if (!context.user) return { kind: 'empty', status: 401 }
       const role = context.user.findFirstValue('role')
-      // Class-level and method-level [Authorize(Roles)] are both required (AND).
+      // Controller-level and action-level roles must both allow the user.
       if (!hasRole(route.controller.roles, role) || !hasRole(route.action.roles, role)) {
         return { kind: 'empty', status: 403 }
       }
@@ -218,7 +218,7 @@ function toResponse(context: HttpContext, result: ActionResult): Response {
 }
 
 /**
- * ASP.NET `File(content, type, fileName)`: `attachment; filename="…"; filename*=UTF-8''…`, where the
+ * File download header: `attachment; filename="…"; filename*=UTF-8''…`, where the
  * plain filename is the ASCII-safe fallback (non-ASCII characters become '_').
  */
 function contentDisposition(fileName: string): string {

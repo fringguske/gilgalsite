@@ -12,7 +12,6 @@ export class DashboardControllerImpl extends ControllerBase {
   }
 }
 
-/** [Authorize] [Route("api/v1/dashboard")] */
 export const DashboardController: ControllerMetadata<DashboardControllerImpl> = {
   route: 'dashboard',
   create: services => new DashboardControllerImpl(services.dashboardService),

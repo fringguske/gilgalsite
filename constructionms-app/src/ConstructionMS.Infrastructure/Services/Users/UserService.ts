@@ -126,7 +126,7 @@ export class UserService implements IUserService {
             .from(accessRequests)
             .where(and(
               eq(accessRequests.status, 'Pending'),
-              // EF's C# null semantics for `ApprovedUserId != id`: NULL counts as "not equal".
+              // NULL counts as "not equal" here, unlike plain SQL `<>`.
               or(isNull(accessRequests.approvedUserId), ne(accessRequests.approvedUserId, id)),
               eq(accessRequests.normalizedUsername, username)))
             .limit(1)
@@ -239,7 +239,7 @@ export class UserService implements IUserService {
   private async requireRoleNameAsync(db: DbExecutor, roleId: number): Promise<string> {
     const [role] = await db.select({ roleName: roles.roleName }).from(roles).where(eq(roles.id, roleId)).limit(1)
     if (!role) {
-      throw new InvalidOperationError('Sequence contains no elements')
+      throw new InvalidOperationError('No matching record was found.')
     }
     return role.roleName
   }

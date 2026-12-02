@@ -17,11 +17,11 @@ export interface CurrentUserDto {
   canSwitchRoles: boolean
   availableRoles: string[]
   projects: AssignedProjectDto[]
-  /** [JsonIgnore] in C#: used to issue the session cookie but never serialized. */
+  /** Used to issue the session cookie; never sent to the client. */
   credentialVersion: number
 }
 
-/** Applies [JsonIgnore] on CredentialVersion: the shape that is safe to serialize. */
+/** The current user without credentialVersion: the shape that is safe to send to the client. */
 export type CurrentUserJson = Omit<CurrentUserDto, 'credentialVersion'>
 
 export function toCurrentUserJson(user: CurrentUserDto): CurrentUserJson {

@@ -14,7 +14,6 @@ export class MyTasksControllerImpl extends ControllerBase {
   }
 }
 
-/** [Authorize] [Route("api/v1/my-tasks")] */
 export const MyTasksController: ControllerMetadata<MyTasksControllerImpl> = {
   route: 'my-tasks',
   create: services => new MyTasksControllerImpl(services.myTasksService),

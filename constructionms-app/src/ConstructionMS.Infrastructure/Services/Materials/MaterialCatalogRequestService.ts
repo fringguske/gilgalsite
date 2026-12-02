@@ -307,7 +307,7 @@ export class MaterialCatalogRequestService implements IMaterialCatalogRequestSer
 
   private async loadAsync(id: number): Promise<MaterialCatalogRequestResponseDto> {
     const [row] = await requestQuery(this.db).where(eq(materialCatalogRequests.id, id)).limit(1)
-    if (!row) throw new InvalidOperationError('Sequence contains no elements')
+    if (!row) throw new InvalidOperationError('No matching record was found.')
     return toDto(row)
   }
 

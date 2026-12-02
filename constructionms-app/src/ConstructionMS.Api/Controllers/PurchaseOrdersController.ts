@@ -45,7 +45,7 @@ export class PurchaseOrdersControllerImpl extends ControllerBase {
     return this.created(`/api/v1/purchase-orders/${result.id}`, ApiResponse.ok(result))
   }
 
-  /** `[FromBody] PurchaseOrderActionRequestDto?` — an empty body binds to a default instance. */
+  /** Optional body: an empty body binds to the default values. */
   private async optionalActionBody(): Promise<PurchaseOrderActionRequestDto> {
     let raw: unknown
     try {
@@ -112,7 +112,6 @@ export class PurchaseOrdersControllerImpl extends ControllerBase {
   }
 }
 
-/** [Authorize(Roles = "...")] [Route("api/v1/purchase-orders")] */
 export const PurchaseOrdersController: ControllerMetadata<PurchaseOrdersControllerImpl> = {
   route: 'purchase-orders',
   create: services => new PurchaseOrdersControllerImpl(services.purchaseOrderService),

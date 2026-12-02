@@ -82,7 +82,6 @@ export class RequisitionsControllerImpl extends ControllerBase {
   }
 }
 
-/** [Authorize] [Route("api/v1/requisitions")] */
 export const RequisitionsController: ControllerMetadata<RequisitionsControllerImpl> = {
   route: 'requisitions',
   create: services => new RequisitionsControllerImpl(services.requisitionWorkflowService),

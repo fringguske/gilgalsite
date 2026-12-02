@@ -1,18 +1,17 @@
 /**
- * TypeScript equivalents of the .NET exceptions the services throw. The API
- * exception handler maps them to the same HTTP status codes as before:
+ * Errors the services throw. The API exception handler maps them to HTTP status codes:
  *   KeyNotFoundError -> 404, UnauthorizedAccessError -> 403, ArgumentError -> 400,
  *   DbUpdateConcurrencyError / InvalidOperationError -> 409, ServiceUnavailableError -> 503,
  *   anything else -> 500.
  */
 export class ArgumentError extends Error {
   constructor(message: string, readonly paramName?: string) {
-    super(paramName ? `${message} (Parameter '${paramName}')` : message)
+    super(message)
     this.name = 'ArgumentError'
   }
 }
 
-/** ArgumentOutOfRangeException derives from ArgumentException in .NET and maps to 400 too. */
+/** A value outside its allowed range; also a 400. */
 export class ArgumentOutOfRangeError extends ArgumentError {
   constructor(paramName: string, message: string) {
     super(message, paramName)

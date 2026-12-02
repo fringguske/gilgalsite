@@ -4,7 +4,7 @@ import type { ActorRoleContext, IActorRoleResolver } from '@/ConstructionMS.Appl
 import type { DbExecutor } from '../../Data/AppDbContext'
 import { projects, userProjectAssignments } from '../../Data/schema'
 
-/** C# `string.Equals(a, b, StringComparison.OrdinalIgnoreCase)` */
+/** Case-insensitive (ordinal) string comparison. */
 function equalsIgnoreCase(a: string, b: string): boolean {
   return a.toUpperCase() === b.toUpperCase()
 }

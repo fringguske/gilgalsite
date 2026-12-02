@@ -1,4 +1,4 @@
-import { and, asc, eq, exists, gt, gte, inArray, ne, not, or, sql, type SQL } from 'drizzle-orm'
+import { and, asc, eq, exists, gt, gte, inArray, not, or, sql, type SQL } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import { ArgumentError, UnauthorizedAccessError } from '@/ConstructionMS.Application/Common/Exceptions'
 import { Decimal, dec, formatNumber, sum } from '@/ConstructionMS.Application/Common/Money'
@@ -239,7 +239,7 @@ export class MyTasksService implements IMyTasksService {
       eq(operationalPeriods.status, OperationalPeriodStatuses.AwaitingClose)))
     for (const item of periods) {
       const latest = item.latest
-      if (latest === null) throw new Error('Sequence contains no elements')
+      if (latest === null) throw new Error('No matching record was found.')
       this.add(tasks, {
         key: `period-close-decision:${item.period.id}:r${latest.sequenceNumber}`,
         type: 'OperationalPeriodCloseDecision', title: 'Review period close',
@@ -711,7 +711,7 @@ export class MyTasksService implements IMyTasksService {
         and(
           eq(stockTransfers.status, StockTransferStatuses.InTransit),
           inArray(stockTransfers.toProjectId, projectIds),
-          // C# `DispatchedByUserId != userId` is null-safe; SQL `<>` alone would drop NULLs.
+          // Null-safe "not equal": SQL `<>` alone would drop NULLs.
           sql`${stockTransfers.dispatchedByUserId} IS DISTINCT FROM ${userId}`)))
     for (const { transfer: item, fromProjectName, toProjectName, materialName, unit } of transfers) {
       const receive = item.status === StockTransferStatuses.InTransit
@@ -958,8 +958,8 @@ export class MyTasksService implements IMyTasksService {
           entry.pettyCashRequestId === item.id && entry.status === PettyCashReconciliationStatuses.PendingReview)
         if (pending.length !== 1) {
           throw new Error(pending.length === 0
-            ? 'Sequence contains no matching element'
-            : 'Sequence contains more than one matching element')
+            ? 'No matching record was found.'
+            : 'More than one matching record was found.')
         }
         this.add(tasks, {
           key: `petty-reconciliation:${pending[0]!.id}`, type: 'PettyCashReconciliationReview',
@@ -1083,7 +1083,7 @@ function quantity(amount: Decimal.Value): string {
   return dec(amount).toDecimalPlaces(3, Decimal.ROUND_HALF_UP).toFixed()
 }
 
-/** .NET `DateTime.Ticks` (100 ns units since 0001-01-01) of a UTC instant. */
+/** 100-nanosecond ticks since 0001-01-01 for a UTC instant (used in task keys). */
 export function ticks(value: Date): string {
   return ((BigInt(value.getTime()) + 62_135_596_800_000n) * 10_000n).toString()
 }

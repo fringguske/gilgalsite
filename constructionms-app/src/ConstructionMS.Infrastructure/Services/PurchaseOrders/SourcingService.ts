@@ -598,10 +598,10 @@ async function hasLivePurchaseOrderAsync(db: DbExecutor, requisitionId: number):
   return row !== undefined
 }
 
-/** LINQ SingleAsync(): exactly one row, otherwise InvalidOperationException. */
+/** Exactly one row, otherwise InvalidOperationError. */
 function single<T>(rows: T[]): T {
-  if (rows.length === 0) throw new InvalidOperationError('Sequence contains no elements')
-  if (rows.length > 1) throw new InvalidOperationError('Sequence contains more than one element')
+  if (rows.length === 0) throw new InvalidOperationError('No matching record was found.')
+  if (rows.length > 1) throw new InvalidOperationError('More than one matching record was found.')
   return rows[0]!
 }
 
@@ -675,7 +675,7 @@ function toQuoteDto(quote: SupplierQuoteRow, supplierName: string | null, record
     notes: quote.notes,
     recordedAt: quote.recordedAt,
   }
-  // [JsonIgnore(Condition = WhenWritingNull)]: the key is omitted when there is no standard price.
+  // The key is omitted when there is no standard price.
   if (dec(quote.standardPriceSnapshot).gt(0)) {
     dto.priceAboveStandard = dec(quote.unitPrice).gt(quote.standardPriceSnapshot)
   }

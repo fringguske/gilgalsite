@@ -7,15 +7,15 @@ import type { HttpContext, HttpMethod } from './HttpContext'
 import type { RateLimitPolicyName } from './RateLimiting'
 import type { ServiceScope } from '../Program'
 
-/** What an action returns (IActionResult). */
+/** What an action returns. */
 export type ActionResult =
   | { kind: 'json'; status: number; body: unknown; headers?: Record<string, string> }
   | { kind: 'empty'; status: number; headers?: Record<string, string> }
   | { kind: 'file'; status: number; content: Uint8Array; contentType: string; fileName?: string; headers?: Record<string, string> }
 
 /**
- * Attribute-routing metadata for one action ([HttpGet("{id:int}")], [Authorize(Roles = ...)],
- * [AllowAnonymous], [EnableRateLimiting(...)]). The template is relative to the controller route.
+ * Routing metadata for one action: method, template, allowed roles, anonymous access and
+ * rate limit. The template is relative to the controller route.
  * Supported constraints: {x:int}, {x:long}, {x:guid}; unconstrained {x} matches one segment.
  */
 export interface ActionDefinition<TController> {
@@ -28,7 +28,7 @@ export interface ActionDefinition<TController> {
   rateLimit?: RateLimitPolicyName
 }
 
-/** Controller-level metadata ([Route], [Authorize(Roles = ...)], [AllowAnonymous]). */
+/** Controller-level metadata: route, allowed roles and anonymous access. */
 export interface ControllerMetadata<TController> {
   route: string
   /** Constructor injection: pick this controller's services from the request scope. */
@@ -40,12 +40,12 @@ export interface ControllerMetadata<TController> {
 
 interface QueryNumberOptions<T> {
   defaultValue: T
-  /** [Range(min, max)] */
+  /** Allowed range, inclusive. */
   range?: readonly [number | string, number | string]
 }
 
 interface QueryStringOptions {
-  /** [StringLength(max)] / [StringLength(max, MinimumLength = min)] */
+  /** Maximum length, with an optional minimum. */
   stringLength?: readonly [number, number?]
 }
 
@@ -53,7 +53,7 @@ function displayRangeError(name: string, range: readonly [number | string, numbe
   return `The field ${name} must be between ${range[0]} and ${range[1]}.`
 }
 
-/** Shared base for API controllers (Microsoft.AspNetCore.Mvc.ControllerBase equivalent). */
+/** Shared base for API controllers. */
 export abstract class ControllerBase {
   /** Set by the router before the action runs. */
   httpContext!: HttpContext
@@ -74,14 +74,14 @@ export abstract class ControllerBase {
 
   // ---------------------------------------------------------------- binding
 
-  /** [FromBody] binding + DataAnnotations validation; throws ModelValidationError (400). */
+  /** Binds and validates the JSON body; throws ModelValidationError (400). */
   protected async fromBody<T>(schema: DtoSchema<T>): Promise<T> {
     let raw: unknown
     try {
       raw = await this.httpContext.readJsonAsync()
     } catch {
       throw new ModelValidationError({
-        $: ['The JSON value could not be converted to the request type.'],
+        $: ['The request body could not be read.'],
         request: ['The request field is required.'],
       })
     }
@@ -102,26 +102,26 @@ export abstract class ControllerBase {
     return (this.httpContext.routeValues[name] ?? '').toLowerCase()
   }
 
-  /** [FromQuery] int with an optional default and [Range]. */
+  /** Integer query parameter with an optional default and range. */
   protected queryInt(name: string, options: QueryNumberOptions<number>): number
   protected queryInt(name: string, options: QueryNumberOptions<number | null>): number | null
   protected queryInt(name: string, options: QueryNumberOptions<number | null>): number | null {
     return this.queryNumber(name, options, /^-?\d+$/, 2_147_483_647)
   }
 
-  /** [FromQuery] long with an optional default and [Range]. */
+  /** Long integer query parameter with an optional default and range. */
   protected queryLong(name: string, options: QueryNumberOptions<number>): number
   protected queryLong(name: string, options: QueryNumberOptions<number | null>): number | null
   protected queryLong(name: string, options: QueryNumberOptions<number | null>): number | null {
     return this.queryNumber(name, options, /^-?\d+$/, Number.MAX_SAFE_INTEGER)
   }
 
-  /** [FromQuery] decimal with an optional default and [Range]. */
+  /** Decimal query parameter with an optional default and range. */
   protected queryDecimal(name: string, options: QueryNumberOptions<number | null>): number | null {
     return this.queryNumber(name, options, /^-?\d+(\.\d+)?$/, Number.MAX_VALUE)
   }
 
-  /** [FromQuery] string with optional [StringLength]. Empty values bind to the default (null). */
+  /** String query parameter with an optional length limit. Empty values bind to the default (null). */
   protected queryString(name: string, options: QueryStringOptions & { defaultValue?: string | null } = {}): string | null {
     const raw = this.httpContext.query.get(name)
     if (raw === null || raw === '') return options.defaultValue ?? null
@@ -138,7 +138,7 @@ export abstract class ControllerBase {
     return raw
   }
 
-  /** [FromQuery] bool. */
+  /** Boolean query parameter. */
   protected queryBool(name: string, defaultValue: boolean): boolean
   protected queryBool(name: string, defaultValue: boolean | null): boolean | null
   protected queryBool(name: string, defaultValue: boolean | null): boolean | null {
@@ -150,7 +150,7 @@ export abstract class ControllerBase {
     throw new ModelValidationError({ [name]: [`The value '${raw}' is not valid.`] })
   }
 
-  /** [FromQuery] DateOnly ("YYYY-MM-DD"). */
+  /** Date query parameter ("YYYY-MM-DD"). */
   protected queryDateOnly(name: string): string | null {
     const raw = this.httpContext.query.get(name)
     if (raw === null || raw === '') return null
@@ -160,7 +160,7 @@ export abstract class ControllerBase {
     return raw
   }
 
-  /** [FromQuery] DateTime. */
+  /** Date-time query parameter. */
   protected queryDateTime(name: string): Date | null {
     const raw = this.httpContext.query.get(name)
     if (raw === null || raw === '') return null
@@ -232,7 +232,7 @@ export abstract class ControllerBase {
   }
 
   /**
-   * The ToActionResult(OperationResult<T>) helper that each C# controller declared:
+   * Turns an OperationResult into a response:
    * Validation → 400, NotFound → 404, Forbidden → 403, Conflict → 409.
    */
   protected toActionResult<T>(result: OperationResult<T>, successStatus = 200): ActionResult {

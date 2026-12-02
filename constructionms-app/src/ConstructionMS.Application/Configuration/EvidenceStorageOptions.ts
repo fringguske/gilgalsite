@@ -1,7 +1,7 @@
 /**
  * Private evidence storage. On Vercel there is no persistent disk, so files live in
  * a private Supabase Storage bucket. Vercel limits serverless request bodies to
- * about 4.5 MB, so the absolute file limit is 4 MB (was 10 MB on the C# host).
+ * about 4.5 MB, so the absolute file limit is 4 MB.
  */
 export interface EvidenceStorageOptions {
   /** Supabase Storage bucket (private). Env: EVIDENCE_STORAGE_BUCKET */

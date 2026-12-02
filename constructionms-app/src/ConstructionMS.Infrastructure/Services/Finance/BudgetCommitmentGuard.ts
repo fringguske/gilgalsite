@@ -69,7 +69,7 @@ export const BudgetCommitmentGuard = Object.freeze({
         eq(projectBudgetAllocations.costCodeId, costCodeId)))
       .limit(2)
     if (allocations.length > 1) {
-      throw new InvalidOperationError('Sequence contains more than one element')
+      throw new InvalidOperationError('More than one matching record was found.')
     }
 
     const costCodeAllocation = allocations[0]?.allocatedAmount

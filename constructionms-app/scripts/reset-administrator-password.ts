@@ -1,5 +1,5 @@
 /**
- * Administrator recovery (the former `dotnet run -- --reset-administrator-password`):
+ * Administrator recovery:
  *   npm run reset-administrator-password -- --administrator-username <username>
  * The new password is typed into an interactive terminal so it never appears in
  * command-line arguments, environment variables or shell history.

@@ -66,7 +66,6 @@ export class SourcingRoundsControllerImpl extends ControllerBase {
   }
 }
 
-/** [Authorize(Roles = "Procurement Officer,Supervisor,CEO,Auditor")] [Route("api/v1/sourcing-rounds")] */
 export const SourcingRoundsController: ControllerMetadata<SourcingRoundsControllerImpl> = {
   route: 'sourcing-rounds',
   create: services => new SourcingRoundsControllerImpl(services.sourcingService),

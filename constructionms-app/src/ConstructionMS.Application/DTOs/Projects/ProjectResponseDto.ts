@@ -6,7 +6,7 @@ export interface ProjectResponseDto {
   location: string | null
   /** Null when the authenticated role is not allowed to view project finances. */
   budget: number | null
-  /** DateOnly, "YYYY-MM-DD". */
+  /** Date, "YYYY-MM-DD". */
   startDate: string
   /** Null if the project is still active/ongoing. */
   endDate: string | null

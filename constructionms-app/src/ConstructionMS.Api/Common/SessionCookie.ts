@@ -2,10 +2,10 @@ import { SignJWT, jwtVerify } from 'jose'
 import { ClaimsPrincipal } from './ClaimsPrincipalExtensions'
 
 /**
- * Replacement for ASP.NET cookie authentication. The principal's claims are stored
+ * Cookie authentication. The signed-in user's claims are stored
  * in an HTTP-only, SameSite=Strict JWT (HS256) signed with AUTH_SECRET; 8-hour
  * sliding expiry. Per-request revalidation against the database lives in
- * Authentication.ts (the OnValidatePrincipal equivalent).
+ * Authentication.ts.
  */
 export const SessionLifetimeSeconds = 8 * 60 * 60
 

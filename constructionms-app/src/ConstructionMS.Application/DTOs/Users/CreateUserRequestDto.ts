@@ -3,7 +3,7 @@ import { INT_MAX } from '@/ConstructionMS.Application/Common/Pagination'
 import { EmailAddressMessage, EmailAddressPattern } from '../Auth/RegisterAccessRequestDto'
 
 /**
- * [Phone]: digits (at least one), whitespace and "-.()" with optional leading/embedded '+',
+ * Phone: digits (at least one), whitespace and "-.()" with optional leading/embedded '+',
  * optionally followed by an extension ("ext.", "ext" or "x" plus digits).
  */
 export const PhonePattern = '(?=[\\d\\s\\-.()+]*\\d)[\\d\\s\\-.()+]*(?:(?:[eE][xX][tT]\\.?|[xX])\\s*\\d+)?\\s*'

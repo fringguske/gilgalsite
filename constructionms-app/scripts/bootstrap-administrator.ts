@@ -1,5 +1,5 @@
 /**
- * Creates the first Administrator (the former `dotnet run -- --bootstrap-administrator`).
+ * Creates the first Administrator.
  * Allowed only while the Users table is empty. Supply the account through environment
  * variables (or .env.local), then remove them:
  *   BOOTSTRAP_ADMINISTRATOR_USERNAME, BOOTSTRAP_ADMINISTRATOR_FULL_NAME,
@@ -27,7 +27,7 @@ async function main(): Promise<void> {
     .from(roles)
     .where(eq(roles.roleName, 'Administrator'))
     .limit(2)
-  if (administratorRoles.length !== 1) throw new Error('Sequence contains no elements')
+  if (administratorRoles.length !== 1) throw new Error('Expected exactly one Administrator role in the Roles table.')
 
   const username = process.env.BOOTSTRAP_ADMINISTRATOR_USERNAME
   const fullName = process.env.BOOTSTRAP_ADMINISTRATOR_FULL_NAME

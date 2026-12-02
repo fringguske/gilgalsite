@@ -23,7 +23,6 @@ export class UserProjectAssignmentsControllerImpl extends ControllerBase {
   }
 }
 
-/** [Authorize(Roles = "Administrator")] [Route("api/v1/users/{userId:int}/projects")] */
 export const UserProjectAssignmentsController: ControllerMetadata<UserProjectAssignmentsControllerImpl> = {
   route: 'users/{userId:int}/projects',
   roles: ['Administrator'],

@@ -66,7 +66,6 @@ export class UsersControllerImpl extends ControllerBase {
   }
 }
 
-/** [Authorize(Roles = "Administrator")] [Route("api/v1/users")] */
 export const UsersController: ControllerMetadata<UsersControllerImpl> = {
   route: 'users',
   roles: ['Administrator'],

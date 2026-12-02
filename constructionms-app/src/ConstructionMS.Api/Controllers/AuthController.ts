@@ -144,7 +144,6 @@ export class AuthControllerImpl extends ControllerBase {
   }
 }
 
-/** [Route("api/v1/auth")] */
 export const AuthController: ControllerMetadata<AuthControllerImpl> = {
   route: 'auth',
   create: services => new AuthControllerImpl(

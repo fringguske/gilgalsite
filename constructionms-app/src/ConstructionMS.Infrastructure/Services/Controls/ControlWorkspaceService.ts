@@ -1409,8 +1409,8 @@ export class ControlWorkspaceService implements IControlWorkspaceService {
           .limit(2)
         if (accounts.length !== 1) {
           throw new InvalidOperationError(accounts.length === 0
-            ? 'Sequence contains no elements'
-            : 'Sequence contains more than one element')
+            ? 'No matching record was found.'
+            : 'More than one matching record was found.')
         }
         const account = accounts[0]!
         const balance = dec(account.balance).plus(correction.amountDelta)
@@ -1553,13 +1553,13 @@ interface PageOptions {
 }
 
 function single<T>(rows: T[]): T {
-  if (rows.length === 0) throw new InvalidOperationError('Sequence contains no elements')
-  if (rows.length > 1) throw new InvalidOperationError('Sequence contains more than one element')
+  if (rows.length === 0) throw new InvalidOperationError('No matching record was found.')
+  if (rows.length > 1) throw new InvalidOperationError('More than one matching record was found.')
   return rows[0]!
 }
 
 function singleOrDefault<T>(rows: T[]): T | null {
-  if (rows.length > 1) throw new InvalidOperationError('Sequence contains more than one element')
+  if (rows.length > 1) throw new InvalidOperationError('More than one matching record was found.')
   return rows[0] ?? null
 }
 
@@ -2080,7 +2080,7 @@ function ensureSignedPrecision(value: number, name: string, precision: number, s
   }
 }
 
-/** `DateOnly.FromDateTime(DateTime.UtcNow + 3h)` — the East Africa business date. */
+/** Today's business date in East Africa (UTC+3), as "YYYY-MM-DD". */
 function businessToday(): string {
   return new Date(Date.now() + BusinessUtcOffsetMs).toISOString().slice(0, 10)
 }
@@ -2091,7 +2091,7 @@ function businessDayEndExclusiveUtc(date: string): Date {
   return new Date(Date.UTC(year, month - 1, day + 1) - BusinessUtcOffsetMs)
 }
 
-/** C# custom format `0.###`: at most three decimals, trailing zeros dropped, midpoint away from zero. */
+/** At most three decimals, trailing zeros dropped, halves rounded away from zero. */
 function formatUpToThreeDecimals(value: Decimal): string {
   return value.toDecimalPlaces(3, Decimal.ROUND_HALF_UP).toFixed()
 }

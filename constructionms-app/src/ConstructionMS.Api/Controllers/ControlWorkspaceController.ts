@@ -151,7 +151,6 @@ export class ControlWorkspaceControllerImpl extends ControllerBase {
   }
 }
 
-/** [Authorize(Roles = "Storekeeper,Foreman,Supervisor,Finance Officer,CEO,Auditor")] [Route("api/v1/controls")] */
 export const ControlWorkspaceController: ControllerMetadata<ControlWorkspaceControllerImpl> = {
   route: 'controls',
   create: services => new ControlWorkspaceControllerImpl(services.controlWorkspaceService),

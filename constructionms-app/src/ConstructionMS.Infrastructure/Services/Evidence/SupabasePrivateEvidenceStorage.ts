@@ -36,7 +36,7 @@ export class SupabasePrivateEvidenceStorage implements IEvidenceStorage {
     claimedContentType: string | null,
     declaredLength: number,
   ): Promise<StoredEvidenceFile> {
-    if (content === null || content === undefined) throw new ArgumentError('Value cannot be null.', 'content')
+    if (content === null || content === undefined) throw new ArgumentError('A value is required.', 'content')
     if (declaredLength <= 0) throw new ArgumentError('The uploaded file is empty.', 'declaredLength')
     if (declaredLength > this.maxFileBytes) {
       throw new ArgumentError(`The uploaded file exceeds the ${this.maxFileBytes} byte limit.`, 'declaredLength')

@@ -15,20 +15,19 @@ export interface AppendControlEventArgs {
   eventType: string
   actorUserId: number
   actorRole: string
-  /** Serialized like System.Text.Json defaults: pass PascalCase keys, e.g. { Quantity: 5 }. */
+  /** Serialized with SystemTextJson.ts: pass PascalCase keys, e.g. { Quantity: 5 }. */
   details: object | null
   occurredAt: Date
 }
 
-/** .NET DateTime.ToString("O") for a UTC value: 2026-08-09T10:15:30.1230000Z */
+/** UTC timestamp with seven fraction digits, e.g. 2026-08-09T10:15:30.1230000Z (part of the event hash). */
 export function toRoundTripString(value: Date): string {
   return value.toISOString().replace(/\.(\d{3})Z$/, '.$10000Z')
 }
 
 /**
- * Appends a SHA-256-linked control event. Unlike the EF version (which added to the
- * change tracker), the row is inserted immediately, so call it with the open
- * transaction of the workflow command it belongs to.
+ * Appends a SHA-256-linked control event. The row is inserted immediately, so call it
+ * with the open transaction of the workflow command it belongs to.
  */
 export class ControlEventWriter {
   constructor(private readonly db: AppDbContext) {}

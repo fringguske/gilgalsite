@@ -1,11 +1,6 @@
 import { z } from 'zod'
 import { dec } from '../../Common/Money'
 
-/** Columns of the blank CSV template. The workbook reader also accepts the paper-register headings. */
-export const historyColumns = [
-  'building', 'date', 'movement', 'material', 'unit', 'quantity', 'from_to', 'paid', 'supplier', 'reference',
-  'vehicle', 'person', 'notes',
-] as const
 export const historyBatchLimit = 500
 export const historyImportLimit = 3000
 export const historyPageSize = 25
@@ -150,7 +145,6 @@ export type HistoryLine = z.output<typeof historyLineSchema>
 export type HistoryImportRow = z.output<typeof historyImportRowSchema>
 export type HistoryUpdate = z.output<typeof historyUpdateSchema>
 export type HistoryRename = z.output<typeof historyRenameSchema>
-export type HistoryLineInput = z.input<typeof historyLineSchema>
 
 export interface HistoryEntry extends HistoryLine {
   id: number

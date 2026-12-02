@@ -1,7 +1,7 @@
 import { UnauthorizedAccessError } from '@/ConstructionMS.Application/Common/Exceptions'
 import { ApplicationClaimTypes, ClaimTypes } from '@/ConstructionMS.Application/Security/ApplicationClaimTypes'
 
-/** The authenticated cookie principal: a flat claim map, like ClaimsPrincipal.FindFirstValue. */
+/** The signed-in user from the session cookie: a flat claim map. */
 export class ClaimsPrincipal {
   constructor(readonly claims: Readonly<Record<string, string>>) {}
 

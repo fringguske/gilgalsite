@@ -1,5 +1,5 @@
 import { dto, f, type InferDto } from '../../Common/Validation'
-import { EmailAddressPattern, PhonePattern, emailMessage, phoneMessage } from './SupplierOnboardingDtos'
+import { EmailAddressPattern, PhonePattern, emailMessage, phoneMessage } from './SupplierContactPatterns'
 
 /** Adds a supplier straight to the register, with no approval step. The KRA PIN is optional. */
 export const CreateSupplierRequestDto = dto({

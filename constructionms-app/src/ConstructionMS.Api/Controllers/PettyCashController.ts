@@ -60,7 +60,6 @@ export class PettyCashControllerImpl extends ControllerBase {
   }
 }
 
-/** [Route("api/v1/finance/petty-cash")] */
 export const PettyCashController: ControllerMetadata<PettyCashControllerImpl> = {
   route: 'finance/petty-cash',
   create: services => new PettyCashControllerImpl(services.pettyCashService),

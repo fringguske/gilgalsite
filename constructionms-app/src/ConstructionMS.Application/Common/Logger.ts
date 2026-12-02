@@ -1,4 +1,4 @@
-/** Minimal replacement for Microsoft.Extensions.Logging.ILogger<T>; writes structured lines to stdout/stderr (Vercel logs). */
+/** Minimal structured logger; writes JSON lines to stdout/stderr (Vercel logs). */
 export interface ILogger {
   information(message: string, properties?: Record<string, unknown>): void
   warning(message: string, properties?: Record<string, unknown>, error?: unknown): void

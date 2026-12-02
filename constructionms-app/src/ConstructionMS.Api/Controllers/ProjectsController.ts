@@ -93,7 +93,6 @@ export class ProjectsControllerImpl extends ControllerBase {
   }
 }
 
-/** [Authorize] [Route("api/v1/projects")] */
 export const ProjectsController: ControllerMetadata<ProjectsControllerImpl> = {
   route: 'projects',
   create: services => new ProjectsControllerImpl(services.projectService),

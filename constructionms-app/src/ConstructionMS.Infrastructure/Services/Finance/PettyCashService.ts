@@ -466,8 +466,8 @@ export class PettyCashService implements IPettyCashService {
         .limit(2)
       if (pending.length !== 1) {
         throw new InvalidOperationError(pending.length === 0
-          ? 'Sequence contains no matching element'
-          : 'Sequence contains more than one matching element')
+          ? 'No matching record was found.'
+          : 'More than one matching record was found.')
       }
       const reconciliation = pending[0]!
       if (reconciliation.submittedByUserId === actorUserId) {
@@ -484,7 +484,7 @@ export class PettyCashService implements IPettyCashService {
             eq(cashLedgerEntries.referenceId, disbursement.id),
             eq(cashLedgerEntries.entryType, 'PettyCashDisbursement')))
           .limit(2)
-        if (sourceEntries.length > 1) throw new InvalidOperationError('Sequence contains more than one element')
+        if (sourceEntries.length > 1) throw new InvalidOperationError('More than one matching record was found.')
         const sourceEntry = sourceEntries[0]
         if (sourceEntry) {
           const accounts = await tx
@@ -494,8 +494,8 @@ export class PettyCashService implements IPettyCashService {
             .for('update')
           if (accounts.length !== 1) {
             throw new InvalidOperationError(accounts.length === 0
-              ? 'Sequence contains no elements'
-              : 'Sequence contains more than one element')
+              ? 'No matching record was found.'
+              : 'More than one matching record was found.')
           }
           returnAccount = accounts[0]!
         }
@@ -565,7 +565,7 @@ export class PettyCashService implements IPettyCashService {
 
   private async loadAsync(id: number): Promise<PettyCashRequestResponseDto> {
     const [item] = await loadRequestsAsync(this.db, eq(pettyCashRequests.id, id), { limit: 2 })
-    if (!item) throw new InvalidOperationError('Sequence contains no elements')
+    if (!item) throw new InvalidOperationError('No matching record was found.')
     return item
   }
 
@@ -607,7 +607,7 @@ export class PettyCashService implements IPettyCashService {
 
 async function findRequestAsync(db: DbExecutor, id: number): Promise<PettyCashRequestRow> {
   const rows = await db.select().from(pettyCashRequests).where(eq(pettyCashRequests.id, id)).limit(2)
-  if (rows.length > 1) throw new InvalidOperationError('Sequence contains more than one element')
+  if (rows.length > 1) throw new InvalidOperationError('More than one matching record was found.')
   if (rows.length === 0) throw new KeyNotFoundError('The petty-cash request was not found.')
   return rows[0]!
 }
@@ -643,7 +643,7 @@ async function resolveCashAccountForPostingAsync(
     .from(cashAccounts)
     .where(and(eq(cashAccounts.id, cashAccountId), eq(cashAccounts.projectId, projectId)))
     .for('update')
-  if (accounts.length > 1) throw new InvalidOperationError('Sequence contains more than one element')
+  if (accounts.length > 1) throw new InvalidOperationError('More than one matching record was found.')
   const account = accounts[0]
   if (!account) throw new KeyNotFoundError('The selected project cash account was not found.')
   if (dec(account.balance).lt(amount)) {

@@ -9,7 +9,7 @@ export function loadLocalEnvironment(): void {
   }
 }
 
-/** Replaces EF's GetPendingMigrationsAsync() check: the Supabase schema script must have been applied. */
+/** Checks that the Supabase schema script has been applied. */
 export async function requireSchemaAsync(db: AppDbContext, command: string): Promise<void> {
   const [row] = await db.execute<{ ready: boolean }>(sql`
     SELECT to_regclass('public."Users"') IS NOT NULL

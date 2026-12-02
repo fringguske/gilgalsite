@@ -6,7 +6,6 @@ export interface DashboardResponseDto {
   pendingRequisitionCount: number
   approvedRequisitionCount: number
   pendingAccessRequestCount: number
-  pendingSupplierOnboardingCount: number
   pendingGoodsReceiptCount: number
   pendingMaterialIssueCount: number
   pendingMaterialConfirmationCount: number

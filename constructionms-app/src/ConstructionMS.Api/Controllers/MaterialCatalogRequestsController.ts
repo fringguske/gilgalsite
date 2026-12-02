@@ -33,7 +33,6 @@ export class MaterialCatalogRequestsControllerImpl extends ControllerBase {
   }
 }
 
-/** [Authorize(Roles = "Foreman,Procurement Officer,CEO,Auditor")] [Route("api/v1/material-catalog-requests")] */
 export const MaterialCatalogRequestsController: ControllerMetadata<MaterialCatalogRequestsControllerImpl> = {
   route: 'material-catalog-requests',
   create: services => new MaterialCatalogRequestsControllerImpl(services.materialCatalogRequestService),

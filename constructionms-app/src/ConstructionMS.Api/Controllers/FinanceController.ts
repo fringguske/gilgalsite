@@ -105,7 +105,6 @@ export class FinanceControllerImpl extends ControllerBase {
   }
 }
 
-/** [Route("api/v1/finance")] */
 export const FinanceController: ControllerMetadata<FinanceControllerImpl> = {
   route: 'finance',
   create: services => new FinanceControllerImpl(services.financeWorkflowService),

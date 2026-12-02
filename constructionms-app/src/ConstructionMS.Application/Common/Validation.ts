@@ -2,17 +2,16 @@ import Decimal from 'decimal.js'
 import { DecimalPrecision } from './DecimalPrecisionAttribute'
 
 /**
- * Port of System.ComponentModel.DataAnnotations + ASP.NET Core [ApiController]
- * model binding, so request DTOs keep their exact validation rules and the
- * ProblemDetails `errors` messages the React client displays.
+ * Request binding and validation for API DTOs. Each DTO is a schema of field rules;
+ * failures come back as the `errors` messages the React client displays.
  *
- * Binding mirrors System.Text.Json web defaults:
+ * Binding rules:
  *   - property names match case-insensitively (camelCase from the client);
  *   - numbers may also be sent as numeric strings;
- *   - a missing non-nullable value type keeps its default (0 / false);
- *   - a non-nullable C# `string` is implicitly [Required] (empty string fails).
+ *   - a missing non-nullable number or boolean keeps its default (0 / false);
+ *   - a non-nullable string is required (an empty string fails).
  *
- * Usage (one schema + one inferred type per C# DTO class):
+ * Usage (one schema and one inferred type per DTO):
  *
  *   export const BudgetAllocationRequestDto = dto({
  *     costCodeId: f.int().range(1, INT_MAX),
@@ -24,7 +23,7 @@ import { DecimalPrecision } from './DecimalPrecisionAttribute'
  *     approvedAmount: f.decimal().range('0', '9999999999999999.99').decimalPrecision(18, 2),
  *     notes: f.string().nullable().stringLength(1_000),
  *     allocations: f.list(BudgetAllocationRequestDto),
- *   }, (value) => {                         // IValidatableObject.Validate
+ *   }, (value) => {                         // whole-object checks
  *     const results: ValidationResult[] = []
  *     if (...) results.push(validationResult('Each cost code may appear only once.', ['Allocations']))
  *     return results
@@ -64,19 +63,20 @@ function joinPath(prefix: string, member: string): string {
 
 type Kind = 'int' | 'long' | 'decimal' | 'double' | 'bool' | 'string' | 'dateOnly' | 'dateTime' | 'guid' | 'list' | 'object' | 'json'
 
-const clrTypeName: Record<Kind, string> = {
-  int: 'System.Int32',
-  long: 'System.Int64',
-  decimal: 'System.Decimal',
-  double: 'System.Double',
-  bool: 'System.Boolean',
-  string: 'System.String',
-  dateOnly: 'System.DateOnly',
-  dateTime: 'System.DateTime',
-  guid: 'System.Guid',
-  list: 'System.Collections.Generic.List',
-  object: 'System.Object',
-  json: 'System.Text.Json.JsonElement',
+/** How each kind of value is described when a request sends the wrong type. */
+const expectedValue: Record<Kind, string> = {
+  int: 'a whole number',
+  long: 'a whole number',
+  decimal: 'a number',
+  double: 'a number',
+  bool: 'true or false',
+  string: 'text',
+  dateOnly: 'a date in the form YYYY-MM-DD',
+  dateTime: 'a date and time',
+  guid: 'an ID',
+  list: 'a list',
+  object: 'an object',
+  json: 'valid JSON',
 }
 
 class ConversionFailure {
@@ -110,22 +110,22 @@ export class Field<T> {
     return new Field<U>(this.kind, nullable, { ...this.rules, ...changes, messages: { ...this.rules.messages, ...changes.messages } }, this.element)
   }
 
-  /** C# `T?` (nullable value type or nullable reference). Missing/null binds to null. */
+  /** Optional value: missing or null binds to null. */
   nullable(): Field<T | null> {
     return this.with<T | null>({}, true)
   }
 
-  /** [Required] (optionally with ErrorMessage). */
+  /** Must be present (optionally with a custom message). */
   required(message?: string): Field<T> {
     return this.with({ required: true, messages: message ? { required: message } : {} })
   }
 
-  /** [StringLength(max, MinimumLength = min)] */
+  /** Length between min and max characters. */
   stringLength(max: number, min = 0, message?: string): Field<T> {
     return this.with({ stringLength: { max, min }, messages: message ? { stringLength: message } : {} })
   }
 
-  /** [Range(min, max)] / [Range(typeof(decimal), "min", "max")]. Pass decimal bounds as strings. */
+  /** Value between min and max. Pass decimal bounds as strings. */
   range(min: number | string, max: number | string, message?: string): Field<T> {
     return this.with({
       range: { min: new Decimal(min), max: new Decimal(max), minText: String(min), maxText: rangeDisplayText(max) },
@@ -133,27 +133,27 @@ export class Field<T> {
     })
   }
 
-  /** [RegularExpression("pattern")] — like .NET, the whole value must match. */
+  /** The whole value must match the pattern. */
   regex(pattern: string, message?: string): Field<T> {
     return this.with({ regex: { pattern, regex: new RegExp(`^(?:${pattern})$`) }, messages: message ? { regex: message } : {} })
   }
 
-  /** [Compare(nameof(Other), ErrorMessage = "...")] — `other` is the camelCase TS property. */
+  /** Must equal another property; `other` is its camelCase name. */
   compare(other: string, message?: string): Field<T> {
     return this.with({ compare: { other, message } })
   }
 
-  /** [DecimalPrecision(precision, scale)] */
+  /** At most `precision` digits, `scale` of them after the decimal point. */
   decimalPrecision(precision: number, scale: number): Field<T> {
     return this.with({ decimalPrecision: { precision, scale } })
   }
 
-  /** [MinLength(n)] for collections/strings. */
+  /** Minimum number of items or characters. */
   minLength(length: number): Field<T> {
     return this.with({ minLength: length })
   }
 
-  /** [MaxLength(n)] for collections/strings. */
+  /** Maximum number of items or characters. */
   maxLength(length: number): Field<T> {
     return this.with({ maxLength: length })
   }
@@ -241,13 +241,13 @@ export class Field<T> {
     }
   }
 
-  /** @internal DataAnnotations attribute checks for one bound value. */
+  /** @internal Rule checks for one bound value. */
   validate(value: unknown, name: string, key: string, owner: Record<string, unknown>, errors: ValidationErrors) {
     const { rules } = this
     const implicitRequired = this.kind === 'string' && !this.isNullable
     if ((rules.required || implicitRequired) && (value === null || value === undefined || (typeof value === 'string' && value.trim() === ''))) {
       addError(errors, key, rules.messages.required ?? `The ${name} field is required.`)
-      // DataAnnotations still runs the other attributes (e.g. StringLength) on "" / whitespace.
+      // The other rules (e.g. length) still run on "" and whitespace.
       if (value === null || value === undefined) return
     }
 
@@ -294,15 +294,11 @@ export class Field<T> {
 
 const emptyRules: FieldRules = { messages: {} }
 
-/**
- * `[Range(1, long.MaxValue)]` compiles to RangeAttribute(double, double), so .NET prints the
- * bound as the double 9.223372036854776E+18; every other bound prints as written.
- */
 function rangeDisplayText(value: number | string): string {
-  return String(value) === '9223372036854775807' ? '9.223372036854776E+18' : String(value)
+  return String(value)
 }
 
-/** Field builders: one per C# property type. */
+/** Field builders, one per value type. */
 export const f = Object.freeze({
   int: () => new Field<number>('int', false, emptyRules),
   long: () => new Field<number>('long', false, emptyRules),
@@ -310,9 +306,9 @@ export const f = Object.freeze({
   double: () => new Field<number>('double', false, emptyRules),
   bool: () => new Field<boolean>('bool', false, emptyRules),
   string: () => new Field<string>('string', false, emptyRules),
-  /** C# DateOnly, bound as "YYYY-MM-DD". */
+  /** Calendar date, bound as "YYYY-MM-DD". */
   dateOnly: () => new Field<string>('dateOnly', false, emptyRules),
-  /** C# DateTime / DateTimeOffset, bound to a JS Date. */
+  /** Date and time, bound to a JS Date. */
   dateTime: () => new Field<Date>('dateTime', false, emptyRules),
   guid: () => new Field<string>('guid', false, emptyRules),
   /** Arbitrary JSON (JsonElement / object). */
@@ -334,7 +330,7 @@ export class DtoSchema<T> {
 
   /**
    * Binds and validates a JSON body. Returns the typed DTO or throws
-   * ModelValidationError carrying ASP.NET-style error keys and messages.
+   * ModelValidationError with per-field error keys and messages.
    */
   bind(raw: unknown): T {
     if (raw === undefined) {
@@ -353,7 +349,7 @@ export class DtoSchema<T> {
   /** @internal */
   bindInto(raw: unknown, prefix: string, errors: ValidationErrors): T {
     if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
-      addError(errors, prefix ? `$.${prefix}` : '$', `The JSON value could not be converted to ${clrTypeName.object}.`)
+      addError(errors, prefix ? `$.${prefix}` : '$', prefix ? `${prefix} must be ${expectedValue.object}.` : 'The request must be a JSON object.')
       return null as T
     }
 
@@ -369,7 +365,7 @@ export class DtoSchema<T> {
         result[property] = field.convert(rawValue, path, errors)
       } catch (error) {
         if (error instanceof ConversionFailure) {
-          addError(errors, `$.${path}`, `The JSON value could not be converted to ${clrTypeName[error.kind]}. Path: $.${path}.`)
+          addError(errors, `$.${path}`, `${path} must be ${expectedValue[error.kind]}.`)
           result[property] = field.defaultValue()
           continue
         }

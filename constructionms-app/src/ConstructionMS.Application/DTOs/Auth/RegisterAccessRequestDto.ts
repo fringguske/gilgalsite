@@ -1,7 +1,7 @@
 import { dto, f, utf8ByteCount, validationResult, type InferDto, type ValidationResult } from '@/ConstructionMS.Application/Common/Validation'
 import { INT_MAX } from '@/ConstructionMS.Application/Common/Pagination'
 
-/** [EmailAddress]: .NET 8 accepts one '@' that is neither first nor last. */
+/** Email: exactly one '@', neither first nor last. */
 export const EmailAddressPattern = '[^@]+@[^@]+'
 export const EmailAddressMessage = (name: string) => `The ${name} field is not a valid e-mail address.`
 

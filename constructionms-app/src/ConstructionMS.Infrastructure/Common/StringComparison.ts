@@ -1,8 +1,7 @@
 const cultureCollator = new Intl.Collator('en', { sensitivity: 'variant' })
 
 /**
- * LINQ-to-objects `OrderBy(x => x.SomeString)`: the default culture-aware comparer,
- * with null ordered before every string.
+ * Culture-aware string ordering (English collation), with null ordered before every string.
  */
 export function compareCultureStrings(a: string | null | undefined, b: string | null | undefined): number {
   if (a === b) return 0

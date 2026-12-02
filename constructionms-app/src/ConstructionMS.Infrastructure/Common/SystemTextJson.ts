@@ -1,8 +1,8 @@
 /**
- * Byte-compatible re-implementation of `System.Text.Json.JsonSerializer.Serialize(value)` with the
- * default options, for payloads that feed SHA-256 hashes or are stored verbatim:
- *  - object keys are written exactly as given (pass the same casing the C# anonymous type used);
- *  - the default `JavaScriptEncoder` escapes every non-ASCII character, plus " & ' + < > ` \ and
+ * Deterministic JSON for payloads that feed SHA-256 hashes or are stored verbatim. Existing audit
+ * hashes depend on this exact output, so it must not change:
+ *  - object keys are written exactly as given (callers pass PascalCase keys);
+ *  - every non-ASCII character is escaped, plus " & ' + < > ` \ and
  *    control characters (as \uXXXX with upper-case hex; \b \t \n \f \r \\ \" use short forms);
  *  - `decimal` values keep their scale: wrap them with `JsonRaw` / `formatDecimal`.
  */
@@ -59,7 +59,7 @@ export function serializeJson(value: unknown): string {
 }
 
 /**
- * `[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]`: removes the listed keys whose
+ * Removes the listed keys whose
  * value is null so they are omitted from the response JSON instead of serialized as null.
  */
 export function omitNullKeys<T extends object>(value: T, keys: readonly (keyof T)[]): T {

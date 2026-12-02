@@ -95,7 +95,7 @@ export class EvidenceService implements IEvidenceService {
   ) {}
 
   async uploadAsync(command: EvidenceUploadCommand, actorUserId: number, actorRole: string): Promise<EvidenceDocumentResponseDto> {
-    if (command === null || command === undefined) throw new ArgumentError('Value cannot be null.', 'command')
+    if (command === null || command === undefined) throw new ArgumentError('A value is required.', 'command')
     const actor = await this.requireActorAsync(actorUserId, actorRole)
     const sourceType = canonicalValue(command.sourceType, EvidenceSourceTypes.All, 'Evidence source type is not supported.')
     if (command.sourceId <= 0) {
@@ -205,7 +205,7 @@ export class EvidenceService implements IEvidenceService {
 
   private async loadResponseAsync(documentId: string): Promise<EvidenceDocumentResponseDto> {
     const [row] = await this.responseQuery().where(eq(evidenceDocuments.id, documentId)).limit(1)
-    if (!row) throw new InvalidOperationError('Sequence contains no elements')
+    if (!row) throw new InvalidOperationError('No matching record was found.')
     return toDto(row)
   }
 

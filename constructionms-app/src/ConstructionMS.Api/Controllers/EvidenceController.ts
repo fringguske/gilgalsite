@@ -69,7 +69,7 @@ export class EvidenceControllerImpl extends ControllerBase {
     return role
   }
 
-  /** [FromForm] UploadEvidenceForm with its DataAnnotations. */
+  /** Reads and validates the multipart upload form. */
   private async bindUploadForm(): Promise<UploadEvidenceForm> {
     let form: FormData
     try {
@@ -119,7 +119,6 @@ export class EvidenceControllerImpl extends ControllerBase {
   }
 }
 
-/** [Authorize(Roles = "CEO,Supervisor,Engineer,Foreman,Storekeeper,Procurement Officer,Finance Officer,Auditor")] [Route("api/v1/evidence")] */
 export const EvidenceController: ControllerMetadata<EvidenceControllerImpl> = {
   route: 'evidence',
   create: services => new EvidenceControllerImpl(services.evidenceService),

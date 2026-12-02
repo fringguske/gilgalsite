@@ -10,7 +10,6 @@ import {
 import { PurchaseOrderWorkflowStates } from '@/ConstructionMS.Domain/Entities/PurchaseOrderWorkflowStates'
 import { RequisitionTypes } from '@/ConstructionMS.Domain/Entities/Requisition'
 import { RequisitionWorkflowStates } from '@/ConstructionMS.Domain/Entities/RequisitionWorkflowStates'
-import { SupplierOnboardingStatuses } from '@/ConstructionMS.Domain/Entities/SupplierOnboardingRequest'
 import type { AppDbContext } from '../../Data/AppDbContext'
 
 export class DashboardService implements IDashboardService {
@@ -91,9 +90,6 @@ export class DashboardService implements IDashboardService {
       pendingAccessRequestCount: user.role === 'Administrator'
         ? await count(sql`select count(*)::int as value from "AccessRequests" where "Status" = 'Pending'`)
         : 0,
-      pendingSupplierOnboardingCount: await count(sql`
-        select count(*)::int as value from "SupplierOnboardingRequests"
-        where "Status" = ${SupplierOnboardingStatuses.Pending}`),
       pendingGoodsReceiptCount,
       pendingMaterialIssueCount: await count(sql`
         select count(*)::int as value from "Requisitions" q

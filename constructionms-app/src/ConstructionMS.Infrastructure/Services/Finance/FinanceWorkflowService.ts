@@ -544,7 +544,7 @@ export class FinanceWorkflowService implements IFinanceWorkflowService {
       return payment!.id
     }, Serializable)
     const [payment] = await loadPaymentsAsync(this.db, eq(payments.id, paymentId), { limit: 2 })
-    if (!payment) throw new InvalidOperationError('Sequence contains no elements')
+    if (!payment) throw new InvalidOperationError('No matching record was found.')
     return payment
   }
 
@@ -720,7 +720,7 @@ export class FinanceWorkflowService implements IFinanceWorkflowService {
           occurredAt: item.disbursedAt,
         })),
       ]
-        // Array.prototype.sort is stable, like LINQ OrderByDescending.
+        // Array.prototype.sort is stable, so equal keys keep their order.
         .sort((a, b) => b.occurredAt.getTime() - a.occurredAt.getTime())
         .slice(0, 8)
 
@@ -1028,7 +1028,7 @@ export class FinanceWorkflowService implements IFinanceWorkflowService {
 
   private async loadInvoiceAsync(id: number): Promise<SupplierInvoiceResponseDto> {
     const [invoice] = await loadInvoicesAsync(this.db, eq(supplierInvoices.id, id), { limit: 2 })
-    if (!invoice) throw new InvalidOperationError('Sequence contains no elements')
+    if (!invoice) throw new InvalidOperationError('No matching record was found.')
     const authorization = singleOrDefault(await loadAuthorizationsAsync(
       this.db, eq(paymentAuthorizations.supplierInvoiceId, id), { limit: 2 }))
     const payment = authorization === null
@@ -1096,7 +1096,7 @@ async function countRows(query: Promise<{ value: number }[]>): Promise<number> {
 }
 
 function singleOrDefault<T>(rows: T[]): T | null {
-  if (rows.length > 1) throw new InvalidOperationError('Sequence contains more than one element')
+  if (rows.length > 1) throw new InvalidOperationError('More than one matching record was found.')
   return rows[0] ?? null
 }
 

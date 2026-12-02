@@ -12,7 +12,7 @@ import type { HttpContext } from './HttpContext'
 
 const logger = createLogger('ApiExceptionHandler')
 
-/** Maps thrown exceptions to the same status codes and ApiResponse bodies as the C# IExceptionHandler. */
+/** Maps thrown exceptions to HTTP status codes and ApiResponse bodies. */
 export function handleException(context: HttpContext, exception: unknown): ActionResult {
   if (exception instanceof ModelValidationError) {
     return { kind: 'json', status: 400, body: validationProblemDetails(exception.errors, context.traceIdentifier) }

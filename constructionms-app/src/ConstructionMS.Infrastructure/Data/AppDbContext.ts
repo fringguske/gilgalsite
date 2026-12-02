@@ -4,14 +4,12 @@ import * as tables from './schema'
 import * as relations from './relations'
 
 /**
- * Replaces the EF Core AppDbContext. `db.query.<table>.findMany({ with: ... })`
- * is the `.Include(...)` equivalent; `db.select()/insert()/update()` are the
- * LINQ/SaveChanges equivalents; `db.transaction(fn, { isolationLevel })` is
- * `BeginTransactionAsync(IsolationLevel.X)`.
+ * The Drizzle database client. `db.select()/insert()/update()` build queries,
+ * `db.query.<table>.findMany({ with: ... })` loads related rows, and
+ * `db.transaction(fn, { isolationLevel })` runs a transaction.
  *
- * The append-only and source-immutability rules that EF enforced in
- * SaveChanges are enforced by the PostgreSQL triggers in
- * database/supabase-schema.sql, so they hold for every writer.
+ * Append-only and source-immutability rules are enforced by the PostgreSQL
+ * triggers in database/supabase-schema.sql, so they hold for every writer.
  */
 export const schema = { ...tables, ...relations }
 

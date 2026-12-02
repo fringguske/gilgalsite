@@ -4,7 +4,7 @@ import type {
   RequisitionProgressDto,
   RequisitionProgressStepDto,
 } from '@/ConstructionMS.Application/DTOs/Requisitions/V1/RequisitionProgressDto'
-import { CustodyCloseoutStatuses, MaterialReturnStatuses } from '@/ConstructionMS.Domain/Entities/ControlWorkspaceEntities'
+import { MaterialReturnStatuses } from '@/ConstructionMS.Domain/Entities/ControlWorkspaceEntities'
 import { MaterialIssueStatuses, TechnicalAcceptanceOutcomes } from '@/ConstructionMS.Domain/Entities/InventoryEntities'
 import { PurchaseOrderWorkflowStates } from '@/ConstructionMS.Domain/Entities/PurchaseOrderWorkflowStates'
 import { RequisitionTypes } from '@/ConstructionMS.Domain/Entities/Requisition'

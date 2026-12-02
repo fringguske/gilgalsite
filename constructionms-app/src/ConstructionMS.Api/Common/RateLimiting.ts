@@ -37,7 +37,7 @@ const policies: Record<RateLimitPolicyName, Policy> = {
 const windows = new Map<string, { startedAt: number; count: number }>()
 
 /**
- * Fixed-window limiter (same limits as the ASP.NET policies). State is per server
+ * Fixed-window limiter. State is per server
  * instance: on Vercel each warm lambda counts independently, so this is a
  * best-effort brake; put Vercel Firewall / Upstash in front for a hard global limit.
  * Returns true when the request is permitted.

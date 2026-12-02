@@ -4,7 +4,7 @@ export interface PaginatedResult<T> {
   totalCount: number
   page: number
   pageSize: number
-  /** Computed exactly like the C# `TotalPages` property, which was serialized. */
+  /** Number of pages for the total count and page size. */
   totalPages: number
 }
 

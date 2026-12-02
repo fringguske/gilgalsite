@@ -205,7 +205,7 @@ export class InAppNotificationService implements IInAppNotificationService {
   }
 }
 
-/** The C# value tuple `(TaskKey, OpenedAt.Ticks, DueAt.Ticks)`. */
+/** The tuple (TaskKey, OpenedAt ticks, DueAt ticks). */
 function stateKey(taskKey: string, openedAt: Date, dueAt: Date): string {
   return `${taskKey}\u0000${ticks(openedAt)}\u0000${ticks(dueAt)}`
 }

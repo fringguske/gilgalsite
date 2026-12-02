@@ -1,10 +1,10 @@
 import { DtoSchema, dto, f, validationResult, type InferDto, type ValidationErrors, type ValidationResult } from '../../Common/Validation'
 
-/** DateOnly default(DateOnly) as bound by DtoSchema when the member is missing. */
+/** The date DtoSchema binds when a date member is missing. */
 export const DefaultDateOnly = '0001-01-01'
 
 /**
- * Applies C# property initializers (e.g. `Status = "Active"`) when the JSON member is
+ * Applies default values (e.g. `status: "Active"`) when the JSON member is
  * absent, which DtoSchema does not model on its own.
  */
 export class DefaultedDtoSchema<T> extends DtoSchema<T> {

@@ -65,7 +65,6 @@ export class MaterialsControllerImpl extends ControllerBase {
   }
 }
 
-/** [Authorize] [Route("api/v1/materials")] */
 export const MaterialsController: ControllerMetadata<MaterialsControllerImpl> = {
   route: 'materials',
   create: services => new MaterialsControllerImpl(services.materialService),

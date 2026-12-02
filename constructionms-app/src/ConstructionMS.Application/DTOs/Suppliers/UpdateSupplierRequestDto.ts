@@ -1,5 +1,5 @@
 import { dto, f, type InferDto } from '../../Common/Validation'
-import { EmailAddressPattern, PhonePattern, emailMessage, phoneMessage } from './SupplierOnboardingDtos'
+import { EmailAddressPattern, PhonePattern, emailMessage, phoneMessage } from './SupplierContactPatterns'
 
 /**
  * Request body for PUT /api/suppliers/{id}.

@@ -93,7 +93,6 @@ function toSummary(supplier: SupplierResponseDto): SupplierSummaryResponseDto {
   }
 }
 
-/** [Authorize(Roles = "Procurement Officer,Finance Officer,CEO,Auditor")] [Route("api/v1/suppliers")] */
 export const SuppliersController: ControllerMetadata<SuppliersControllerImpl> = {
   route: 'suppliers',
   create: services => new SuppliersControllerImpl(services.supplierService),

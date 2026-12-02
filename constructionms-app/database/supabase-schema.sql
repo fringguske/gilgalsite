@@ -7,7 +7,7 @@
 --
 -- What it creates (all inside the "public" schema, same names as before):
 --   * every table, identity column, foreign key, check constraint and filtered
---     unique index from the original 29 EF Core migrations, applied in order;
+--     unique index from the original migrations, applied in order;
 --   * the append-only / source-immutability / cross-record validation trigger
 --     functions and triggers that independently protect workflow evidence;
 --   * the seed data the migrations inserted (roles, the four Gilgal projects,

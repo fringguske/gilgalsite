@@ -968,10 +968,10 @@ async function lockSourcingRoundAsync(db: DbExecutor, id: number): Promise<void>
   await db.execute(sql`SELECT 1 FROM "SourcingRounds" WHERE "Id" = ${id} FOR UPDATE`)
 }
 
-/** LINQ SingleAsync(): exactly one row, otherwise InvalidOperationException. */
+/** Exactly one row, otherwise InvalidOperationError. */
 function single<T>(rows: T[]): T {
-  if (rows.length === 0) throw new InvalidOperationError('Sequence contains no elements')
-  if (rows.length > 1) throw new InvalidOperationError('Sequence contains more than one element')
+  if (rows.length === 0) throw new InvalidOperationError('No matching record was found.')
+  if (rows.length > 1) throw new InvalidOperationError('More than one matching record was found.')
   return rows[0]!
 }
 

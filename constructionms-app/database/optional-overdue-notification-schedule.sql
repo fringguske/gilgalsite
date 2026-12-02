@@ -1,6 +1,6 @@
 -- =============================================================================
--- OPTIONAL: run the overdue-notification sweep every 5 minutes (like the old
--- .NET OverdueNotificationWorker) using Supabase's pg_cron + pg_net extensions.
+-- OPTIONAL: run the overdue-notification sweep every 5 minutes using
+-- Supabase's pg_cron + pg_net extensions.
 --
 -- Why: Vercel's Hobby plan only allows cron jobs that run once per day, so
 -- vercel.json schedules the sweep daily. If you want the original 5-minute

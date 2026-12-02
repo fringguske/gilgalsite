@@ -1,7 +1,6 @@
 /**
- * Helpers for recognizing PostgreSQL errors (Npgsql PostgresException / EF
- * DbUpdateException equivalents). Drizzle wraps driver errors in
- * DrizzleQueryError, so the cause chain is walked like .NET InnerException.
+ * Helpers for recognizing PostgreSQL errors. Drizzle wraps driver errors in
+ * DrizzleQueryError, so the error's cause chain is walked to find them.
  */
 export const PostgresErrorCodes = Object.freeze({
   UniqueViolation: '23505',
@@ -47,7 +46,7 @@ export function isRetryableDatabaseConflict(error: unknown): boolean {
   return code === PostgresErrorCodes.SerializationFailure || code === PostgresErrorCodes.DeadlockDetected
 }
 
-/** EF DbUpdateException equivalent: an integrity/trigger rejection of a write. */
+/** A write rejected by a constraint or trigger. */
 export function isDbUpdateError(error: unknown): boolean {
   const code = findPostgresError(error)?.code
   return code !== undefined && (code.startsWith('23') || code === PostgresErrorCodes.RaiseException)

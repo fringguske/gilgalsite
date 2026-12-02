@@ -30,7 +30,6 @@ export class AccessRequestsControllerImpl extends ControllerBase {
   }
 }
 
-/** [Authorize(Roles = "Administrator")] [Route("api/v1/access-requests")] */
 export const AccessRequestsController: ControllerMetadata<AccessRequestsControllerImpl> = {
   route: 'access-requests',
   roles: ['Administrator'],

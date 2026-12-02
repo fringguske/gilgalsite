@@ -25,7 +25,6 @@ export class RolesControllerImpl extends ControllerBase {
   }
 }
 
-/** [Route("api/v1/roles")] [Authorize]; `route` is relative to /api/v1. */
 export const RolesController: ControllerMetadata<RolesControllerImpl> = {
   route: 'roles',
   create: services => new RolesControllerImpl(services.roleService),

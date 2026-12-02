@@ -33,7 +33,7 @@ import { SmtpEmailSender } from '@/ConstructionMS.Infrastructure/Services/Email/
 import { HttpCurrentActorContext } from './Common/HttpCurrentActorContext'
 import type { HttpContext } from './Common/HttpContext'
 
-/** Options are validated once per server instance (ValidateOnStart equivalent). */
+/** Options are validated once per server instance. */
 const itVerificationOptions = lazy(() => ItVerificationOptions.fromEnvironment())
 const taskInboxOptions = lazy(() => TaskInboxOptions.fromEnvironment())
 const evidenceStorageOptions = lazy(() => EvidenceStorageOptions.fromEnvironment())
@@ -60,9 +60,8 @@ const emailSender = lazy(() => emailVerificationOptions().enabled
   : null)
 
 /**
- * The dependency-injection container. One ServiceScope is created per HTTP request (or per
- * cron invocation), like an ASP.NET scope; every service is created lazily and shared within
- * the scope. This is the Program.cs `builder.Services.AddScoped<...>()` list.
+ * The service container. One ServiceScope is created per HTTP request (or per cron
+ * invocation); every service is created lazily and shared within the scope.
  */
 export class ServiceScope {
   readonly db: AppDbContext = getAppDbContext()

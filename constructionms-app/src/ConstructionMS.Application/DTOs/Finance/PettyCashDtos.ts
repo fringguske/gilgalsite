@@ -59,7 +59,7 @@ export interface PettyCashRequestResponseDto {
   amountRequested: number
   amountApproved: number | null
   amountCommitted: number | null
-  /** DateOnly: YYYY-MM-DD. */
+  /** Date: YYYY-MM-DD. */
   neededByDate: string
   status: string
   requestedByName: string

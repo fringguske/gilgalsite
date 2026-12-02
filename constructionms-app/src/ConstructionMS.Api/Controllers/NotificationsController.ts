@@ -40,7 +40,6 @@ export class NotificationsControllerImpl extends ControllerBase {
   }
 }
 
-/** [Authorize] [Route("api/v1/notifications")] */
 export const NotificationsController: ControllerMetadata<NotificationsControllerImpl> = {
   route: 'notifications',
   create: services => new NotificationsControllerImpl(services.inAppNotificationService),

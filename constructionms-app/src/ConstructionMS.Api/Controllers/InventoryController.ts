@@ -151,7 +151,6 @@ export class InventoryControllerImpl extends ControllerBase {
   }
 }
 
-/** [Route("api/v1/inventory")] */
 export const InventoryController: ControllerMetadata<InventoryControllerImpl> = {
   route: 'inventory',
   create: services => new InventoryControllerImpl(services.inventoryWorkflowService),

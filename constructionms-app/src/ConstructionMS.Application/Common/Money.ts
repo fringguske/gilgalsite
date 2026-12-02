@@ -1,7 +1,7 @@
 import Decimal from 'decimal.js'
 
 /**
- * Exact base-10 arithmetic replacing C# `decimal`. Database numerics arrive as JS
+ * Exact base-10 arithmetic for money and quantities. Database numerics arrive as JS
  * numbers (lossless at the 18,2 / 18,3 scales used here); do every sum, product,
  * comparison and rounding through these helpers, never with raw `+ - * /` on
  * floats, then convert back with `toNumber` for DTOs and inserts.
@@ -20,12 +20,12 @@ export function sum(values: Iterable<Decimal.Value | null | undefined>): Decimal
   return total
 }
 
-/** C# `Math.Round(value, digits)` / `decimal.Round(value, digits)`: banker's rounding. */
+/** Rounds to `digits` places with banker's rounding (halves to even). */
 export function round(value: Decimal.Value, digits = 0): Decimal {
   return new Decimal(value).toDecimalPlaces(digits, Decimal.ROUND_HALF_EVEN)
 }
 
-/** C# `Math.Round(value, digits, MidpointRounding.AwayFromZero)`. */
+/** Rounds to `digits` places, halves away from zero. */
 export function roundAwayFromZero(value: Decimal.Value, digits = 0): Decimal {
   return new Decimal(value).toDecimalPlaces(digits, Decimal.ROUND_HALF_UP)
 }
@@ -43,8 +43,8 @@ export function cmp(a: Decimal.Value, b: Decimal.Value): -1 | 0 | 1 {
 }
 
 /**
- * C# `value.ToString("N{digits}")` under the invariant/en-US culture: thousands separators,
- * fixed decimals, midpoint rounded away from zero (how .NET formats decimals).
+ * Formats with thousands separators and a fixed number of decimals,
+ * rounding halves away from zero.
  */
 export function formatNumber(value: Decimal.Value, digits = 2): string {
   const rounded = new Decimal(value).toDecimalPlaces(digits, Decimal.ROUND_HALF_UP)

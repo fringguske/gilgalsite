@@ -4,8 +4,7 @@ import { ServiceScope } from '../Program'
 const logger = createLogger('OverdueNotificationWorker')
 
 /**
- * The former BackgroundService sweep. Serverless functions cannot keep a PeriodicTimer
- * alive, so a scheduler (Vercel Cron or Supabase pg_cron) calls
+ * The overdue-task sweep. Serverless functions cannot keep a timer alive, so a scheduler (Vercel Cron or Supabase pg_cron) calls
  * /api/cron/overdue-notifications, which runs exactly one sweep per call.
  */
 export const OverdueNotificationWorker = Object.freeze({
