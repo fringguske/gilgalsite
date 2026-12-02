@@ -354,6 +354,7 @@ export function parseRegister(sheet: Sheet): ParsedSheet {
     if (documents.length) notes.push(`Document: ${[...new Set(documents.map(item => item.toLowerCase()))].join(', ')}`)
     const status = text(get(cells, 'reviewStatus'))
     const reviewNotes = text(get(cells, 'reviewNotes'))
+      .replace(/\s*;?\s*not explicitly stated on (the )?page\.?/gi, '').replace(/^[\s;]+|[\s;]+$/g, '')
     // With a review status column, only rows marked Review are flagged; other transcriber notes stay as information.
     if (/^(review|yes|y|true|1)$/i.test(status)) review.push(reviewNotes || 'Marked for review in the register')
     else if (reviewNotes && (column.has('reviewStatus') || !/assumed|verify|unclear|confirm|check/i.test(reviewNotes))) notes.push(`Transcriber: ${reviewNotes}`)
