@@ -3,7 +3,7 @@ import {
   historyBatchLimit, historyImportLimit, historyImportRowSchema, historyIssue, historyLineSchema, historyReaders,
   historyReasonSchema, historyRenameSchema, historyUpdateSchema, historyVoidBatchSchema, historyWriters,
 } from '@/ConstructionMS.Application/DTOs/Projects/MaterialHistory'
-import type { HistoryView, MaterialHistoryService } from '@/ConstructionMS.Infrastructure/Services/Projects/MaterialHistoryService'
+import type { HistoryListOptions, HistoryView, MaterialHistoryService } from '@/ConstructionMS.Infrastructure/Services/Projects/MaterialHistoryService'
 import { ApiResponse } from '../Common/ApiResponse'
 import { ControllerBase, type ActionResult, type ControllerMetadata } from '../Common/ControllerBase'
 
@@ -13,6 +13,15 @@ abstract class HistoryControllerBase extends ControllerBase {
   constructor(protected readonly history: MaterialHistoryService) { super() }
 
   protected actor() { return { id: this.currentUserId(), role: this.currentRole() } }
+
+  /** Page, search, record view and an optional date range from the query string. */
+  protected listOptions(): HistoryListOptions | null {
+    const page = this.queryInt('page', { defaultValue: 1, range: [1, 2147483647] })
+    const q = this.queryString('q', { stringLength: [100] })?.trim() || null
+    const view = (this.queryString('view') ?? 'active') as HistoryView
+    if (!views.has(view)) return null
+    return { page, q, view, from: this.queryDateOnly('from'), to: this.queryDateOnly('to') }
+  }
 
   protected async body(): Promise<unknown> {
     try { return await this.httpContext.readJsonAsync() } catch { return undefined }
@@ -44,11 +53,9 @@ abstract class HistoryControllerBase extends ControllerBase {
 
 class MaterialHistoryControllerImpl extends HistoryControllerBase {
   async list() {
-    const page = this.queryInt('page', { defaultValue: 1, range: [1, 2147483647] })
-    const q = this.queryString('q', { stringLength: [100] })?.trim() || null
-    const view = (this.queryString('view') ?? 'active') as HistoryView
-    if (!views.has(view)) return this.badRequest(ApiResponse.fail('Choose active, review, voided or all records.'))
-    return this.ok(ApiResponse.ok(await this.history.list(this.routeInt('id'), this.actor(), { page, q, view })))
+    const options = this.listOptions()
+    if (!options) return this.badRequest(ApiResponse.fail('Choose active, review, voided or all records.'))
+    return this.ok(ApiResponse.ok(await this.history.list(this.routeInt('id'), this.actor(), options)))
   }
 
   async add() {
@@ -60,6 +67,12 @@ class MaterialHistoryControllerImpl extends HistoryControllerBase {
 
 class HistoryRecordsControllerImpl extends HistoryControllerBase {
   async balances() { return this.ok(ApiResponse.ok(await this.history.balancesForAll(this.actor()))) }
+
+  async records() {
+    const options = this.listOptions()
+    if (!options) return this.badRequest(ApiResponse.fail('Choose active, review, voided or all records.'))
+    return this.ok(ApiResponse.ok(await this.history.list(null, this.actor(), options)))
+  }
 
   async import() {
     const parsed = await this.parseList(historyImportRowSchema, historyImportLimit, 'rows')
@@ -116,6 +129,7 @@ export const HistoryRecordsController: ControllerMetadata<HistoryRecordsControll
   create: services => new HistoryRecordsControllerImpl(services.materialHistoryService),
   actions: [
     { method: 'GET', template: 'balances', handler: c => c.balances() },
+    { method: 'GET', template: 'records', handler: c => c.records() },
     { method: 'POST', template: 'import', roles: historyWriters, handler: c => c.import() },
     { method: 'POST', template: 'rename', roles: historyWriters, handler: c => c.rename() },
     { method: 'POST', template: 'batches/void', roles: historyWriters, handler: c => c.voidBatch() },

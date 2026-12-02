@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto'
-import { and, count, desc, eq, ilike, inArray, isNotNull, isNull, or, sql, sum, type AnyColumn, type SQL } from 'drizzle-orm'
+import { and, count, desc, eq, gte, ilike, inArray, isNotNull, isNull, lte, or, sql, sum, type AnyColumn, type SQL } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import { ArgumentError, InvalidOperationError, KeyNotFoundError } from '@/ConstructionMS.Application/Common/Exceptions'
 import {
@@ -17,6 +17,7 @@ import {
 } from '../../Data/schema'
 
 export type HistoryView = 'active' | 'review' | 'voided' | 'all'
+export interface HistoryListOptions { page: number; q: string | null; view: HistoryView; from: string | null; to: string | null }
 interface Actor { id: number; role: string }
 
 const identityKeys = [
@@ -156,17 +157,24 @@ export class MaterialHistoryService {
     return { updatedAt: new Date(), updatedBy: actor.id, updatedRole: actor.role, changeReason: reason.slice(0, 300) }
   }
 
-  async list(projectId: number, actor: Actor, options: { page: number; q: string | null; view: HistoryView }): Promise<MaterialHistory> {
+  /**
+   * Records for one building, or for every building the person can see when projectId is null.
+   * A date range keeps records dated within it; records without a date are left out while it is set.
+   */
+  async list(projectId: number | null, actor: Actor, options: HistoryListOptions): Promise<MaterialHistory> {
     const visible = await this.visibleProjects(actor.id)
-    MaterialHistoryService.require(visible, projectId)
-    const involves = or(eq(history.projectId, projectId), eq(history.counterpartProjectId, projectId))
+    if (projectId !== null) MaterialHistoryService.require(visible, projectId)
+    const ids = [...visible.keys()]
+    const own = projectId !== null ? eq(history.projectId, projectId) : ids.length ? inArray(history.projectId, ids) : sql`false`
+    const involves = projectId !== null ? or(own, eq(history.counterpartProjectId, projectId)) : own
+    const dates = and(options.from ? gte(history.date, options.from) : undefined, options.to ? lte(history.date, options.to) : undefined)
     const view: SQL | undefined = options.view === 'voided' ? isNotNull(history.voidedAt)
       : options.view === 'review' ? and(isNull(history.voidedAt), eq(history.needsReview, true))
         : options.view === 'all' ? undefined : isNull(history.voidedAt)
     const pattern = options.q ? `%${escapeLike(options.q)}%` : null
     const search = pattern ? or(...[history.material, history.notes, history.supplier, history.reference, history.person,
       history.vehicle, history.counterpart, history.reviewNote, history.sourceRef].map(column => ilike(column, pattern))) : undefined
-    const filter = and(involves, view, search)
+    const filter = and(involves, view, search, dates)
     const recorder = alias(users, 'recorder')
     const updater = alias(users, 'updater')
     const building = alias(projects, 'building')
@@ -181,7 +189,7 @@ export class MaterialHistoryService {
       }).from(history).where(involves)
       const [totals] = await tx.select({ total: count() }).from(history).where(filter)
       const [paid] = await tx.select({ paid: sum(history.paid) }).from(history)
-        .where(and(eq(history.projectId, projectId), isNull(history.voidedAt)))
+        .where(and(own, isNull(history.voidedAt)))
       const rows = await tx.select({
         ...lineColumns, id: history.id, projectId: history.projectId, projectName: building.name,
         counterpartProjectName: counterpart.name, importBatch: history.importBatch, recordedBy: history.recordedBy,
@@ -205,12 +213,13 @@ export class MaterialHistoryService {
           && (row.counterpartProjectId === null || visible.has(row.counterpartProjectId)),
       }))
 
-      const inputs = await loadBalanceInputs(tx, [projectId])
-      const balances = (await attachStock(tx, [projectId], new Map([[projectId, historyBalances(inputs, projectId)]]))).get(projectId)!
+      // Balances and imports are per building; the all-buildings view gets balances from balancesForAll.
+      const balances = projectId === null ? [] : (await attachStock(tx, [projectId],
+        new Map([[projectId, historyBalances(await loadBalanceInputs(tx, [projectId]), projectId)]]))).get(projectId)!
       const suppliers = await tx.select({ supplier: history.supplier, paid: sum(history.paid) }).from(history)
-        .where(and(eq(history.projectId, projectId), isNull(history.voidedAt), isNotNull(history.paid)))
+        .where(and(own, isNull(history.voidedAt), isNotNull(history.paid)))
         .groupBy(history.supplier).orderBy(desc(sum(history.paid)))
-      const batches = await tx.select({
+      const batches = projectId === null ? [] : await tx.select({
         batch: history.importBatch,
         recordedAt: sql<string>`min(${history.recordedAt})`.mapWith(value => new Date(value).toISOString()),
         recorder: sql<string>`min(${recorder.fullName})`,
@@ -231,7 +240,7 @@ export class MaterialHistoryService {
         suppliers: suppliers.map(row => ({ supplier: row.supplier ?? 'Supplier not written', paid: row.paid ?? '0' })),
         batches: batches.map(item => ({
           ...item,
-          buildings: item.batch === null ? [visible.get(projectId)!]
+          buildings: item.batch === null ? [visible.get(projectId!)!]
             : reach.filter(row => row.batch === item.batch).map(row => visible.get(row.projectId) ?? 'another building'),
         })),
       }

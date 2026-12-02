@@ -629,8 +629,12 @@ export const suppliersApi = {
     }),
 }
 
+export type HistoryQuery = { page: number; q?: string; view?: string; from?: string; to?: string }
+
 export const materialHistoryApi = {
   balances: (signal?: AbortSignal) => request<BuildingHistoryBalances[]>('/material-history/balances', { signal }),
+  /** Records across every building the person can see. */
+  records: (query: HistoryQuery, signal?: AbortSignal) => request<MaterialHistory>('/material-history/records', { signal }, query),
   import: (rows: HistoryImportRow[]) =>
     request<{ batch: string; added: number; duplicates: number; byProject: { projectId: number; projectName: string; added: number; duplicates: number }[] }>(
       '/material-history/import', { method: 'POST', body: { rows } }),
@@ -651,7 +655,7 @@ export const materialHistoryApi = {
 }
 
 export const projectsApi = {
-  materialHistory: (projectId: number, query: { page: number; q?: string; view?: string }, signal?: AbortSignal) =>
+  materialHistory: (projectId: number, query: HistoryQuery, signal?: AbortSignal) =>
     request<MaterialHistory>(`/projects/${projectId}/material-history`, { signal }, query),
   addMaterialHistory: (projectId: number, lines: HistoryLine[]) =>
     request<{ added: number; duplicates: number; receiptEntryId: number | null }>(`/projects/${projectId}/material-history`, { method: 'POST', body: lines }),

@@ -98,3 +98,10 @@
 .mh-batch-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 .mh-hint { margin: -.3rem 0 .7rem; color: #5c6d64; font-size: .9rem; }
 .mh-flag.mh-tag { display: inline-block; cursor: help; }
+.mh-filters .lav-field.mh-date { flex: 0 1 11rem; }
+.mh-building-balances { margin-top: 1.5rem; }
+.mh-building-balances > header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .5rem 1rem; margin-bottom: .5rem; }
+.mh-building-balances > header h3 { margin: 0; font-size: 1.05rem; }
+.mh-building-balances > header .mh-actions { margin: 0; }
+.mh-building-balances a { text-decoration: underline; font-weight: 700; }
+.mh-building-balances .mh-scroll { max-height: none; }
