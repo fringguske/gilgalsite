@@ -10,10 +10,12 @@
 .mh-panel .lav-field input, .mh-panel textarea { width: 100%; min-width: 0; }
 .mh-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; margin: .85rem 0; }
 .mh-modes { margin-top: 0; }
-.mh-scroll { max-width: 100%; max-height: 32rem; overflow: auto; }
+/* Each table scrolls in its own box so the column headings can stay in view. */
+.mh-scroll { max-width: 100%; max-height: min(70vh, 40rem); overflow: auto; }
 .mh-panel table { border-collapse: collapse; width: 100%; font-size: .9rem; font-variant-numeric: tabular-nums; }
 .mh-panel th, .mh-panel td { padding: .55rem .7rem; text-align: left; vertical-align: top; border-bottom: 1px solid #d7e0db; }
 .mh-panel th { white-space: nowrap; background: #edf3ef; color: #223b30; }
+.mh-panel thead th { position: sticky; top: 0; z-index: 2; border-bottom: 0; box-shadow: inset 0 -1px 0 #c9d5cf; }
 .mh-panel td small { display: block; white-space: nowrap; }
 .mh-stat { display: grid; gap: .25rem; padding: .7rem 0 1rem; }
 .mh-stat strong { font-size: 1.65rem; }
@@ -88,7 +90,6 @@
 .mh-stock-grid .mh-actions { margin: .5rem 0 0; }
 .mh-stock-grid a { text-decoration: underline; font-weight: 700; }
 .mh-panel td .mh-link { white-space: nowrap; }
-.mh-records .mh-scroll { max-height: none; }
 .mh-records td:first-child { white-space: nowrap; }
 .mh-batches { display: grid; gap: .6rem; }
 .mh-batches article { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .6rem 1rem; padding: .75rem .9rem; border: 1px solid #d7e0db; background: #f8fbf9; }
@@ -104,4 +105,3 @@
 .mh-building-balances > header h3 { margin: 0; font-size: 1.05rem; }
 .mh-building-balances > header .mh-actions { margin: 0; }
 .mh-building-balances a { text-decoration: underline; font-weight: 700; }
-.mh-building-balances .mh-scroll { max-height: none; }
