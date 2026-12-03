@@ -53,3 +53,24 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 a { color: inherit; text-decoration: none; }
 svg { flex: 0 0 auto; }
+
+.loading-spinner {
+  display: inline-block;
+  flex: none;
+  width: var(--loading-spinner-size, 28px);
+  height: var(--loading-spinner-size, 28px);
+  border: var(--loading-spinner-stroke, 3px) solid #dce5e1;
+  border-top-color: #285f50;
+  /* The workspace's global reset makes other corners square. */
+  border-radius: 50% !important;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .loading-spinner {
+    animation: loading-spin .8s linear infinite;
+  }
+}
+
+@keyframes loading-spin {
+  to { transform: rotate(1turn); }
+}

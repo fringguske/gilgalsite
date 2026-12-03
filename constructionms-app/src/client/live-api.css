@@ -274,15 +274,6 @@
   text-align: center;
 }
 
-.lav-loading > span {
-  width: 27px;
-  height: 27px;
-  border: 3px solid #dce5e1;
-  border-top-color: var(--lav-green);
-  border-radius: 0;
-  animation: lav-spin 0.75s linear infinite;
-}
-
 .lav-loading p {
   margin: 10px 0 0;
   color: var(--lav-muted);
@@ -311,12 +302,6 @@
   color: var(--lav-muted);
   font-size: 11px;
   line-height: 1.5;
-}
-
-@keyframes lav-spin {
-  to {
-    transform: rotate(360deg);
-  }
 }
 
 /* Public site */
@@ -2736,10 +2721,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .lav-loading > span {
-    animation-duration: 1.5s;
-  }
-
   .lav-button {
     transition: none;
   }
@@ -2754,15 +2735,6 @@
   gap: 12px;
   justify-content: center;
   min-height: 100vh;
-}
-
-.lav-session-state > span {
-  animation: lav-spin 0.8s linear infinite;
-  border: 3px solid #cfd8d3;
-  border-radius: 0;
-  border-top-color: #1c5d52;
-  height: 28px;
-  width: 28px;
 }
 
 .lav-session-state p {

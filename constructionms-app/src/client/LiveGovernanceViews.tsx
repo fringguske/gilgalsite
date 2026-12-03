@@ -74,7 +74,7 @@ function Notice({ tone = 'neutral', children }: { tone?: 'neutral' | 'error' | '
 }
 
 function Loading({ label }: { label: string }) {
-  return <div className="lav-loading" role="status" aria-live="polite"><span/><p>{label}</p></div>
+  return <div className="lav-loading" role="status" aria-live="polite"><span className="loading-spinner" aria-hidden="true"/><p>{label}</p></div>
 }
 
 function Empty({ title, detail }: { title: string; detail?: string }) {

@@ -542,7 +542,7 @@ export function LiveAccessView({ currentUser }: LiveAccessViewProps) {
 
       {loading ? (
         <div className="lav-loading" role="status">
-          <span aria-hidden="true" />
+          <span className="loading-spinner" aria-hidden="true" />
           <p>Loading team access…</p>
         </div>
       ) : section === 'accounts' && (

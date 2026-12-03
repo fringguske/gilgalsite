@@ -35,7 +35,7 @@ function messageFrom(error: unknown) {
 }
 
 function SupplierLoading() {
-  return <div className="supplier-loading" role="status" aria-live="polite"><span/><p>Loading supplier records…</p></div>
+  return <div className="supplier-loading" role="status" aria-live="polite"><span className="loading-spinner" aria-hidden="true"/><p>Loading supplier records…</p></div>
 }
 
 async function everyPage<T>(load: (page: number) => Promise<{ items: T[]; totalPages: number }>) {

@@ -87,7 +87,7 @@ function Empty({ children }: { children: ReactNode }) {
 }
 
 function Loading({ children }: { children: ReactNode }) {
-  return <div className="lav-loading" role="status" aria-live="polite"><span/><p>{children}</p></div>
+  return <div className="lav-loading" role="status" aria-live="polite"><span className="loading-spinner" aria-hidden="true"/><p>{children}</p></div>
 }
 
 export function LiveInventoryView({ currentUser }: { currentUser: CurrentUser }) {

@@ -239,7 +239,7 @@ function errorMessage(error: unknown) {
 }
 
 function SessionLoading() {
-  return <main className="lav-session-state" role="status"><span/><p>Opening your workspace…</p></main>
+  return <main className="lav-session-state" role="status"><span className="loading-spinner" aria-hidden="true"/><p>Opening your workspace…</p></main>
 }
 
 function AccessRestricted({ role }: { role: ConstructionRole }) {

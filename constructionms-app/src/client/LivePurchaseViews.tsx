@@ -67,7 +67,7 @@ function Notice({ tone = 'neutral', children }: NoticeProps) {
 function LoadingBlock({ label }: { label: string }) {
   return (
     <div className="lav-loading" role="status" aria-live="polite">
-      <span aria-hidden="true" />
+      <span className="loading-spinner" aria-hidden="true" />
       <p>{label}</p>
     </div>
   )

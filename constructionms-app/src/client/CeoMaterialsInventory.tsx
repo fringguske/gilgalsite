@@ -576,7 +576,7 @@ function AuditHistoryModal({ movement, onClose }: { movement: MovementContext; o
         <div><span>{documentReference(movement.entry)}</span><h2 id="inventory-audit-title">Full audit history</h2><p>{movement.entry.materialName} · {movement.entry.projectName}</p></div>
         <div className="inventory-audit-heading-actions"><strong>{loading ? '…' : events.length}<small> events</small></strong><button type="button" onClick={onClose} aria-label="Close audit history">×</button></div>
       </header>
-      {loading && <div className="inventory-audit-loading" role="status"><i/><span>Loading audit history…</span></div>}
+      {loading && <div className="inventory-audit-loading" role="status"><span className="loading-spinner" aria-hidden="true"/><span>Loading audit history…</span></div>}
       {!loading && error && <p className="inventory-audit-error">{error}</p>}
       {!loading && !error && events.length > 0 && <div className="inventory-audit-timeline">
         {events.map((item, index) => {
