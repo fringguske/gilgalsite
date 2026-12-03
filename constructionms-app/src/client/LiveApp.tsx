@@ -45,6 +45,7 @@ const roleNavigation: Record<ConstructionRole, readonly NavItem[]> = {
     { to: '/', label: 'Overview', glyph: 'OV' },
     { to: '/tasks', label: 'My work', glyph: 'TK' },
     { to: '/access', label: 'Team access', glyph: 'AC' },
+    { to: '/opening-positions', label: 'Opening stock', glyph: 'OS' },
   ],
   CEO: [
     { to: '/', label: 'Overview', glyph: 'OV' },

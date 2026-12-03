@@ -40,6 +40,7 @@ const workspaceConfig: Record<SimplifiedRole, WorkspaceConfig> = {
     links: [
       { label: 'Join requests', to: '/access' },
       { label: 'Team accounts', to: '/access?section=accounts' },
+      { label: 'Opening stock to approve', to: '/opening-positions' },
     ],
     metrics: [
       { label: 'Join requests', value: dashboard => dashboard.pendingAccessRequestCount, attention: value => value > 0 },

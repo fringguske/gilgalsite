@@ -154,19 +154,19 @@ export class ControlWorkspaceControllerImpl extends ControllerBase {
 export const ControlWorkspaceController: ControllerMetadata<ControlWorkspaceControllerImpl> = {
   route: 'controls',
   create: services => new ControlWorkspaceControllerImpl(services.controlWorkspaceService),
-  roles: ['Storekeeper', 'Contractor', 'Foreman', 'Finance Officer', 'CEO', 'Auditor'],
+  roles: ['Storekeeper', 'Contractor', 'Foreman', 'Finance Officer', 'CEO', 'Auditor', 'Administrator'],
   actions: [
     { method: 'GET', template: 'cash-accounts', roles: ['Finance Officer', 'CEO', 'Auditor'], handler: c => c.getCashAccounts() },
     {
       method: 'GET',
       template: 'opening-positions',
-      roles: ['Storekeeper', 'Finance Officer', 'CEO', 'Auditor'],
+      roles: ['Storekeeper', 'Finance Officer', 'CEO', 'Auditor', 'Administrator'],
       handler: c => c.getOpeningPositions(),
     },
     { method: 'POST', template: 'opening-positions', roles: ['Storekeeper', 'Finance Officer'], handler: c => c.createOpeningPosition() },
     { method: 'GET', template: 'opening-positions/from-history', roles: ['Storekeeper'], handler: c => c.getHistoricalOpeningStock() },
-    { method: 'POST', template: 'opening-positions/{id:long}/decision', roles: ['CEO'], handler: c => c.decideOpeningPosition() },
-    { method: 'POST', template: 'opening-positions/{id:long}/verify', roles: ['CEO'], handler: c => c.verifyOpeningPosition() },
+    { method: 'POST', template: 'opening-positions/{id:long}/decision', roles: ['Administrator', 'CEO'], handler: c => c.decideOpeningPosition() },
+    { method: 'POST', template: 'opening-positions/{id:long}/verify', roles: ['Administrator'], handler: c => c.verifyOpeningPosition() },
     { method: 'GET', template: 'custody/returns', handler: c => c.getMaterialReturns() },
     {
       method: 'POST',

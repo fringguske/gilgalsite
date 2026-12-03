@@ -159,11 +159,11 @@ export class ControlWorkspaceService implements IControlWorkspaceService {
     actorRole: string,
     projectId: number | null = null,
   ): Promise<OpeningPositionResponseDto[]> {
-    await this.requireAnyRoleAsync(actorUserId, actorRole, 'Storekeeper', 'Finance Officer', 'CEO', 'Auditor')
+    await this.requireAnyRoleAsync(actorUserId, actorRole, 'Storekeeper', 'Finance Officer', 'CEO', 'Auditor', 'Administrator')
     validateOptionalProjectId(projectId)
     const filter = and(
       await this.scopeByProjectAsync(actorUserId, actorRole, openingPositionBatches.projectId),
-      actorRole === 'Storekeeper'
+      actorRole === 'Storekeeper' || actorRole === 'Administrator'
         ? eq(openingPositionBatches.positionType, OpeningPositionTypes.Inventory)
         : actorRole === 'Finance Officer'
           ? eq(openingPositionBatches.positionType, OpeningPositionTypes.Cash)
@@ -411,7 +411,7 @@ export class ControlWorkspaceService implements IControlWorkspaceService {
     actorUserId: number,
     actorRole: string,
   ): Promise<OpeningPositionResponseDto> {
-    await this.requireRoleAsync(actorUserId, actorRole, 'CEO')
+    await this.requireRoleAsync(actorUserId, actorRole, 'Administrator')
     if (id <= 0) throw new ArgumentError('Opening-position ID must be positive.', 'id')
     const notes = InputNormalizer.requiredText(request.notes, 'Notes', 3, 1_000)
     await this.db.transaction(async (tx) => {
@@ -461,17 +461,24 @@ export class ControlWorkspaceService implements IControlWorkspaceService {
     actorUserId: number,
     actorRole: string,
   ): Promise<OpeningPositionResponseDto> {
-    await this.requireRoleAsync(actorUserId, actorRole, 'CEO')
+    await this.requireAnyRoleAsync(actorUserId, actorRole, 'Administrator', 'CEO')
     if (id <= 0) throw new ArgumentError('Opening-position ID must be positive.', 'id')
     const notes = InputNormalizer.requiredText(request.notes, 'Notes', 3, 1_000)
     await this.db.transaction(async (tx) => {
       await lockRowAsync(tx, 'OpeningPositionBatches', id)
       let batch = await findBatchAsync(tx, id)
+      // Opening stock is approved only by the Administrator; opening cash stays with the CEO.
+      if (batch.positionType === OpeningPositionTypes.Inventory && actorRole !== 'Administrator') {
+        throw new UnauthorizedAccessError('Only the Administrator can approve opening stock.')
+      }
+      if (batch.positionType === OpeningPositionTypes.Cash && actorRole !== 'CEO') {
+        throw new UnauthorizedAccessError('Only the CEO can approve opening cash.')
+      }
       if (batch.submittedByUserId === actorUserId) {
         throw new UnauthorizedAccessError('The submitter cannot approve the opening position.')
       }
-      // Opening stock sent by the Storekeeper comes straight to the CEO: his decision also stands
-      // as the verification, so he approves it in one step.
+      // Opening stock sent by the Storekeeper comes straight to the Administrator: the decision also
+      // stands as the verification, so it is approved in one step.
       if (batch.positionType === OpeningPositionTypes.Inventory && batch.status === OpeningPositionStatuses.AwaitingVerification) {
         await this.requireProjectAccessAsync(tx, actorUserId, batch.projectId)
         const verifiedAt = new Date()
@@ -1500,15 +1507,15 @@ export class ControlWorkspaceService implements IControlWorkspaceService {
     if (!assignment) throw new UnauthorizedAccessError('You are not assigned to this project.')
   }
 
-  /** The CEO approves and pays for every building, so he is not limited to project assignments. */
+  /** The CEO and the Administrator act for every building, so they are not limited to project assignments. */
   private async canVerifyAllProjectsAsync(userId: number): Promise<boolean> {
     const actor = await this.roles.resolveAsync(userId)
-    return actor?.canSwitchRoles === true || actor?.effectiveRole === 'CEO'
+    return actor?.canSwitchRoles === true || actor?.effectiveRole === 'CEO' || actor?.effectiveRole === 'Administrator'
   }
 
   /** ScopeByProjectAsync: restrict to the actor's active project assignments unless CEO/Auditor/IT tester. */
   private async scopeByProjectAsync(userId: number, role: string, projectColumn: AnyColumn): Promise<SQL | undefined> {
-    if (role === 'CEO' || role === 'Auditor' || await this.canVerifyAllProjectsAsync(userId)) return undefined
+    if (role === 'CEO' || role === 'Auditor' || role === 'Administrator' || await this.canVerifyAllProjectsAsync(userId)) return undefined
     return inArray(projectColumn, this.db
       .select({ projectId: userProjectAssignments.projectId })
       .from(userProjectAssignments)

@@ -105,6 +105,7 @@ export class MyTasksService implements IMyTasksService {
     if (actor === null) throw new UnauthorizedAccessError('The active account could not be verified.')
 
     const allProjects = actor.canSwitchRoles || actor.effectiveRole === 'CEO' || actor.effectiveRole === 'Auditor'
+      || actor.effectiveRole === 'Administrator'
     let projectIds = allProjects
       ? (await this.db.select({ id: projects.id }).from(projects)).map(project => project.id)
       : (await this.db
@@ -124,7 +125,7 @@ export class MyTasksService implements IMyTasksService {
     const tasks: MyTaskResponseDto[] = []
     switch (actor.effectiveRole) {
       case 'Administrator':
-        await this.addAdministratorTasksAsync(tasks)
+        await this.addAdministratorTasksAsync(tasks, projectIds)
         break
       case 'CEO':
         await this.addCeoTasksAsync(tasks, projectIds)
@@ -170,7 +171,7 @@ export class MyTasksService implements IMyTasksService {
     }
   }
 
-  private async addAdministratorTasksAsync(tasks: MyTaskResponseDto[]): Promise<void> {
+  private async addAdministratorTasksAsync(tasks: MyTaskResponseDto[], projectIds: number[]): Promise<void> {
     const requests = await this.db
       .select({ id: accessRequests.id, username: accessRequests.username, requestedAt: accessRequests.requestedAt })
       .from(accessRequests)
@@ -181,6 +182,35 @@ export class MyTasksService implements IMyTasksService {
         key: `access-review:${request.id}`, type: 'AccessReview', title: 'Review access request',
         detail: request.username, requiredRole: 'Administrator', projectId: null, projectName: null,
         sourceType: 'AccessRequest', sourceId: request.id, targetPath: '/access', openedAt: request.requestedAt, urgent: true,
+      })
+    }
+
+    // Opening stock sent by the Storekeeper is approved only by the Administrator.
+    const openingStock = await this.db
+      .select({
+        id: openingPositionBatches.id,
+        batchNumber: openingPositionBatches.batchNumber,
+        submittedAt: openingPositionBatches.submittedAt,
+        projectId: openingPositionBatches.projectId,
+        projectName: projects.name,
+        materialCount: sql<number>`(
+          SELECT count(*)::integer FROM ${openingInventoryLines}
+          WHERE ${openingInventoryLines.openingPositionBatchId} = ${openingPositionBatches.id})`,
+      })
+      .from(openingPositionBatches)
+      .innerJoin(projects, eq(openingPositionBatches.projectId, projects.id))
+      .where(and(
+        inArray(openingPositionBatches.projectId, projectIds),
+        eq(openingPositionBatches.positionType, OpeningPositionTypes.Inventory),
+        inArray(openingPositionBatches.status, [OpeningPositionStatuses.AwaitingVerification, OpeningPositionStatuses.AwaitingApproval])))
+    for (const item of openingStock) {
+      const materialCount = Number(item.materialCount)
+      this.add(tasks, {
+        key: `opening-stock-verification:${item.id}`, type: 'OpeningStockVerification', title: 'Approve opening stock',
+        detail: `${materialCount} material${materialCount === 1 ? '' : 's'} · ${item.batchNumber}`,
+        requiredRole: 'Administrator', projectId: item.projectId, projectName: item.projectName,
+        sourceType: 'OpeningPositionBatch', sourceId: item.id, targetPath: '/opening-positions',
+        openedAt: item.submittedAt, urgent: true,
       })
     }
   }
@@ -224,6 +254,7 @@ export class MyTasksService implements IMyTasksService {
       .innerJoin(projects, eq(openingPositionBatches.projectId, projects.id))
       .where(and(
         inArray(openingPositionBatches.projectId, projectIds),
+        eq(openingPositionBatches.positionType, OpeningPositionTypes.Cash),
         eq(openingPositionBatches.status, OpeningPositionStatuses.AwaitingApproval)))
     for (const item of openingPositions) {
       this.add(tasks, {
@@ -377,33 +408,6 @@ export class MyTasksService implements IMyTasksService {
       })
     }
 
-    const openingStock = await this.db
-      .select({
-        id: openingPositionBatches.id,
-        batchNumber: openingPositionBatches.batchNumber,
-        submittedAt: openingPositionBatches.submittedAt,
-        projectId: openingPositionBatches.projectId,
-        projectName: projects.name,
-        materialCount: sql<number>`(
-          SELECT count(*)::integer FROM ${openingInventoryLines}
-          WHERE ${openingInventoryLines.openingPositionBatchId} = ${openingPositionBatches.id})`,
-      })
-      .from(openingPositionBatches)
-      .innerJoin(projects, eq(openingPositionBatches.projectId, projects.id))
-      .where(and(
-        inArray(openingPositionBatches.projectId, projectIds),
-        eq(openingPositionBatches.positionType, OpeningPositionTypes.Inventory),
-        eq(openingPositionBatches.status, OpeningPositionStatuses.AwaitingVerification)))
-    for (const item of openingStock) {
-      const materialCount = Number(item.materialCount)
-      this.add(tasks, {
-        key: `opening-stock-verification:${item.id}`, type: 'OpeningStockVerification', title: 'Verify opening stock',
-        detail: `${materialCount} material${materialCount === 1 ? '' : 's'} · ${item.batchNumber}`,
-        requiredRole: 'CEO', projectId: item.projectId, projectName: item.projectName,
-        sourceType: 'OpeningPositionBatch', sourceId: item.id, targetPath: '/opening-positions',
-        openedAt: item.submittedAt, urgent: true,
-      })
-    }
 
     const disputedHandovers = await this.db
       .select({
