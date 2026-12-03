@@ -555,6 +555,8 @@ function LiveSession() {
   const [sessionMessage, setSessionMessage] = useState<string | null>(null)
   const location = useLocation()
   const navigate = useNavigate()
+  const searchParams = new URLSearchParams(location.search)
+  const opensAccessRequest = location.pathname === '/access' && searchParams.has('requestId')
 
   useEffect(() => {
     const controller = new AbortController()
@@ -571,22 +573,27 @@ function LiveSession() {
     const sessionExpired = () => {
       setSessionError('Session expired. Sign in again.')
       setSessionMessage(null)
-      navigate('/login', { replace: true })
+      if (!opensAccessRequest) navigate('/login', { replace: true })
       setCurrentUser(null)
     }
     window.addEventListener(authenticationExpiredEvent, sessionExpired)
     return () => window.removeEventListener(authenticationExpiredEvent, sessionExpired)
-  }, [currentUser, navigate])
+  }, [currentUser, navigate, opensAccessRequest])
 
   if (currentUser === undefined) return <SessionLoading/>
   if (currentUser === null) {
-    if (location.pathname !== '/' && location.pathname !== '/login') return <Navigate to="/" replace/>
+    if (location.pathname !== '/' && location.pathname !== '/login' && !opensAccessRequest) return <Navigate to="/" replace/>
     const notices = <>{sessionError && <div className="lav-bootstrap-notice" role="alert">{sessionError}</div>}{sessionMessage && <div className="lav-bootstrap-notice success" role="status">{sessionMessage}</div>}</>
     if (location.pathname === '/') {
       return <>{notices}<PublicLandingView onSignIn={() => navigate('/login')} onRequestAccess={() => navigate('/login?mode=request')}/></>
     }
-    const initialMode = new URLSearchParams(location.search).get('mode') === 'request' ? 'signup' : 'signin'
-    return <>{notices}<LiveLoginView key={initialMode} initialMode={initialMode} onBack={() => navigate('/')} onAuthenticated={user => { setCurrentUser(user); setSessionError(null); setSessionMessage(null); navigate('/') }}/></>
+    const initialMode = !opensAccessRequest && searchParams.get('mode') === 'request' ? 'signup' : 'signin'
+    return <>{notices}<LiveLoginView key={initialMode} initialMode={initialMode} onBack={() => navigate('/')} onAuthenticated={user => {
+      setCurrentUser(user)
+      setSessionError(null)
+      setSessionMessage(null)
+      if (!opensAccessRequest || user.role !== 'Administrator') navigate('/')
+    }}/></>
   }
 
   async function logout() {

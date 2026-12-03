@@ -495,11 +495,11 @@ export const authApi = {
 }
 
 export const accessRequestsApi = {
-  list: (status: AccessRequest['status'] | undefined, signal?: AbortSignal) =>
+  list: (status: AccessRequest['status'] | undefined, signal?: AbortSignal, page = 1) =>
     request<PaginatedResult<AccessRequest>>(
       '/access-requests',
       { signal },
-      { page: 1, pageSize: 100, status },
+      { page, pageSize: 100, status },
     ),
 
   approve: (id: number, payload: ApproveAccessRequest, signal?: AbortSignal) =>

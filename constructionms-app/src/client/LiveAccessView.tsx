@@ -64,6 +64,7 @@ async function collectPages<T>(
 export function LiveAccessView({ currentUser }: LiveAccessViewProps) {
   const [searchParams, setSearchParams] = useSearchParams()
   const section = searchParams.get('section') === 'accounts' ? 'accounts' : 'requests'
+  const linkedRequestId = section === 'requests' ? searchParams.get('requestId') : null
   const [users, setUsers] = useState<UserAccount[]>([])
   const [pendingRequests, setPendingRequests] = useState<AccessRequest[]>([])
   const [roles, setRoles] = useState<RoleRecord[]>([])
@@ -114,7 +115,9 @@ export function LiveAccessView({ currentUser }: LiveAccessViewProps) {
   const roleValue = roleDraft && roleDraft.userId === selectedUserId ? roleDraft.roleId : selectedUser?.roleId ?? null
   const roleChanged = selectedUser !== null && roleValue !== null && roleValue !== selectedUser.roleId
   const nextRole = roles.find((role) => role.id === roleValue) ?? null
-  const selectedRequest = pendingRequests.find((request) => request.id === selectedRequestId) ?? null
+  const selectedRequest = pendingRequests.find((request) => linkedRequestId === null
+    ? request.id === selectedRequestId
+    : String(request.id) === linkedRequestId) ?? null
   const approvalRole = roles.find((role) => role.id === approvalRoleId) ?? null
   const approvalHasPortfolioAccess = approvalRole
     ? PORTFOLIO_ROLES.has(approvalRole.roleName)
@@ -134,7 +137,7 @@ export function LiveAccessView({ currentUser }: LiveAccessViewProps) {
     Promise.allSettled([
       collectPages((page) => usersApi.list({ page, pageSize: 100 }, controller.signal)),
       collectPages((page) => projectsApi.list({ page, pageSize: 100 }, controller.signal)),
-      accessRequestsApi.list('Pending', controller.signal),
+      collectPages((page) => accessRequestsApi.list('Pending', controller.signal, page)),
       rolesApi.list(controller.signal),
     ])
       .then(([usersResult, projectsResult, requestsResult, rolesResult]) => {
@@ -175,8 +178,8 @@ export function LiveAccessView({ currentUser }: LiveAccessViewProps) {
         }
 
         if (requestsResult.status === 'fulfilled') {
-          setPendingRequests(requestsResult.value.items)
-          setSelectedRequestId(requestsResult.value.items[0]?.id ?? null)
+          setPendingRequests(requestsResult.value)
+          setSelectedRequestId(requestsResult.value[0]?.id ?? null)
           setApprovalProjectIds([])
         } else if (!(requestsResult.reason instanceof DOMException && requestsResult.reason.name === 'AbortError')) {
           requestProblems.push(errorMessage(requestsResult.reason))
@@ -377,6 +380,15 @@ export function LiveAccessView({ currentUser }: LiveAccessViewProps) {
     }
   }
 
+  function openSection(nextSection: 'requests' | 'accounts') {
+    if (linkedRequestId !== null) {
+      setApprovalRoleId(null)
+      setApprovalProjectIds([])
+      setError(null)
+    }
+    setSearchParams(nextSection === 'accounts' ? { section: 'accounts' } : {}, { replace: true })
+  }
+
   if (currentUser.role !== 'Administrator') {
     return (
       <div className="lav-view">
@@ -408,7 +420,7 @@ export function LiveAccessView({ currentUser }: LiveAccessViewProps) {
           type="button"
           className={section === 'requests' ? 'active' : ''}
           aria-current={section === 'requests' ? 'page' : undefined}
-          onClick={() => setSearchParams({}, { replace: true })}
+          onClick={() => openSection('requests')}
         >
           Join requests
           {pendingRequests.length > 0 && <span>{pendingRequests.length}</span>}
@@ -417,7 +429,7 @@ export function LiveAccessView({ currentUser }: LiveAccessViewProps) {
           type="button"
           className={section === 'accounts' ? 'active' : ''}
           aria-current={section === 'accounts' ? 'page' : undefined}
-          onClick={() => setSearchParams({ section: 'accounts' }, { replace: true })}
+          onClick={() => openSection('accounts')}
         >
           Team accounts
           <span>{users.length}</span>
@@ -464,7 +476,12 @@ export function LiveAccessView({ currentUser }: LiveAccessViewProps) {
           </div>
         )}
 
-        {pendingRequests.length === 0 ? (
+        {linkedRequestId !== null && !selectedRequest ? (
+          !requestsLoadError && <div className="lav-access-auto">
+            {!message && <strong>This request is no longer in the pending queue.</strong>}
+            <button className="lav-button secondary" type="button" onClick={() => openSection('requests')}>View join requests</button>
+          </div>
+        ) : pendingRequests.length === 0 ? (
           !requestsLoadError && <div className="lav-access-auto"><strong>No requests waiting</strong></div>
         ) : selectedRequest && (
           <>
@@ -474,7 +491,9 @@ export function LiveAccessView({ currentUser }: LiveAccessViewProps) {
                 <select
                   value={selectedRequest.id}
                   onChange={(event) => {
-                    setSelectedRequestId(Number(event.currentTarget.value))
+                    const requestId = event.currentTarget.value
+                    if (linkedRequestId === null) setSelectedRequestId(Number(requestId))
+                    else setSearchParams({ requestId }, { replace: true })
                     setApprovalRoleId(null)
                     setApprovalProjectIds([])
                     setError(null)

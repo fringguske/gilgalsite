@@ -1,3 +1,4 @@
+import { after } from 'next/server'
 import type { ILogger } from '@/ConstructionMS.Application/Common/Logger'
 import { createLogger } from '@/ConstructionMS.Application/Common/Logger'
 import { ChangePasswordRequestDto } from '@/ConstructionMS.Application/DTOs/Auth/ChangePasswordRequestDto'
@@ -13,6 +14,7 @@ import { SwitchRoleRequestDto } from '@/ConstructionMS.Application/DTOs/Auth/Swi
 import type { IAccessRequestService } from '@/ConstructionMS.Application/Services/Auth/IAccessRequestService'
 import type { IAuthenticationService } from '@/ConstructionMS.Application/Services/Auth/IAuthenticationService'
 import type { ICredentialService } from '@/ConstructionMS.Application/Services/Auth/ICredentialService'
+import { notifyAdministratorOfRegistration } from '@/ConstructionMS.Infrastructure/Services/Auth/AccessRequestWhatsAppNotifier'
 import { ApiResponse } from '../Common/ApiResponse'
 import { signIn, signOut } from '../Common/Authentication'
 import { ControllerBase, type ActionResult, type ControllerMetadata } from '../Common/ControllerBase'
@@ -28,6 +30,7 @@ export class AuthControllerImpl extends ControllerBase {
   async register(): Promise<ActionResult> {
     const request = await this.fromBody(RegisterAccessRequestDto)
     const accessRequest = await this.accessRequestService.registerAsync(request)
+    after(() => notifyAdministratorOfRegistration(accessRequest.id, this.logger))
     return this.statusCode(201, ApiResponse.ok(accessRequest))
   }
 
