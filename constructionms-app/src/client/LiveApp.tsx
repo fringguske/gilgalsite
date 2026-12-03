@@ -487,7 +487,6 @@ function Shell({ currentUser, onLogout, onRoleChanged, onUserChanged, onCredenti
   // Reopen a dialog whose code step was interrupted by a reload.
   const [passwordOpen, setPasswordOpen] = useState(() => PendingVerification.read('ChangePassword', currentUser.username) !== null)
   const [emailOpen, setEmailOpen] = useState(() => PendingVerification.read('ConfirmEmail', currentUser.username) !== null)
-  const [emailPromptDismissed, setEmailPromptDismissed] = useState(false)
   const navigate = useNavigate()
   const location = useLocation()
   const nav = roleNavigation[currentUser.role]
@@ -502,8 +501,6 @@ function Shell({ currentUser, onLogout, onRoleChanged, onUserChanged, onCredenti
   }
 
   const canAccess = (path: string) => path === '/' || path === '/tasks' || allowed.has(path)
-
-  const showEmailPrompt = currentUser.emailVerificationEnabled && !currentUser.emailVerified && !emailPromptDismissed
 
   const readableOperationalRole = ['Administrator', 'Finance Officer', 'Foreman', 'Engineer', 'Contractor', 'Storekeeper', 'Auditor'].includes(currentUser.role)
 
@@ -520,7 +517,6 @@ function Shell({ currentUser, onLogout, onRoleChanged, onUserChanged, onCredenti
     <main className="live-main">
       <header className="live-topbar"><button className="live-menu-button" aria-label="Open navigation" onClick={() => setNavOpen(true)}>☰</button><span className="live-mobile-brand">CONSTRUCT</span><div className="live-top-actions"><NotificationMenu role={currentUser.role} onNavigate={path => navigate(currentUser.role === 'CEO' && path === '/finance' ? '/finance?section=invoices' : path)}/><div className="live-account"><button className="live-profile" aria-expanded={accountOpen} onClick={() => setAccountOpen(value => !value)}><span>{initials(currentUser.fullName)}</span><div><strong>{currentUser.fullName}</strong><small>{currentUser.role}</small></div><i aria-hidden="true">⌄</i></button>{accountOpen && <section className="live-account-menu"><header><span>@{currentUser.username}</span><button aria-label="Close account menu" onClick={() => setAccountOpen(false)}>×</button></header>{currentUser.canSwitchRoles && <div className="live-role-list"><strong>Verification role</strong>{currentUser.availableRoles.map(role => <button className={role === currentUser.role ? 'active' : ''} disabled={switchingRole !== null} key={role} onClick={() => void switchRole(role)}><span>{role}</span>{switchingRole === role ? <small>Opening…</small> : role === currentUser.role && <small>Current</small>}</button>)}</div>}{accountError && <p role="alert">{accountError}</p>}<button onClick={() => { setAccountOpen(false); setUsernameOpen(true) }}>Change username</button><button onClick={() => { setAccountOpen(false); setPasswordOpen(true) }}>Change password</button>{currentUser.emailVerificationEnabled && <button onClick={() => { setAccountOpen(false); setEmailOpen(true) }}>{currentUser.emailVerified ? 'Email address' : 'Confirm email address'}</button>}<button className="sign-out" onClick={onLogout}>Sign out</button></section>}</div></div></header>
       <RoleContextNavigation role={currentUser.role} pathname={location.pathname} search={location.search}/>
-      {showEmailPrompt && <div className="live-email-prompt" role="status"><p>Confirm your email address so you can reset your password if you forget it.</p><button className="primary" onClick={() => setEmailOpen(true)}>Confirm email</button><button aria-label="Dismiss" onClick={() => setEmailPromptDismissed(true)}>×</button></div>}
       <div className="live-content"><Routes>
         <Route path="/" element={<LiveDashboardView currentUser={currentUser} onNavigate={destination => navigate(destinationPaths[destination])}/>}/>
         <Route path="/tasks" element={<MyTasksView currentUser={currentUser}/>}/>
