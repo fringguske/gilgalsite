@@ -22,6 +22,7 @@ import type {
   HistoricalOpeningStockLineDto,
   MaterialIssueDisputeResolutionResponseDto,
   MaterialReturnResponseDto,
+  OpeningInventoryLineRequestDto,
   OpeningPositionDecisionRequestDto,
   OpeningPositionResponseDto,
   OperationalPeriodResponseDto,
@@ -88,6 +89,7 @@ import {
   users,
 } from '../../Data/schema'
 import { ControlEventWriter } from '../ControlEventWriter'
+import { findEquivalentMaterialIdAsync } from '../Materials/MaterialService'
 import { loadBalanceInputs } from '../Projects/MaterialHistoryService'
 
 type OpeningPositionBatchRow = typeof openingPositionBatches.$inferSelect
@@ -280,7 +282,7 @@ export class ControlWorkspaceService implements IControlWorkspaceService {
       }
       const now = new Date()
 
-      let inventoryLines: { materialId: number; quantity: number; unitCost: number | null }[] = []
+      const inventoryLines: { materialId: number; quantity: number; unitCost: number | null }[] = []
       let cashLines: { accountName: string; amount: number }[] = []
       if (positionType === OpeningPositionTypes.Inventory) {
         if (request.inventoryLines.length === 0) {
@@ -289,11 +291,19 @@ export class ControlWorkspaceService implements IControlWorkspaceService {
         if (request.cashLines.length !== 0) {
           throw new ArgumentError('Cash lines are not valid in an inventory opening position.', 'CashLines')
         }
-        if (new Set(request.inventoryLines.map(item => item.materialId)).size !== request.inventoryLines.length) {
+        for (const item of request.inventoryLines) {
+          inventoryLines.push({
+            materialId: await resolveOpeningMaterialIdAsync(tx, item, now),
+            quantity: InputNormalizer.positive(item.quantity, 'Quantity', 18, 3),
+            unitCost: item.unitCost !== null ? InputNormalizer.nonNegative(item.unitCost, 'UnitCost', 18, 2) : null,
+          })
+        }
+
+        const materialIds = inventoryLines.map(item => item.materialId)
+        if (new Set(materialIds).size !== materialIds.length) {
           throw new ArgumentError('Each material can appear only once in a batch.', 'InventoryLines')
         }
 
-        const materialIds = request.inventoryLines.map(item => InputNormalizer.positiveInt(item.materialId, 'MaterialId'))
         const activeMaterialIds = await tx
           .select({ id: materials.id })
           .from(materials)
@@ -316,12 +326,6 @@ export class ControlWorkspaceService implements IControlWorkspaceService {
         if (existingLine) {
           throw new InvalidOperationError('An opening position already exists for one or more selected materials.')
         }
-
-        inventoryLines = request.inventoryLines.map(item => ({
-          materialId: item.materialId,
-          quantity: InputNormalizer.positive(item.quantity, 'Quantity', 18, 3),
-          unitCost: item.unitCost !== null ? InputNormalizer.nonNegative(item.unitCost, 'UnitCost', 18, 2) : null,
-        }))
       } else {
         if (request.cashLines.length === 0) {
           throw new ArgumentError('At least one cash account is required.', 'CashLines')
@@ -1625,6 +1629,26 @@ async function getBalanceAsync(db: DbExecutor, projectId: number, materialId: nu
     .from(stockBalances)
     .where(and(eq(stockBalances.projectId, projectId), eq(stockBalances.materialId, materialId)))
     .limit(2))
+}
+
+async function resolveOpeningMaterialIdAsync(db: DbExecutor, line: OpeningInventoryLineRequestDto, now: Date): Promise<number> {
+  if (!line.newMaterial) {
+    return InputNormalizer.positiveInt(line.materialId ?? 0, 'MaterialId')
+  }
+
+  const name = InputNormalizer.requiredText(line.newMaterial.name, 'Name', 2, 150)
+  const unit = InputNormalizer.requiredText(line.newMaterial.unit, 'Unit', 1, 30)
+  const existingId = await findEquivalentMaterialIdAsync(db, name, unit)
+  if (existingId !== null) return existingId
+
+  const [material] = await db.insert(materials).values({
+    name,
+    unit,
+    standardPrice: 0,
+    reorderLevel: 0,
+    createdAt: now,
+  }).returning({ id: materials.id })
+  return material!.id
 }
 
 async function hasStockHistoryAsync(db: DbExecutor, projectId: number, materialIds: number[]): Promise<boolean> {

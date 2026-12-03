@@ -60,7 +60,7 @@ const roleNavigation: Record<ConstructionRole, readonly NavItem[]> = {
     { to: '/', label: 'Overview', glyph: 'OV' },
     { to: '/tasks', label: 'My work', glyph: 'TK' },
     { to: '/requisitions', label: 'Requests', glyph: 'MR' },
-    { to: '/inventory', label: 'My materials', glyph: 'MI' },
+    { to: '/inventory', label: 'Materials', glyph: 'MI' },
     { to: '/petty-cash', label: 'Petty cash', glyph: 'PC' },
     materialHistoryNav,
   ],

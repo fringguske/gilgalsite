@@ -1,13 +1,21 @@
-import { dto, f, type InferDto } from '@/ConstructionMS.Application/Common/Validation'
+import { dto, f, validationResult, type InferDto } from '@/ConstructionMS.Application/Common/Validation'
 import { INT_MAX } from '@/ConstructionMS.Application/Common/Pagination'
 
 const LONG_MAX = '9223372036854775807'
 
+const NewOpeningMaterialDto = dto({
+  name: f.string().required().stringLength(150, 2),
+  unit: f.string().required().stringLength(30, 1),
+})
+
 export const OpeningInventoryLineRequestDto = dto({
-  materialId: f.int().range(1, INT_MAX),
+  materialId: f.int().nullable().range(1, INT_MAX),
+  newMaterial: f.object(NewOpeningMaterialDto).nullable(),
   quantity: f.decimal().range('0.001', '999999999999999.999').decimalPrecision(18, 3),
   unitCost: f.decimal().nullable().range('0', '9999999999999999.99').decimalPrecision(18, 2),
-})
+}, line => (line.materialId === null) === (line.newMaterial === null)
+  ? [validationResult('Choose a catalog material or enter a new material.', ['MaterialId', 'NewMaterial'])]
+  : [])
 export type OpeningInventoryLineRequestDto = InferDto<typeof OpeningInventoryLineRequestDto>
 
 export const OpeningCashLineRequestDto = dto({

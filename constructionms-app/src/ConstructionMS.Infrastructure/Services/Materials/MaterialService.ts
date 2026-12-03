@@ -52,7 +52,7 @@ export class MaterialService implements IMaterialService {
     const name = InputNormalizer.requiredText(dto.name, 'Name', 2, 150)
     const unit = InputNormalizer.requiredText(dto.unit, 'Unit', 1, 30)
     return await this.db.transaction(async (tx) => {
-      if (await this.hasEquivalentAsync(tx, name, unit)) {
+      if (await findEquivalentMaterialIdAsync(tx, name, unit) !== null) {
         throw new InvalidOperationError('That material and unit already exist in the catalog.')
       }
 
@@ -85,7 +85,7 @@ export class MaterialService implements IMaterialService {
         return null
       }
 
-      if (await this.hasEquivalentAsync(tx, name, unit, id)) {
+      if (await findEquivalentMaterialIdAsync(tx, name, unit, id) !== null) {
         throw new InvalidOperationError('That material and unit already exist in the catalog.')
       }
 
@@ -105,20 +105,6 @@ export class MaterialService implements IMaterialService {
         .returning()
       return toDto(updated!)
     }, { isolationLevel: IsolationLevel.Serializable })
-  }
-
-  private async hasEquivalentAsync(tx: DbExecutor, name: string, unit: string, excludingId: number | null = null): Promise<boolean> {
-    const nameKey = name.trim().toLowerCase()
-    const unitKey = unit.trim().toLowerCase()
-    const [row] = await tx
-      .select({ id: materials.id })
-      .from(materials)
-      .where(and(
-        excludingId === null ? undefined : ne(materials.id, excludingId),
-        eq(materials.normalizedName, nameKey),
-        eq(materials.normalizedUnit, unitKey)))
-      .limit(1)
-    return row !== undefined
   }
 
   async setTechnicalAcceptancePolicyAsync(
@@ -150,6 +136,18 @@ export class MaterialService implements IMaterialService {
       return toDto(updated!)
     }, { isolationLevel: IsolationLevel.Serializable })
   }
+}
+
+export async function findEquivalentMaterialIdAsync(db: DbExecutor, name: string, unit: string, excludingId: number | null = null): Promise<number | null> {
+  const [row] = await db
+    .select({ id: materials.id })
+    .from(materials)
+    .where(and(
+      excludingId === null ? undefined : ne(materials.id, excludingId),
+      eq(materials.normalizedName, name.trim().toLowerCase()),
+      eq(materials.normalizedUnit, unit.trim().toLowerCase())))
+    .limit(1)
+  return row?.id ?? null
 }
 
 async function anyAsync(

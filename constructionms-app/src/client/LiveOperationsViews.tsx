@@ -178,8 +178,8 @@ export function LiveInventoryView({ currentUser }: { currentUser: CurrentUser })
 
   if (loading) return <Loading>Loading stock records…</Loading>
   if (!ready) return <div className="lav-view ops-view">{error && <Notice tone="error">{error}</Notice>}</div>
-  const pageHeading = role === 'Foreman' || role === 'Contractor'
-    ? currentUser.canSwitchRoles ? 'Material handovers' : 'Materials with me'
+  const pageHeading = role === 'Contractor' ? 'Materials'
+    : role === 'Foreman' ? currentUser.canSwitchRoles ? 'Material handovers' : 'Materials with me'
     : role === 'Storekeeper'
       ? inventorySection === 'stock' ? 'Current stock' : inventorySection === 'movements' ? 'Store movements' : 'Store operations'
       : role === 'Finance Officer'
@@ -196,6 +196,7 @@ export function LiveInventoryView({ currentUser }: { currentUser: CurrentUser })
       <button type="button" className={inventorySection === 'evidence' ? 'active' : ''} aria-current={inventorySection === 'evidence' ? 'page' : undefined} onClick={() => setSearchParams({ section: 'evidence' }, { replace: true })}>Evidence</button>
     </nav>}
     {role === 'Storekeeper' && inventorySection === 'work' && <StorekeeperActions currentUser={currentUser} projectSummaries={projectSummaries} orders={orders} receipts={receipts} requisitions={requisitions} balances={balances} materials={materials} issues={issues} transfers={transfers} counts={counts} onChanged={changed}/>}
+    {role === 'Contractor' && <AvailableProjectMaterials projects={currentUser.projects} balances={balances}/>}
     {role === 'Contractor' && <SupervisorInventoryActions currentUser={currentUser} balances={balances} materials={materials} transfers={transfers} counts={counts} onChanged={changed} showCounts={false}/>}
     {role === 'CEO' && counts.some(count => count.status === 'AwaitingReview') && <SupervisorInventoryActions currentUser={currentUser} balances={balances} materials={materials} transfers={transfers} counts={counts} onChanged={changed} showTransfer={false}/>}
     {(role === 'Foreman' || role === 'Contractor') && <ForemanIssueActions currentUser={currentUser} issues={issues} onChanged={changed}/>}
@@ -349,6 +350,29 @@ export function LiveTechnicalAcceptanceView({ currentUser }: { currentUser: Curr
       </form>
     </div>}
   </div>
+}
+
+function AvailableProjectMaterials({ projects, balances }: { projects: CurrentUser['projects']; balances: StockBalance[] }) {
+  const [projectId, setProjectId] = useState<number | null>(null)
+  const project = projects.find(item => item.id === projectId) ?? projects[0]
+  const available = balances.filter(item => item.projectId === project?.id && item.quantityOnHand > 0)
+
+  return <section className="lav-panel ops-panel">
+    <header className="lav-panel-head">
+      <h2>Available materials</h2>
+      {project && <label className="lav-field"><span>Project</span>
+        <select value={project.id} onChange={event => setProjectId(Number(event.currentTarget.value))}>
+          {projects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+        </select>
+      </label>}
+    </header>
+    {!project ? <div className="ops-empty">No projects are assigned to you.</div>
+      : available.length === 0 ? <div className="ops-empty">No materials are currently in stock for this project.</div>
+        : <div className="ops-stock-grid">{available.map(item => <article key={item.id}>
+          <h3>{item.materialName}</h3>
+          <strong>{item.quantityOnHand.toLocaleString('en-KE')} <small>{item.unit}</small></strong>
+        </article>)}</div>}
+  </section>
 }
 
 function StockCards({ balances }: { balances: StockBalance[] }) {

@@ -441,7 +441,7 @@ export class InventoryWorkflowService implements IInventoryWorkflowService {
       .innerJoin(projects, eq(stockBalances.projectId, projects.id))
       .innerJoin(materials, eq(stockBalances.materialId, materials.id))
       .where(filter)
-      .orderBy(asc(projects.name), asc(materials.name))
+      .orderBy(asc(projects.name), asc(materials.name), asc(stockBalances.id))
       .offset(pagination.offset)
       .limit(pagination.pageSize)
     return pageOf(items.map(item => ({

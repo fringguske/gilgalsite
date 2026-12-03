@@ -1010,13 +1010,18 @@ export interface OpeningPosition {
   cashLines: OpeningCashLine[]
 }
 
+type OpeningInventoryLineInput = (
+  | { materialId: number; newMaterial?: never }
+  | { newMaterial: { name: string; unit: string }; materialId?: never }
+) & { quantity: number; unitCost?: number | null }
+
 export interface CreateOpeningPositionRequest {
   projectId: number
   positionType: OpeningPositionType
   asOfDate: IsoDate
   notes?: string | null
   evidenceReference?: string | null
-  inventoryLines: Array<{ materialId: number; quantity: number; unitCost?: number | null }>
+  inventoryLines: OpeningInventoryLineInput[]
   cashLines: Array<{ accountName: string; amount: number }>
 }
 
