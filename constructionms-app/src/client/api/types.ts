@@ -4,11 +4,10 @@ export type IsoDateTime = string
 export type ConstructionRole =
   | 'Administrator'
   | 'CEO'
-  | 'Supervisor'
+  | 'Contractor'
   | 'Engineer'
   | 'Foreman'
   | 'Storekeeper'
-  | 'Procurement Officer'
   | 'Finance Officer'
   | 'Auditor'
 

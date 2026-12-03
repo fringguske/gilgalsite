@@ -139,7 +139,7 @@ function localDate(daysFromToday = 0): string {
 function orderStatusLabel(status: PurchaseOrderStatus): string {
   const labels: Record<PurchaseOrderStatus, string> = {
     Draft: 'Draft',
-    Submitted: 'Waiting for Supervisor',
+    Submitted: 'Waiting for CEO',
     Approved: 'Approved',
     Issued: 'Sent to supplier',
     Rejected: 'Rejected',
@@ -167,13 +167,13 @@ function projectOptionsFrom(
 }
 
 /**
- * Procurement's buying page. Suppliers do not use this system, so price and delivery are agreed
- * with them directly; the officer records the order here and it goes straight to Stores.
+ * The Finance Officer's buying page. Suppliers do not use this system, so price and delivery are
+ * agreed with them directly; the order is recorded here, the CEO approves it and it goes to Stores.
  */
 export function LiveProcurementView({ currentUser }: LiveProcurementViewProps) {
   const [searchParams, setSearchParams] = useSearchParams()
-  const allowed = ['Procurement Officer', 'Supervisor', 'CEO', 'Auditor'].includes(currentUser.role)
-  const procurement = currentUser.role === 'Procurement Officer'
+  const allowed = ['Finance Officer', 'CEO', 'Auditor'].includes(currentUser.role)
+  const procurement = currentUser.role === 'Finance Officer'
   const [requisitions, setRequisitions] = useState<Requisition[]>([])
   const [orders, setOrders] = useState<PurchaseOrder[]>([])
   const [suppliers, setSuppliers] = useState<SupplierSummary[]>([])
@@ -226,12 +226,12 @@ export function LiveProcurementView({ currentUser }: LiveProcurementViewProps) {
     return () => controller.abort()
   }, [allowed, procurement, refreshKey])
 
-  // The request tracker already decides when the store is short and Procurement has to buy.
+  // The request tracker already decides when the store is short and the Finance Officer has to buy.
   const toOrder = useMemo(() => {
     const ordered = new Set(orders.filter(order => liveOrderStatuses.includes(order.status)).map(order => order.requisitionId))
     return requisitions.filter(request => !ordered.has(request.id)
       && request.progress.state === 'InProgress'
-      && request.progress.waitingOn === 'Procurement Officer')
+      && request.progress.waitingOn === 'Finance Officer')
   }, [orders, requisitions])
   const visibleToOrder = toOrder.filter(request => !projectFilter || request.projectId === Number(projectFilter))
   const projects = useMemo(() => projectOptionsFrom(currentUser, toOrder), [currentUser, toOrder])
@@ -345,7 +345,7 @@ export function LiveProcurementView({ currentUser }: LiveProcurementViewProps) {
                   canOrder={procurement}
                   onPlaced={(order) => {
                     setOrders((current) => [order, ...current])
-                    setNotice(`${order.purchaseOrderNumber} placed with ${order.supplierName}.`)
+                    setNotice(`${order.purchaseOrderNumber} for ${order.supplierName} sent to the CEO for approval.`)
                   }}
                 />
               ))
@@ -378,7 +378,7 @@ function OrderRequestCard({
           <strong>{formatNumber(requisition.quantity)} {requisition.materialUnit} {requisition.materialName}</strong>
           <small>{requisition.projectName}</small>
         </div>
-        <span className="lav-status pending">Waiting for Procurement Officer</span>
+        <span className="lav-status pending">Waiting for Finance Officer</span>
       </header>
 
       <div className="lav-purchase-facts order">
@@ -492,7 +492,7 @@ function PlaceOrderForm({
             {item} at {formatMoney(price)} each, {formatMoney(total)} in total, delivered by{' '}
             {formatDate(expectedDeliveryDate)} to {deliveryLocation.trim() || requisition.projectName}.
           </p>
-          <p>It is recorded as sent to the supplier and cannot be changed afterwards, so check the supplier and price.</p>
+          <p>It goes to the CEO for approval, then to the supplier. It cannot be changed afterwards, so check the supplier and price.</p>
           <div className="lav-form-actions">
             <button className="lav-button secondary" type="button" disabled={busy} onClick={() => setReviewing(false)}>Back</button>
             <button className="lav-button primary" type="button" disabled={busy} onClick={() => void place()}>
@@ -674,8 +674,6 @@ function MaterialCatalogRequestCard({
 export function LivePurchaseOrdersView({ currentUser }: LivePurchaseOrdersViewProps) {
   const [searchParams, setSearchParams] = useSearchParams()
   const allowed = [
-    'Procurement Officer',
-    'Supervisor',
     'Storekeeper',
     'Finance Officer',
     'CEO',
@@ -687,9 +685,8 @@ export function LivePurchaseOrdersView({ currentUser }: LivePurchaseOrdersViewPr
   const [notice, setNotice] = useState<string | null>(null)
   const [refreshKey, setRefreshKey] = useState(0)
   const [projectFilter, setProjectFilter] = useState('')
-  const procurement = currentUser.role === 'Procurement Officer'
-  // Orders are placed and sent in one step now; Draft, Submitted and Approved only exist on
-  // orders started on the old quote screens, so their tab appears only while any remain.
+  const procurement = currentUser.role === 'Finance Officer'
+  // A placed order waits for the CEO (Submitted); his approval sends it to the supplier.
   const unfinishedOrders = orders.filter(order => order.status === 'Draft' || order.status === 'Submitted' || order.status === 'Approved')
   const requestedProcurementSection = searchParams.get('section')
   const procurementSection = requestedProcurementSection === 'history'
@@ -697,7 +694,7 @@ export function LivePurchaseOrdersView({ currentUser }: LivePurchaseOrdersViewPr
     : requestedProcurementSection === 'unfinished' && unfinishedOrders.length > 0
       ? 'unfinished'
       : 'sent'
-  const simplifiedOrderRole = currentUser.role === 'Supervisor' || currentUser.role === 'Storekeeper' || currentUser.role === 'Finance Officer'
+  const simplifiedOrderRole = currentUser.role === 'Storekeeper'
   const showHistory = searchParams.get('view') === 'history'
 
   useEffect(() => {
@@ -735,9 +732,7 @@ export function LivePurchaseOrdersView({ currentUser }: LivePurchaseOrdersViewPr
         if (!simplifiedOrderRole) return true
         const current = currentUser.role === 'Storekeeper'
           ? order.status === 'Issued'
-          : currentUser.role === 'Supervisor'
-            ? order.status === 'Submitted'
-            : order.status !== 'Rejected' && order.status !== 'Cancelled'
+          : order.status !== 'Rejected' && order.status !== 'Cancelled'
         return showHistory ? !current : current
       },
     )
@@ -747,16 +742,14 @@ export function LivePurchaseOrdersView({ currentUser }: LivePurchaseOrdersViewPr
     ? procurementSection === 'sent'
       ? 'Sent to supplier'
       : procurementSection === 'unfinished'
-        ? 'Unfinished orders'
+        ? 'Waiting for the CEO'
         : 'Order history'
     : simplifiedOrderRole
       ? showHistory
         ? 'Order history'
         : currentUser.role === 'Storekeeper'
           ? 'Expected deliveries'
-          : currentUser.role === 'Supervisor'
-            ? 'Orders to review'
-            : 'Current orders'
+          : 'Current orders'
       : 'Orders'
 
   function replaceOrder(updated: PurchaseOrder, message: string) {
@@ -809,13 +802,13 @@ export function LivePurchaseOrdersView({ currentUser }: LivePurchaseOrdersViewPr
       )}
 
       {simplifiedOrderRole && <nav className="lav-po-section-nav" aria-label="Purchase order sections">
-        <button type="button" className={!showHistory ? 'active' : ''} aria-current={!showHistory ? 'page' : undefined} onClick={() => setSearchParams({}, { replace: true })}>{currentUser.role === 'Storekeeper' ? 'Expected deliveries' : currentUser.role === 'Supervisor' ? 'Needs review' : 'Current orders'}</button>
+        <button type="button" className={!showHistory ? 'active' : ''} aria-current={!showHistory ? 'page' : undefined} onClick={() => setSearchParams({}, { replace: true })}>{currentUser.role === 'Storekeeper' ? 'Expected deliveries' : 'Current orders'}</button>
         <button type="button" className={showHistory ? 'active' : ''} aria-current={showHistory ? 'page' : undefined} onClick={() => setSearchParams({ view: 'history' }, { replace: true })}>History</button>
       </nav>}
 
       {procurement && <nav className={`lav-po-section-nav ${unfinishedOrders.length > 0 ? 'three-tabs' : ''}`} aria-label="Procurement purchase order sections">
         <button type="button" className={procurementSection === 'sent' ? 'active' : ''} aria-current={procurementSection === 'sent' ? 'page' : undefined} onClick={() => setSearchParams({}, { replace: true })}>Sent to supplier</button>
-        {unfinishedOrders.length > 0 && <button type="button" className={procurementSection === 'unfinished' ? 'active' : ''} aria-current={procurementSection === 'unfinished' ? 'page' : undefined} onClick={() => setSearchParams({ section: 'unfinished' }, { replace: true })}>Unfinished ({unfinishedOrders.length})</button>}
+        {unfinishedOrders.length > 0 && <button type="button" className={procurementSection === 'unfinished' ? 'active' : ''} aria-current={procurementSection === 'unfinished' ? 'page' : undefined} onClick={() => setSearchParams({ section: 'unfinished' }, { replace: true })}>Waiting for the CEO ({unfinishedOrders.length})</button>}
         <button type="button" className={procurementSection === 'history' ? 'active' : ''} aria-current={procurementSection === 'history' ? 'page' : undefined} onClick={() => setSearchParams({ section: 'history' }, { replace: true })}>History</button>
       </nav>}
 
@@ -870,8 +863,8 @@ function PurchaseOrderCard({
   onChanged: (order: PurchaseOrder, message: string) => void
 }) {
   const [action, setAction] = useState<OrderAction>(null)
-  const procurement = currentUser.role === 'Procurement Officer'
-  const reviewer = currentUser.role === 'Supervisor' || currentUser.role === 'CEO'
+  const procurement = currentUser.role === 'Finance Officer'
+  const reviewer = currentUser.role === 'CEO'
   const creator = order.createdByUserId === currentUser.id
   const canSubmit = procurement && creator && order.status === 'Draft'
   const canCorrect = canSubmit

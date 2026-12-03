@@ -1,10 +1,10 @@
 /**
- * Status text that says who has to act next ("Waiting for Supervisor") instead of a bare
+ * Status text that says who has to act next ("Waiting for CEO") instead of a bare
  * "Awaiting review". Finished states fall back to their own name, split into words.
  */
 const waitingLabels = {
   OpeningPosition: {
-    AwaitingVerification: 'Waiting for Supervisor',
+    AwaitingVerification: 'Waiting for CEO',
     AwaitingApproval: 'Waiting for CEO',
   },
   OperationalPeriod: {
@@ -15,21 +15,21 @@ const waitingLabels = {
   },
   SupplierInvoice: {
     PendingReview: 'Waiting for Finance Officer',
-    Mismatch: 'Mismatch, back to Procurement Officer',
+    Mismatch: 'Mismatch, back to Finance Officer',
     AwaitingCeoApproval: 'Waiting for CEO',
-    ReadyForAuthorization: 'Waiting for Supervisor',
+    ReadyForAuthorization: 'Waiting for CEO',
     Authorized: 'Waiting for Finance Officer to pay',
-    Returned: 'Returned to Procurement Officer',
+    Returned: 'Returned to Finance Officer',
   },
   PettyCash: {
     PendingFinanceApproval: 'Waiting for Finance Officer',
     Approved: 'Waiting for Finance Officer to pay out',
-    Disbursed: 'Waiting for Supervisor',
+    Disbursed: 'Waiting for Contractor',
     ReconciliationSubmitted: 'Waiting for Finance Officer',
     Reconciled: 'Accounted for',
   },
   MaterialCatalogRequest: {
-    Pending: 'Waiting for Procurement Officer',
+    Pending: 'Waiting for Finance Officer',
   },
 } satisfies Record<string, Record<string, string>>
 
@@ -40,8 +40,8 @@ export function statusText(record: StatusRecord, status: string): string {
   return labels[status] ?? status.replaceAll(/([A-Z])/g, ' $1').trim()
 }
 
-/** A returned period goes back to whoever submitted it: the Supervisor for stock, Finance for money. */
+/** A returned period goes back to whoever submitted it: the CEO for stock, Finance for money. */
 export function periodStatusText(status: string, scope: string): string {
-  if (status === 'Returned') return `Returned to ${scope === 'Inventory' ? 'Supervisor' : 'Finance Officer'}`
+  if (status === 'Returned') return `Returned to ${scope === 'Inventory' ? 'CEO' : 'Finance Officer'}`
   return statusText('OperationalPeriod', status)
 }

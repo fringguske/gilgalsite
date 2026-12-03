@@ -159,11 +159,11 @@ export class ControlWorkspaceService implements IControlWorkspaceService {
     actorRole: string,
     projectId: number | null = null,
   ): Promise<OpeningPositionResponseDto[]> {
-    await this.requireAnyRoleAsync(actorUserId, actorRole, 'Storekeeper', 'Supervisor', 'Finance Officer', 'CEO', 'Auditor')
+    await this.requireAnyRoleAsync(actorUserId, actorRole, 'Storekeeper', 'Finance Officer', 'CEO', 'Auditor')
     validateOptionalProjectId(projectId)
     const filter = and(
       await this.scopeByProjectAsync(actorUserId, actorRole, openingPositionBatches.projectId),
-      actorRole === 'Storekeeper' || actorRole === 'Supervisor'
+      actorRole === 'Storekeeper'
         ? eq(openingPositionBatches.positionType, OpeningPositionTypes.Inventory)
         : actorRole === 'Finance Officer'
           ? eq(openingPositionBatches.positionType, OpeningPositionTypes.Cash)
@@ -411,7 +411,7 @@ export class ControlWorkspaceService implements IControlWorkspaceService {
     actorUserId: number,
     actorRole: string,
   ): Promise<OpeningPositionResponseDto> {
-    await this.requireRoleAsync(actorUserId, actorRole, 'Supervisor')
+    await this.requireRoleAsync(actorUserId, actorRole, 'CEO')
     if (id <= 0) throw new ArgumentError('Opening-position ID must be positive.', 'id')
     const notes = InputNormalizer.requiredText(request.notes, 'Notes', 3, 1_000)
     await this.db.transaction(async (tx) => {
@@ -419,7 +419,7 @@ export class ControlWorkspaceService implements IControlWorkspaceService {
       const batch = await findBatchAsync(tx, id)
       if (batch.positionType !== OpeningPositionTypes.Inventory
         || batch.status !== OpeningPositionStatuses.AwaitingVerification) {
-        throw new InvalidOperationError('This opening-stock batch is not awaiting Supervisor verification.')
+        throw new InvalidOperationError('This opening-stock batch is not awaiting verification.')
       }
       await this.requireProjectAccessAsync(tx, actorUserId, batch.projectId)
       if (batch.submittedByUserId === actorUserId) {
@@ -466,22 +466,44 @@ export class ControlWorkspaceService implements IControlWorkspaceService {
     const notes = InputNormalizer.requiredText(request.notes, 'Notes', 3, 1_000)
     await this.db.transaction(async (tx) => {
       await lockRowAsync(tx, 'OpeningPositionBatches', id)
-      const batch = await findBatchAsync(tx, id)
-      if (batch.status !== OpeningPositionStatuses.AwaitingApproval) {
-        throw new InvalidOperationError('This opening position already has a decision.')
-      }
+      let batch = await findBatchAsync(tx, id)
       if (batch.submittedByUserId === actorUserId) {
         throw new UnauthorizedAccessError('The submitter cannot approve the opening position.')
       }
-      if (batch.positionType === OpeningPositionTypes.Inventory) {
-        const [verification] = await tx
-          .select({ verifiedByUserId: openingPositionVerifications.verifiedByUserId })
-          .from(openingPositionVerifications)
-          .where(eq(openingPositionVerifications.openingPositionBatchId, batch.id))
-          .limit(1)
-        if (verification?.verifiedByUserId === actorUserId) {
-          throw new UnauthorizedAccessError('The opening-stock verifier cannot approve the same opening position.')
-        }
+      // Opening stock sent by the Storekeeper comes straight to the CEO: his decision also stands
+      // as the verification, so he approves it in one step.
+      if (batch.positionType === OpeningPositionTypes.Inventory && batch.status === OpeningPositionStatuses.AwaitingVerification) {
+        await this.requireProjectAccessAsync(tx, actorUserId, batch.projectId)
+        const verifiedAt = new Date()
+        await tx
+          .update(openingPositionBatches)
+          .set({ status: request.approve ? OpeningPositionStatuses.AwaitingApproval : OpeningPositionStatuses.Rejected })
+          .where(eq(openingPositionBatches.id, batch.id))
+        await tx.insert(openingPositionVerifications).values({
+          openingPositionBatchId: batch.id,
+          outcome: request.approve ? 'Verified' : 'Rejected',
+          notes,
+          verifiedByUserId: actorUserId,
+          verifiedAt,
+        })
+        await this.events.appendAsync({
+          chainKey: `OPEN-${batch.id}`,
+          requisitionId: null,
+          projectId: batch.projectId,
+          entityType: 'OpeningPosition',
+          entityId: batch.id,
+          referenceNumber: batch.batchNumber,
+          eventType: request.approve ? 'OpeningStockVerified' : 'OpeningStockRejected',
+          actorUserId,
+          actorRole,
+          details: { notes },
+          occurredAt: verifiedAt,
+        }, tx)
+        if (!request.approve) return
+        batch = await findBatchAsync(tx, id)
+      }
+      if (batch.status !== OpeningPositionStatuses.AwaitingApproval) {
+        throw new InvalidOperationError('This opening position already has a decision.')
       }
 
       const now = new Date()
@@ -592,10 +614,10 @@ export class ControlWorkspaceService implements IControlWorkspaceService {
     actorRole: string,
     projectId: number | null = null,
   ): Promise<MaterialReturnResponseDto[]> {
-    await this.requireAnyRoleAsync(actorUserId, actorRole, 'Storekeeper', 'Foreman', 'Supervisor', 'Finance Officer', 'CEO', 'Auditor')
+    await this.requireAnyRoleAsync(actorUserId, actorRole, 'Storekeeper', 'Contractor', 'Foreman', 'Finance Officer', 'CEO', 'Auditor')
     validateOptionalProjectId(projectId)
     const filter = and(
-      actorRole === 'Foreman' && !await this.canVerifyAllProjectsAsync(actorUserId)
+      (actorRole === 'Foreman' || actorRole === 'Contractor') && !await this.canVerifyAllProjectsAsync(actorUserId)
         ? eq(materialReturns.returnedByUserId, actorUserId)
         : await this.scopeByProjectAsync(actorUserId, actorRole, materialIssues.projectId),
       projectId !== null ? eq(materialIssues.projectId, projectId) : undefined)
@@ -608,7 +630,7 @@ export class ControlWorkspaceService implements IControlWorkspaceService {
     actorUserId: number,
     actorRole: string,
   ): Promise<MaterialIssueDisputeResolutionResponseDto> {
-    await this.requireRoleAsync(actorUserId, actorRole, 'Supervisor')
+    await this.requireRoleAsync(actorUserId, actorRole, 'CEO')
     if (materialIssueId <= 0) throw new ArgumentError('Material issue ID must be positive.', 'materialIssueId')
     const notes = InputNormalizer.requiredText(request.notes, 'Notes', 3, 1_000)
     const evidence = InputNormalizer.optionalText(request.evidenceReference, 'EvidenceReference', 500)
@@ -698,7 +720,7 @@ export class ControlWorkspaceService implements IControlWorkspaceService {
     actorUserId: number,
     actorRole: string,
   ): Promise<MaterialReturnResponseDto> {
-    await this.requireRoleAsync(actorUserId, actorRole, 'Foreman')
+    await this.requireAnyRoleAsync(actorUserId, actorRole, 'Contractor', 'Foreman')
     if (request.materialIssueId <= 0) throw new ArgumentError('Material issue ID must be positive.', 'MaterialIssueId')
     const quantity = InputNormalizer.positive(request.quantity, 'Quantity', 18, 3)
     const condition = InputNormalizer.requiredText(request.condition, 'Condition', 2, 30)
@@ -851,10 +873,10 @@ export class ControlWorkspaceService implements IControlWorkspaceService {
     actorRole: string,
     projectId: number | null = null,
   ): Promise<CustodyCloseoutResponseDto[]> {
-    await this.requireAnyRoleAsync(actorUserId, actorRole, 'Storekeeper', 'Foreman', 'Supervisor', 'Finance Officer', 'CEO', 'Auditor')
+    await this.requireAnyRoleAsync(actorUserId, actorRole, 'Storekeeper', 'Contractor', 'Foreman', 'Finance Officer', 'CEO', 'Auditor')
     validateOptionalProjectId(projectId)
     const filter = and(
-      actorRole === 'Foreman' && !await this.canVerifyAllProjectsAsync(actorUserId)
+      (actorRole === 'Foreman' || actorRole === 'Contractor') && !await this.canVerifyAllProjectsAsync(actorUserId)
         ? eq(materialCustodyCloseouts.submittedByUserId, actorUserId)
         : await this.scopeByProjectAsync(actorUserId, actorRole, materialIssues.projectId),
       projectId !== null ? eq(materialIssues.projectId, projectId) : undefined)
@@ -866,7 +888,7 @@ export class ControlWorkspaceService implements IControlWorkspaceService {
     actorUserId: number,
     actorRole: string,
   ): Promise<CustodyCloseoutResponseDto> {
-    await this.requireRoleAsync(actorUserId, actorRole, 'Foreman')
+    await this.requireAnyRoleAsync(actorUserId, actorRole, 'Contractor', 'Foreman')
     if (request.materialIssueId <= 0) throw new ArgumentError('Material issue ID must be positive.', 'MaterialIssueId')
     const notes = InputNormalizer.optionalText(request.notes, 'Notes', 1_000)
     const evidence = InputNormalizer.optionalText(request.evidenceReference, 'EvidenceReference', 500)
@@ -959,7 +981,7 @@ export class ControlWorkspaceService implements IControlWorkspaceService {
     actorUserId: number,
     actorRole: string,
   ): Promise<CustodyCloseoutResponseDto> {
-    await this.requireRoleAsync(actorUserId, actorRole, 'Supervisor')
+    await this.requireRoleAsync(actorUserId, actorRole, 'CEO')
     if (id <= 0) throw new ArgumentError('Custody close-out ID must be positive.', 'id')
     const notes = InputNormalizer.requiredText(request.notes, 'Notes', 3, 1_000)
     await this.db.transaction(async (tx) => {
@@ -1014,11 +1036,11 @@ export class ControlWorkspaceService implements IControlWorkspaceService {
     actorRole: string,
     projectId: number | null = null,
   ): Promise<OperationalPeriodResponseDto[]> {
-    await this.requireAnyRoleAsync(actorUserId, actorRole, 'Storekeeper', 'Supervisor', 'Finance Officer', 'CEO', 'Auditor')
+    await this.requireAnyRoleAsync(actorUserId, actorRole, 'Storekeeper', 'Finance Officer', 'CEO', 'Auditor')
     validateOptionalProjectId(projectId)
     const filter = and(
       await this.scopeByProjectAsync(actorUserId, actorRole, operationalPeriods.projectId),
-      actorRole === 'Storekeeper' || actorRole === 'Supervisor'
+      actorRole === 'Storekeeper'
         ? eq(operationalPeriods.scope, OperationalPeriodScopes.Inventory)
         : actorRole === 'Finance Officer'
           ? eq(operationalPeriods.scope, OperationalPeriodScopes.Finance)
@@ -1036,7 +1058,7 @@ export class ControlWorkspaceService implements IControlWorkspaceService {
     actorRole: string,
   ): Promise<OperationalPeriodResponseDto> {
     const scope = normalizePeriodScope(request.scope)
-    const requiredRole = scope === OperationalPeriodScopes.Inventory ? 'Supervisor' : 'Finance Officer'
+    const requiredRole = scope === OperationalPeriodScopes.Inventory ? 'CEO' : 'Finance Officer'
     await this.requireRoleAsync(actorUserId, actorRole, requiredRole)
     const projectId = InputNormalizer.positiveInt(request.projectId, 'ProjectId')
     await this.requireProjectAccessAsync(this.db, actorUserId, projectId)
@@ -1116,7 +1138,7 @@ export class ControlWorkspaceService implements IControlWorkspaceService {
     await this.db.transaction(async (tx) => {
       await lockRowAsync(tx, 'OperationalPeriods', id)
       const period = await findPeriodAsync(tx, id)
-      const requiredRole = period.scope === OperationalPeriodScopes.Inventory ? 'Supervisor' : 'Finance Officer'
+      const requiredRole = period.scope === OperationalPeriodScopes.Inventory ? 'CEO' : 'Finance Officer'
       await this.requireRoleAsync(actorUserId, actorRole, requiredRole)
       await this.requireProjectAccessAsync(tx, actorUserId, period.projectId)
       if (period.status !== OperationalPeriodStatuses.Open && period.status !== OperationalPeriodStatuses.Returned) {
@@ -1187,7 +1209,8 @@ export class ControlWorkspaceService implements IControlWorkspaceService {
       if (period.status !== OperationalPeriodStatuses.AwaitingClose) {
         throw new InvalidOperationError('This period is not awaiting a close decision.')
       }
-      if (events.some(item => item.eventType === 'CloseSubmitted' && item.actorUserId === actorUserId)) {
+      if (period.scope !== OperationalPeriodScopes.Inventory
+        && events.some(item => item.eventType === 'CloseSubmitted' && item.actorUserId === actorUserId)) {
         throw new UnauthorizedAccessError('The person submitting a period cannot approve its close.')
       }
       if (request.approve) {
@@ -1233,11 +1256,11 @@ export class ControlWorkspaceService implements IControlWorkspaceService {
     actorRole: string,
     projectId: number | null = null,
   ): Promise<ControlledCorrectionResponseDto[]> {
-    await this.requireAnyRoleAsync(actorUserId, actorRole, 'Storekeeper', 'Supervisor', 'Finance Officer', 'CEO', 'Auditor')
+    await this.requireAnyRoleAsync(actorUserId, actorRole, 'Storekeeper', 'Finance Officer', 'CEO', 'Auditor')
     validateOptionalProjectId(projectId)
     const filter = and(
       await this.scopeByProjectAsync(actorUserId, actorRole, controlledCorrections.projectId),
-      actorRole === 'Storekeeper' || actorRole === 'Supervisor'
+      actorRole === 'Storekeeper'
         ? eq(controlledCorrections.correctionType, ControlledCorrectionTypes.Inventory)
         : actorRole === 'Finance Officer'
           ? eq(controlledCorrections.correctionType, ControlledCorrectionTypes.Finance)
@@ -1477,8 +1500,10 @@ export class ControlWorkspaceService implements IControlWorkspaceService {
     if (!assignment) throw new UnauthorizedAccessError('You are not assigned to this project.')
   }
 
+  /** The CEO approves and pays for every building, so he is not limited to project assignments. */
   private async canVerifyAllProjectsAsync(userId: number): Promise<boolean> {
-    return (await this.roles.resolveAsync(userId))?.canSwitchRoles === true
+    const actor = await this.roles.resolveAsync(userId)
+    return actor?.canSwitchRoles === true || actor?.effectiveRole === 'CEO'
   }
 
   /** ScopeByProjectAsync: restrict to the actor's active project assignments unless CEO/Auditor/IT tester. */

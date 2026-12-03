@@ -112,7 +112,7 @@ export class FinanceWorkflowService implements IFinanceWorkflowService {
     projectId: number | null = null,
     status: string | null = null,
   ): Promise<PaginatedResult<SupplierInvoiceResponseDto>> {
-    await this.requireAnyRoleAsync(actorUserId, actorRole, 'Procurement Officer', 'Supervisor', 'Finance Officer', 'CEO', 'Auditor')
+    await this.requireAnyRoleAsync(actorUserId, actorRole, 'Finance Officer', 'CEO', 'Auditor')
     const filter = and(
       await this.projectScope(actorUserId, actorRole, supplierInvoices.projectId),
       projectId !== null ? eq(supplierInvoices.projectId, projectId) : undefined,
@@ -132,7 +132,7 @@ export class FinanceWorkflowService implements IFinanceWorkflowService {
     actorUserId: number,
     actorRole: string,
   ): Promise<SupplierInvoiceResponseDto> {
-    await this.requireRoleAsync(actorUserId, actorRole, 'Procurement Officer')
+    await this.requireRoleAsync(actorUserId, actorRole, 'Finance Officer')
     const invoiceNumber = InputNormalizer.requiredText(request.invoiceNumber, 'InvoiceNumber', 1, 100).toUpperCase()
     const quantity = InputNormalizer.positive(request.quantity, 'Quantity', 18, 3)
     const unitPrice = InputNormalizer.positive(request.unitPrice, 'UnitPrice', 18, 2)
@@ -231,9 +231,7 @@ export class FinanceWorkflowService implements IFinanceWorkflowService {
     await this.db.transaction(async (tx) => {
       const invoice = await findInvoiceAsync(tx, id)
       if (invoice.status !== InvoiceStatuses.PendingReview) throw new InvalidOperationError('Only a pending invoice can be matched.')
-      if (invoice.capturedByUserId === actorUserId) {
-        throw new UnauthorizedAccessError('The invoice capturer cannot perform the independent Finance match.')
-      }
+      // The Finance Officer records and matches the invoice; the CEO's approval is the independent check.
       await this.requireProjectAccessAsync(tx, actorUserId, invoice.projectId)
       const [order] = await tx
         .select({ requisitionId: purchaseOrders.requisitionId })
@@ -271,12 +269,8 @@ export class FinanceWorkflowService implements IFinanceWorkflowService {
   ): Promise<void> {
     const { quantityMatches, priceMatches, amountMatches } = comparison
     const allMatch = quantityMatches && priceMatches && amountMatches
-    // The match itself records the payment authority; no separate Supervisor authorization step exists.
-    const status = !allMatch
-      ? InvoiceStatuses.Mismatch
-      : dec(invoice.amount).gt(FinanceWorkflowService.CeoExceptionThreshold)
-        ? InvoiceStatuses.AwaitingCeoApproval
-        : InvoiceStatuses.Authorized
+    // Every matched invoice waits for the CEO, whose approval is the payment authority.
+    const status = !allMatch ? InvoiceStatuses.Mismatch : InvoiceStatuses.AwaitingCeoApproval
     await tx
       .update(supplierInvoices)
       .set({
@@ -294,18 +288,12 @@ export class FinanceWorkflowService implements IFinanceWorkflowService {
       entityType: 'SupplierInvoice',
       entityId: invoice.id,
       referenceNumber: invoice.invoiceNumber,
-      eventType: allMatch
-        ? (status === InvoiceStatuses.AwaitingCeoApproval ? 'InvoiceMatchedCeoException' : 'InvoiceMatched')
-        : 'InvoiceMismatch',
+      eventType: allMatch ? 'InvoiceMatchedCeoException' : 'InvoiceMismatch',
       actorUserId,
       actorRole,
       details: { quantityMatches, priceMatches, amountMatches, accepted: toNumber(accepted), notes },
       occurredAt: now,
     }, tx)
-    if (status === InvoiceStatuses.Authorized) {
-      const authorization = await insertAuthorizationAsync(tx, invoice, actorUserId, notes, now)
-      await this.appendAuthorizedEventAsync(tx, authorization, invoice, requisitionId, actorUserId, actorRole, notes, now)
-    }
   }
 
   async recordCeoDecisionAsync(
@@ -364,7 +352,7 @@ export class FinanceWorkflowService implements IFinanceWorkflowService {
     actorUserId: number,
     actorRole: string,
   ): Promise<SupplierInvoiceResponseDto> {
-    await this.requireRoleAsync(actorUserId, actorRole, 'Supervisor')
+    await this.requireRoleAsync(actorUserId, actorRole, 'CEO')
     const notes = InputNormalizer.optionalText(request.notes, 'Notes', 1_000)
     await this.db.transaction(async (tx) => {
       const invoice = await findInvoiceAsync(tx, id)
@@ -394,7 +382,7 @@ export class FinanceWorkflowService implements IFinanceWorkflowService {
     actorRole: string,
     unpaidOnly = false,
   ): Promise<PaginatedResult<PaymentAuthorizationResponseDto>> {
-    await this.requireAnyRoleAsync(actorUserId, actorRole, 'Supervisor', 'Finance Officer', 'CEO', 'Auditor')
+    await this.requireAnyRoleAsync(actorUserId, actorRole, 'Finance Officer', 'CEO', 'Auditor')
     const filter = and(
       await this.projectScope(actorUserId, actorRole, supplierInvoices.projectId),
       unpaidOnly
@@ -423,7 +411,8 @@ export class FinanceWorkflowService implements IFinanceWorkflowService {
     actorUserId: number,
     actorRole: string,
   ): Promise<PaymentResponseDto> {
-    await this.requireRoleAsync(actorUserId, actorRole, 'Finance Officer')
+    // The Finance Officer pays approved invoices; the CEO can also record a payment he made himself.
+    await this.requireAnyRoleAsync(actorUserId, actorRole, 'Finance Officer', 'CEO')
     const method = InputNormalizer.requiredText(request.method, 'Method', 1, 30)
     if (method !== 'BankTransfer' && method !== 'MPesa' && method !== 'Cheque' && method !== 'Cash') {
       throw new ArgumentError('Payment method must be BankTransfer, MPesa, Cheque, or Cash.')
@@ -554,7 +543,7 @@ export class FinanceWorkflowService implements IFinanceWorkflowService {
     actorUserId: number,
     actorRole: string,
   ): Promise<PaginatedResult<PaymentResponseDto>> {
-    await this.requireAnyRoleAsync(actorUserId, actorRole, 'Supervisor', 'Finance Officer', 'CEO', 'Auditor')
+    await this.requireAnyRoleAsync(actorUserId, actorRole, 'Finance Officer', 'CEO', 'Auditor')
     const filter = await this.projectScope(actorUserId, actorRole, supplierInvoices.projectId)
     const pagination = Pagination.normalize(page, pageSize)
     const total = await countRows(this.db
@@ -1061,8 +1050,10 @@ export class FinanceWorkflowService implements IFinanceWorkflowService {
     if (!assignment) throw new UnauthorizedAccessError('You are not assigned to this project.')
   }
 
+  /** The CEO approves and pays for every building, so he is not limited to project assignments. */
   private async canVerifyAllProjectsAsync(userId: number): Promise<boolean> {
-    return (await this.roles.resolveAsync(userId))?.canSwitchRoles === true
+    const actor = await this.roles.resolveAsync(userId)
+    return actor?.canSwitchRoles === true || actor?.effectiveRole === 'CEO'
   }
 
   private async projectScope(
@@ -1400,7 +1391,7 @@ function toInvoiceDto(
     technicalAcceptanceRejectedCount: 0,
     latestTechnicalReviewerName: null,
     latestTechnicalReviewAt: null,
-    requiresCeoApproval: dec(invoice.amount).gt(FinanceWorkflowService.CeoExceptionThreshold),
+    requiresCeoApproval: true,
     matchNotes: invoice.matchNotes,
     capturedByName: item.capturedByName,
     capturedAt: invoice.capturedAt,

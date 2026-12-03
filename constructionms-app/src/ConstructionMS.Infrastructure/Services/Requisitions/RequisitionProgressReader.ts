@@ -37,7 +37,7 @@ export interface ProgressSource {
 export interface ProgressVisibility {
   /** Who did each step; the CEO/Auditor approval-history rule. */
   names: boolean
-  /** Supervisor reasons for returning or rejecting, and close-out review notes. */
+  /** CEO reasons for returning or rejecting, and close-out review notes. */
   notes: boolean
 }
 
@@ -91,7 +91,7 @@ export async function loadRequisitionProgressAsync(
   const issues = await loadIssuesAsync(db, ids)
 
   // A site-use request with no order and no issue yet needs the store balance: it decides
-  // whether the Storekeeper issues it from stock or Procurement has to buy it first.
+  // whether the Storekeeper issues it from stock or the Finance Officer has to buy it first.
   const needingBalance = sources
     .map(source => source.requisition)
     .filter(requisition => requisition.requestType === RequisitionTypes.SiteUse
@@ -143,14 +143,14 @@ function buildProgress(source: ProgressSource, related: Related, visibility: Pro
 
   const journey = new Journey()
 
-  journey.add({ key: 'requested', label: siteUse ? 'Request raised' : 'Restock requested', role: siteUse ? 'Foreman' : 'Storekeeper' }, () => ({
+  journey.add({ key: 'requested', label: siteUse ? 'Request raised' : 'Restock requested', role: siteUse ? 'Contractor' : 'Storekeeper' }, () => ({
     kind: 'done',
     at: requisition.createdAt,
     actorName: visibility.names ? source.requestedByUserName : null,
     detail: revisions > 0 ? `Revised ${revisions} time${revisions === 1 ? '' : 's'}` : null,
   }))
 
-  journey.add({ key: 'approval', label: 'Supervisor approval', role: 'Supervisor' }, () => {
+  journey.add({ key: 'approval', label: 'CEO approval', role: 'CEO' }, () => {
     const reason = visibility.notes ? decision?.comments ?? null : null
     switch (requisition.status) {
       case RequisitionWorkflowStates.Approved:
@@ -162,7 +162,7 @@ function buildProgress(source: ProgressSource, related: Related, visibility: Pro
       case RequisitionWorkflowStates.Rejected:
         return {
           kind: 'stopped',
-          headline: 'Rejected by the Supervisor',
+          headline: 'Rejected by the CEO',
           at: requisition.approvedAt ?? decision?.occurredAt ?? requisition.updatedAt,
           actorName: visibility.names ? source.approvedByUserName : null,
           detail: reason,
@@ -170,51 +170,50 @@ function buildProgress(source: ProgressSource, related: Related, visibility: Pro
       case RequisitionWorkflowStates.ReturnedForRevision:
         return {
           kind: 'current',
-          headline: 'Returned to the Foreman for changes',
-          waitingOn: 'Foreman',
+          headline: 'Returned to the Contractor for changes',
+          waitingOn: 'Contractor',
           since: decision?.occurredAt ?? requisition.updatedAt,
           detail: reason,
         }
       default:
         return {
           kind: 'current',
-          headline: 'Waiting for the Supervisor to approve',
-          waitingOn: 'Supervisor',
+          headline: 'Waiting for the CEO to approve',
+          waitingOn: 'CEO',
           since: source.approvalEvents.at(-1)?.occurredAt ?? requisition.updatedAt,
         }
     }
   })
 
   if (buys) {
-    journey.add({ key: 'order', label: 'Ordered from supplier', role: 'Procurement Officer' }, () => {
+    journey.add({ key: 'order', label: 'Ordered from supplier', role: 'Finance Officer' }, () => {
       if (liveOrder !== null) {
         const { order } = liveOrder
         const reference = order.purchaseOrderNumber
         switch (order.status) {
           case PurchaseOrderWorkflowStates.Issued:
             return { kind: 'done', at: order.issuedAt, reference, actorName: name(order.issuedByUserId), detail: 'Sent to the supplier' }
-          // Orders started on the old quote screens can still be part-way through.
           case PurchaseOrderWorkflowStates.Submitted:
             return {
               kind: 'current',
-              headline: 'Purchase order waiting for Supervisor approval',
-              waitingOn: 'Supervisor',
+              headline: 'Purchase order waiting for the CEO to approve',
+              waitingOn: 'CEO',
               since: order.submittedAt ?? order.createdAt,
               reference,
             }
           case PurchaseOrderWorkflowStates.Approved:
             return {
               kind: 'current',
-              headline: 'Order approved, waiting for Procurement to send it to the supplier',
-              waitingOn: 'Procurement Officer',
+              headline: 'Order approved, waiting for the Finance Officer to send it to the supplier',
+              waitingOn: 'Finance Officer',
               since: order.approvedAt ?? order.createdAt,
               reference,
             }
           default:
             return {
               kind: 'current',
-              headline: 'Procurement is preparing the purchase order',
-              waitingOn: 'Procurement Officer',
+              headline: 'The Finance Officer is preparing the purchase order',
+              waitingOn: 'Finance Officer',
               since: order.createdAt,
               reference,
             }
@@ -226,16 +225,16 @@ function buildProgress(source: ProgressSource, related: Related, visibility: Pro
         const ending = endedOrder.order.status === PurchaseOrderWorkflowStates.Rejected ? 'rejected' : 'cancelled'
         return {
           kind: 'current',
-          headline: 'Waiting for Procurement to order it again',
-          waitingOn: 'Procurement Officer',
+          headline: 'Waiting for the Finance Officer to order it again',
+          waitingOn: 'Finance Officer',
           since: orderEndedAt,
           detail: `Purchase order ${endedOrder.order.purchaseOrderNumber} was ${ending}.`,
         }
       }
       return {
         kind: 'current',
-        headline: siteUse ? 'The store is short, waiting for Procurement to order it' : 'Waiting for Procurement to order it',
-        waitingOn: 'Procurement Officer',
+        headline: siteUse ? 'The store is short, waiting for the Finance Officer to order it' : 'Waiting for the Finance Officer to order it',
+        waitingOn: 'Finance Officer',
         since: requisition.approvedAt ?? requisition.updatedAt,
       }
     })
@@ -318,13 +317,13 @@ function buildProgress(source: ProgressSource, related: Related, visibility: Pro
     }
   })
 
-  journey.add({ key: 'handover', label: 'Received on site', role: 'Foreman' }, () => {
+  journey.add({ key: 'handover', label: 'Received on site', role: 'Contractor' }, () => {
     if (record === null || issue === null) return null
     if (issue.status === MaterialIssueStatuses.AwaitingConfirmation) {
       return {
         kind: 'current',
-        headline: 'Issued, waiting for the Foreman to confirm receipt',
-        waitingOn: 'Foreman',
+        headline: 'Issued, waiting for the Contractor to confirm receipt',
+        waitingOn: 'Contractor',
         since: issue.issuedAt,
         reference: issue.issueNumber,
       }
@@ -332,11 +331,11 @@ function buildProgress(source: ProgressSource, related: Related, visibility: Pro
     if (issue.status === MaterialIssueStatuses.Disputed) {
       return {
         kind: 'current',
-        headline: 'Quantity difference reported, waiting for the Supervisor',
-        waitingOn: 'Supervisor',
+        headline: 'Quantity difference reported, waiting for the CEO',
+        waitingOn: 'CEO',
         since: issue.confirmedAt ?? issue.issuedAt,
         reference: issue.issueNumber,
-        detail: `The Foreman received ${quantity(issue.confirmedQuantity ?? 0)} of ${amount(issue.quantityIssued)}`,
+        detail: `The Contractor received ${quantity(issue.confirmedQuantity ?? 0)} of ${amount(issue.quantityIssued)}`,
       }
     }
     const { resolution } = record
@@ -355,7 +354,7 @@ function buildProgress(source: ProgressSource, related: Related, visibility: Pro
 }
 
 type StepInput = Pick<RequisitionProgressStepDto, 'key' | 'label' | 'role'>
-/** `role` replaces the step's usual role when someone else completed it, e.g. a Supervisor approving a close-out. */
+/** `role` replaces the step's usual role when someone else completed it, e.g. the CEO approving a close-out. */
 type StepExtras = Partial<Pick<RequisitionProgressStepDto, 'role' | 'detail' | 'reference' | 'actorName' | 'expectedBy'>>
 type StepOutcome =
   | ({ kind: 'done'; at: Date | null } & StepExtras)

@@ -109,7 +109,8 @@ export function LiveAccessView({ currentUser }: LiveAccessViewProps) {
   const emailChanged = emailValue.trim() !== '' && emailValue.trim().toLowerCase() !== savedEmailValue.trim().toLowerCase()
   // Administrator is never handed out here, but an existing Administrator account still shows its own role.
   const assignableRoles = roles.filter((role) => role.roleName !== 'Administrator')
-  const roleOptions = roles.filter((role) => role.roleName !== 'Administrator' || role.id === selectedUser?.roleId)
+  // Procurement Officer is no longer used (the Finance Officer buys); it stays only on accounts that still have it.
+  const roleOptions = roles.filter((role) => (role.roleName !== 'Administrator' && (role.roleName as string) !== 'Procurement Officer') || role.id === selectedUser?.roleId)
   const roleValue = roleDraft && roleDraft.userId === selectedUserId ? roleDraft.roleId : selectedUser?.roleId ?? null
   const roleChanged = selectedUser !== null && roleValue !== null && roleValue !== selectedUser.roleId
   const nextRole = roles.find((role) => role.id === roleValue) ?? null

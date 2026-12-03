@@ -50,15 +50,17 @@ const workspaceConfig: Record<SimplifiedRole, WorkspaceConfig> = {
   },
   'Finance Officer': {
     links: [
+      { label: 'To order', to: '/sourcing' },
+      { label: 'Purchase orders', to: '/purchase-orders' },
       { label: 'Suppliers', to: '/suppliers' },
       { label: 'Invoices and payments', to: '/finance' },
       { label: 'Petty cash', to: '/petty-cash' },
-      { label: 'Finance controls', to: '/projects' },
     ],
     metrics: [
+      { label: 'To order', value: (_dashboard, tasks) => tasks.items.filter(task => task.taskType === 'OpenSourcing').length, attention: value => value > 0 },
+      { label: 'Invoices to record', value: (_dashboard, tasks) => tasks.items.filter(task => task.taskType === 'CaptureSupplierInvoice').length, attention: value => value > 0 },
       { label: 'Invoices pending', value: dashboard => dashboard.pendingInvoiceReviewCount, attention: value => value > 0 },
       { label: 'Payments ready', value: dashboard => dashboard.pendingPaymentCount, attention: value => value > 0 },
-      { label: 'Assigned projects', value: dashboard => dashboard.visibleProjectCount },
     ],
   },
   Foreman: {
@@ -85,15 +87,17 @@ const workspaceConfig: Record<SimplifiedRole, WorkspaceConfig> = {
       { label: 'Assigned projects', value: dashboard => dashboard.visibleProjectCount },
     ],
   },
-  Supervisor: {
+  Contractor: {
     links: [
-      { label: 'Material approvals', to: '/requisitions' },
-      { label: 'Stock controls', to: '/inventory' },
-      { label: 'Projects', to: '/projects' },
+      { label: 'New material request', to: '/requisitions?new=1' },
+      { label: 'My requests', to: '/requisitions' },
+      { label: 'Materials with me', to: '/inventory' },
+      { label: 'Petty cash', to: '/petty-cash' },
     ],
     metrics: [
       { label: 'Work waiting', value: (_dashboard, tasks) => tasks.totalCount, attention: value => value > 0 },
-      { label: 'Count reviews', value: dashboard => dashboard.pendingStockCountReviewCount, attention: value => value > 0 },
+      { label: 'Overdue', value: (_dashboard, tasks) => tasks.overdueCount, attention: value => value > 0 },
+      { label: 'Handovers to confirm', value: dashboard => dashboard.pendingMaterialConfirmationCount, attention: value => value > 0 },
       { label: 'Assigned projects', value: dashboard => dashboard.visibleProjectCount },
     ],
   },
@@ -101,7 +105,7 @@ const workspaceConfig: Record<SimplifiedRole, WorkspaceConfig> = {
     links: [
       { label: 'Restock', to: '/inventory?action=restock' },
       { label: 'Receive delivery', to: '/inventory?action=receive' },
-      { label: 'Give to Foreman', to: '/inventory?action=issue' },
+      { label: 'Give to Contractor', to: '/inventory?action=issue' },
       { label: 'Count stock', to: '/inventory?action=count' },
       { label: 'Transfers', to: '/inventory?action=transfers' },
     ],
@@ -110,19 +114,6 @@ const workspaceConfig: Record<SimplifiedRole, WorkspaceConfig> = {
       { label: 'Deliveries expected', value: dashboard => dashboard.pendingGoodsReceiptCount, attention: value => value > 0 },
       { label: 'Issues ready', value: dashboard => dashboard.pendingMaterialIssueCount, attention: value => value > 0 },
       { label: 'Assigned stores', value: dashboard => dashboard.visibleProjectCount },
-    ],
-  },
-  'Procurement Officer': {
-    links: [
-      { label: 'To order', to: '/sourcing' },
-      { label: 'Purchase orders', to: '/purchase-orders' },
-      { label: 'Suppliers', to: '/suppliers' },
-      { label: 'Supplier invoices', to: '/finance' },
-    ],
-    metrics: [
-      { label: 'To order', value: (_dashboard, tasks) => tasks.items.filter(task => task.taskType === 'OpenSourcing').length, attention: value => value > 0 },
-      { label: 'Orders to finish', value: (_dashboard, tasks) => tasks.items.filter(task => task.taskType === 'SubmitPurchaseOrder' || task.taskType === 'IssuePurchaseOrder').length, attention: value => value > 0 },
-      { label: 'Invoices ready', value: (_dashboard, tasks) => tasks.items.filter(task => task.taskType === 'CaptureSupplierInvoice').length, attention: value => value > 0 },
     ],
   },
   Auditor: {
@@ -155,10 +146,10 @@ function taskTarget(task: MyTask, role: SimplifiedRole) {
   if (role === 'Finance Officer' && task.taskType === 'InvoiceMatch' && task.targetPath === '/finance') {
     return '/finance?view=all'
   }
-  if (role === 'Foreman' && task.taskType === 'RequisitionRevision' && task.targetPath === '/requisitions') {
+  if ((role === 'Foreman' || role === 'Contractor') && task.taskType === 'RequisitionRevision' && task.targetPath === '/requisitions') {
     return '/requisitions?view=action'
   }
-  if (role === 'Procurement Officer') {
+  if (role === 'Finance Officer') {
     if ((task.taskType === 'SubmitPurchaseOrder' || task.taskType === 'IssuePurchaseOrder') && task.targetPath === '/purchase-orders') {
       return '/purchase-orders?section=unfinished'
     }

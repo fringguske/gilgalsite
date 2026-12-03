@@ -94,7 +94,7 @@ export function HistoricalOpeningStockForm({ projects, today, saving, onSaving, 
   return <form className="lav-panel governance-form" onSubmit={submit}>
     <h2>Opening stock from material history</h2>
     <p>Proposed quantities are received and transferred in, minus used and transferred out, from the material history up to the chosen date.
-      Count the store first and change any quantity that differs from what is on site before sending it to the Supervisor.
+      Count the store first and change any quantity that differs from what is on site before sending it to the CEO.
       Correct the records themselves under <a href={`/material-history?tab=records${projectId ? `&projectId=${projectId}` : ''}`}>Material history</a>.</p>
     <div className="governance-fields">
       <label><span>Project</span><select required value={projectId} disabled={saving} onChange={event => {

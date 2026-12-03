@@ -63,19 +63,22 @@ const roleSet = (...roles: string[]): ReadonlySet<string> => new Set(roles)
 const kindSet = (...kinds: string[]): ReadonlySet<string> => new Set(kinds)
 
 const ProjectReaders = roleSet(
-  'CEO', 'Supervisor', 'Engineer', 'Foreman', 'Storekeeper',
-  'Procurement Officer', 'Finance Officer', 'Auditor')
-const ReceiptReaders = roleSet(
-  'Storekeeper', 'Procurement Officer', 'Finance Officer', 'Engineer', 'CEO', 'Auditor')
+  'CEO', 'Contractor', 'Engineer', 'Foreman', 'Storekeeper', 'Finance Officer', 'Auditor')
+const ReceiptReaders = roleSet('Storekeeper', 'Finance Officer', 'Engineer', 'CEO', 'Auditor')
 const TechnicalAcceptanceReaders = roleSet('Engineer', 'Finance Officer', 'CEO', 'Auditor')
 const MaterialUsageReaders = roleSet(
-  'Storekeeper', 'Foreman', 'Supervisor', 'Engineer', 'Finance Officer', 'CEO', 'Auditor')
-const InvoiceReaders = roleSet('Procurement Officer', 'Supervisor', 'Finance Officer', 'CEO', 'Auditor')
-const PaymentReaders = roleSet('Supervisor', 'Finance Officer', 'CEO', 'Auditor')
-const PettyCashReaders = roleSet('Supervisor', 'Finance Officer', 'CEO', 'Auditor')
-const OpeningPositionReaders = roleSet('Storekeeper', 'Supervisor', 'Finance Officer', 'CEO', 'Auditor')
-const CustodyReaders = roleSet('Storekeeper', 'Foreman', 'Supervisor', 'Engineer', 'CEO', 'Auditor')
-const CorrectionReaders = roleSet('Storekeeper', 'Supervisor', 'Finance Officer', 'CEO', 'Auditor')
+  'Storekeeper', 'Contractor', 'Foreman', 'Engineer', 'Finance Officer', 'CEO', 'Auditor')
+const InvoiceReaders = roleSet('Finance Officer', 'CEO', 'Auditor')
+const PaymentReaders = roleSet('Finance Officer', 'CEO', 'Auditor')
+const PettyCashReaders = roleSet('Contractor', 'Finance Officer', 'CEO', 'Auditor')
+const OpeningPositionReaders = roleSet('Storekeeper', 'Finance Officer', 'CEO', 'Auditor')
+const CustodyReaders = roleSet('Storekeeper', 'Contractor', 'Foreman', 'Engineer', 'CEO', 'Auditor')
+const CorrectionReaders = roleSet('Storekeeper', 'Finance Officer', 'CEO', 'Auditor')
+
+/** A record the Foreman used to own can now belong to the Contractor, who took over his site work. */
+function uploadRoleAllows(uploadRole: string, actorRole: string): boolean {
+  return actorRole === uploadRole || (uploadRole === 'Foreman' && actorRole === 'Contractor')
+}
 
 const ProgressKinds = kindSet(EvidenceKinds.Photo, EvidenceKinds.Inspection, EvidenceKinds.Other)
 const ReceiptKinds = kindSet(EvidenceKinds.Photo, EvidenceKinds.DeliveryNote, EvidenceKinds.Other)
@@ -104,7 +107,7 @@ export class EvidenceService implements IEvidenceService {
     const source = await this.resolveSourceAsync(sourceType, command.sourceId)
     const evidenceKind = canonicalValue(command.evidenceKind, source.allowedKinds, 'Evidence kind is not valid for this source.')
 
-    if (actor.effectiveRole !== source.uploadRole || source.ownerUserId !== actorUserId) {
+    if (!uploadRoleAllows(source.uploadRole, actor.effectiveRole) || source.ownerUserId !== actorUserId) {
       throw new UnauthorizedAccessError('Only the user who recorded this source may attach its evidence.')
     }
     await this.requireProjectScopeAsync(actor, source.projectId)
@@ -237,9 +240,9 @@ export class EvidenceService implements IEvidenceService {
       throw new UnauthorizedAccessError('Your role cannot view evidence for this record type.')
     }
     if (source.restrictForemanToOwner
-      && actor.effectiveRole === 'Foreman'
+      && (actor.effectiveRole === 'Foreman' || actor.effectiveRole === 'Contractor')
       && actor.userId !== source.ownerUserId) {
-      throw new UnauthorizedAccessError('Foremen may view evidence only for their own material custody records.')
+      throw new UnauthorizedAccessError('You can view evidence only for your own material records.')
     }
     await this.requireProjectScopeAsync(actor, source.projectId)
   }
@@ -323,7 +326,7 @@ export class EvidenceService implements IEvidenceService {
           .where(eq(supplierInvoices.id, sourceId))
           .limit(1)
         if (!item) throw sourceNotFound()
-        return context(item.projectId, item.ownerId, 'Procurement Officer', InvoiceReaders, InvoiceKinds, false)
+        return context(item.projectId, item.ownerId, 'Finance Officer', InvoiceReaders, InvoiceKinds, false)
       }
       case EvidenceSourceTypes.Payment: {
         const [item] = await this.db
@@ -354,7 +357,7 @@ export class EvidenceService implements IEvidenceService {
           .where(eq(pettyCashReconciliations.id, sourceId))
           .limit(1)
         if (!item) throw sourceNotFound()
-        return context(item.projectId, item.ownerId, 'Supervisor', PettyCashReaders, AccountabilityKinds, false)
+        return context(item.projectId, item.ownerId, 'Contractor', PettyCashReaders, AccountabilityKinds, false)
       }
       case EvidenceSourceTypes.OpeningPositionBatch: {
         const [item] = await this.db
@@ -401,7 +404,7 @@ export class EvidenceService implements IEvidenceService {
           .where(eq(materialIssueDisputeResolutions.id, sourceId))
           .limit(1)
         if (!item) throw sourceNotFound()
-        return context(item.projectId, item.ownerId, 'Supervisor', CustodyReaders, OpeningKinds, false)
+        return context(item.projectId, item.ownerId, 'CEO', CustodyReaders, OpeningKinds, false)
       }
       case EvidenceSourceTypes.MaterialCustodyCloseout: {
         const [item] = await this.db

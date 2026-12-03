@@ -128,9 +128,11 @@ export class MyTasksService implements IMyTasksService {
         break
       case 'CEO':
         await this.addCeoTasksAsync(tasks, projectIds)
+        await this.addApprovalTasksAsync(tasks, projectIds)
         break
-      case 'Supervisor':
-        await this.addSupervisorTasksAsync(tasks, actor.userId, projectIds)
+      case 'Contractor':
+        await this.addForemanTasksAsync(tasks, actor.userId, projectIds)
+        await this.addPettyCashRequesterTasksAsync(tasks, actor.userId, projectIds)
         break
       case 'Engineer':
         await this.addEngineerTasksAsync(tasks, projectIds)
@@ -141,10 +143,8 @@ export class MyTasksService implements IMyTasksService {
       case 'Storekeeper':
         await this.addStorekeeperTasksAsync(tasks, actor.userId, projectIds)
         break
-      case 'Procurement Officer':
-        await this.addProcurementTasksAsync(tasks, actor.userId, projectIds)
-        break
       case 'Finance Officer':
+        await this.addProcurementTasksAsync(tasks, actor.userId, projectIds)
         await this.addFinanceTasksAsync(tasks, projectIds)
         break
       case 'Auditor':
@@ -203,7 +203,7 @@ export class MyTasksService implements IMyTasksService {
       .where(and(inArray(supplierInvoices.projectId, projectIds), eq(supplierInvoices.status, InvoiceStatuses.AwaitingCeoApproval)))
     for (const invoice of invoices) {
       this.add(tasks, {
-        key: `invoice-ceo:${invoice.id}`, type: 'CeoPaymentException', title: 'Review payment exception',
+        key: `invoice-ceo:${invoice.id}`, type: 'CeoPaymentException', title: 'Approve supplier payment',
         detail: `${invoice.supplierName} · Invoice ${invoice.invoiceNumber} · KES ${money(invoice.amount)}`,
         requiredRole: 'CEO', projectId: invoice.projectId, projectName: invoice.projectName,
         sourceType: 'SupplierInvoice', sourceId: invoice.id, targetPath: '/finance',
@@ -275,7 +275,8 @@ export class MyTasksService implements IMyTasksService {
     }
   }
 
-  private async addSupervisorTasksAsync(tasks: MyTaskResponseDto[], userId: number, projectIds: number[]): Promise<void> {
+  /** The approvals the Supervisor used to make, now the CEO's. */
+  private async addApprovalTasksAsync(tasks: MyTaskResponseDto[], projectIds: number[]): Promise<void> {
     const requisitionRows = await this.db
       .select({
         id: requisitions.id,
@@ -297,7 +298,7 @@ export class MyTasksService implements IMyTasksService {
       this.add(tasks, {
         key: `requisition-supervisor:${item.id}:r${item.workflowRevision}`, type: 'RequisitionApproval',
         title: 'Decide material request', detail: `${quantity(item.quantity)} ${item.unit} of ${item.materialName}`,
-        requiredRole: 'Supervisor', projectId: item.projectId, projectName: item.projectName,
+        requiredRole: 'CEO', projectId: item.projectId, projectName: item.projectName,
         sourceType: 'Requisition', sourceId: item.id, targetPath: '/requisitions', openedAt: item.updatedAt,
       })
     }
@@ -319,8 +320,8 @@ export class MyTasksService implements IMyTasksService {
     for (const item of orders) {
       const openedAt = item.submittedAt ?? item.createdAt
       this.add(tasks, {
-        key: `po-approval:${item.id}:${ticks(openedAt)}`, type: 'PurchaseOrderApproval', title: 'Review purchase order',
-        detail: `${item.supplierName} · ${item.purchaseOrderNumber}`, requiredRole: 'Supervisor',
+        key: `po-approval:${item.id}:${ticks(openedAt)}`, type: 'PurchaseOrderApproval', title: 'Approve purchase order',
+        detail: `${item.supplierName} · ${item.purchaseOrderNumber}`, requiredRole: 'CEO',
         projectId: item.projectId, projectName: item.projectName, sourceType: 'PurchaseOrder', sourceId: item.id,
         targetPath: '/purchase-orders', openedAt,
       })
@@ -346,7 +347,7 @@ export class MyTasksService implements IMyTasksService {
       this.add(tasks, {
         key: `payment-authorization:${item.id}`, type: 'PaymentAuthorization', title: 'Authorize supplier payment',
         detail: `${item.supplierName} · Invoice ${item.invoiceNumber} · KES ${money(item.amount)}`,
-        requiredRole: 'Supervisor', projectId: item.projectId, projectName: item.projectName,
+        requiredRole: 'CEO', projectId: item.projectId, projectName: item.projectName,
         sourceType: 'SupplierInvoice', sourceId: item.id, targetPath: '/finance',
         openedAt: item.ceoDecisionAt ?? item.reviewedAt ?? item.capturedAt, urgent: true,
       })
@@ -370,7 +371,7 @@ export class MyTasksService implements IMyTasksService {
     for (const item of counts) {
       this.add(tasks, {
         key: `stock-count-review:${item.id}`, type: 'StockCountReview', title: 'Review stock count',
-        detail: `${item.materialName} · variance ${quantity(item.variance)} ${item.unit}`, requiredRole: 'Supervisor',
+        detail: `${item.materialName} · variance ${quantity(item.variance)} ${item.unit}`, requiredRole: 'CEO',
         projectId: item.projectId, projectName: item.projectName, sourceType: 'StockCount', sourceId: item.id,
         targetPath: '/inventory', openedAt: item.countedAt,
       })
@@ -398,7 +399,7 @@ export class MyTasksService implements IMyTasksService {
       this.add(tasks, {
         key: `opening-stock-verification:${item.id}`, type: 'OpeningStockVerification', title: 'Verify opening stock',
         detail: `${materialCount} material${materialCount === 1 ? '' : 's'} · ${item.batchNumber}`,
-        requiredRole: 'Supervisor', projectId: item.projectId, projectName: item.projectName,
+        requiredRole: 'CEO', projectId: item.projectId, projectName: item.projectName,
         sourceType: 'OpeningPositionBatch', sourceId: item.id, targetPath: '/opening-positions',
         openedAt: item.submittedAt, urgent: true,
       })
@@ -429,12 +430,16 @@ export class MyTasksService implements IMyTasksService {
         title: 'Resolve material handover difference',
         detail: `${item.materialName} · issued ${quantity(item.quantityIssued)} ${item.unit}, `
           + `${item.foremanName} received ${quantity(item.confirmedQuantity ?? 0)} ${item.unit}`,
-        requiredRole: 'Supervisor', projectId: item.projectId, projectName: item.projectName,
+        requiredRole: 'CEO', projectId: item.projectId, projectName: item.projectName,
         sourceType: 'MaterialIssue', sourceId: item.id, targetPath: '/custody-close-out',
         openedAt: item.confirmedAt ?? item.issuedAt, urgent: true,
       })
     }
 
+  }
+
+  /** Petty cash the Contractor asked for: confirm the handover, then account for it. */
+  private async addPettyCashRequesterTasksAsync(tasks: MyTaskResponseDto[], userId: number, projectIds: number[]): Promise<void> {
     const pettyCash = await this.db
       .select({ request: pettyCashRequests, projectName: projects.name })
       .from(pettyCashRequests)
@@ -464,7 +469,7 @@ export class MyTasksService implements IMyTasksService {
         if (!confirmation) {
           this.add(tasks, {
             key: `petty-receipt:${item.id}`, type: 'PettyCashReceipt', title: 'Confirm petty cash received',
-            detail: `${item.purpose} · KES ${money(disbursement.amount)}`, requiredRole: 'Supervisor',
+            detail: `${item.purpose} · KES ${money(disbursement.amount)}`, requiredRole: 'Contractor',
             projectId: item.projectId, projectName, sourceType: 'PettyCashRequest', sourceId: item.id,
             targetPath: '/petty-cash', openedAt: disbursement.disbursedAt, handover: true,
           })
@@ -480,7 +485,7 @@ export class MyTasksService implements IMyTasksService {
           const openedAt = latest?.reviewedAt ?? confirmation.confirmedAt
           this.add(tasks, {
             key: `petty-accountability:${item.id}:r${revision}`, type: 'PettyCashAccountability',
-            title: 'Submit petty cash accountability', detail: item.purpose, requiredRole: 'Supervisor',
+            title: 'Submit petty cash accountability', detail: item.purpose, requiredRole: 'Contractor',
             projectId: item.projectId, projectName, sourceType: 'PettyCashRequest', sourceId: item.id,
             targetPath: '/petty-cash', openedAt, urgent: true,
           })
@@ -594,7 +599,7 @@ export class MyTasksService implements IMyTasksService {
     for (const item of returned) {
       this.add(tasks, {
         key: `requisition-revise:${item.id}:r${item.workflowRevision}`, type: 'RequisitionRevision',
-        title: 'Revise material request', detail: item.materialName, requiredRole: 'Foreman',
+        title: 'Revise material request', detail: item.materialName, requiredRole: 'Contractor',
         projectId: item.projectId, projectName: item.projectName, sourceType: 'Requisition', sourceId: item.id,
         targetPath: '/requisitions', openedAt: item.updatedAt,
       })
@@ -614,7 +619,7 @@ export class MyTasksService implements IMyTasksService {
     for (const { issue: item, projectName, materialName, unit } of issues) {
       this.add(tasks, {
         key: `material-handover:${item.id}`, type: 'MaterialHandoverConfirmation', title: 'Confirm materials received',
-        detail: `${quantity(item.quantityIssued)} ${unit} of ${materialName}`, requiredRole: 'Foreman',
+        detail: `${quantity(item.quantityIssued)} ${unit} of ${materialName}`, requiredRole: 'Contractor',
         projectId: item.projectId, projectName, sourceType: 'MaterialIssue', sourceId: item.id,
         targetPath: '/inventory', openedAt: item.issuedAt, handover: true,
       })
@@ -747,7 +752,7 @@ export class MyTasksService implements IMyTasksService {
     for (const item of catalogRequests) {
       this.add(tasks, {
         key: `material-catalog-review:${item.id}`, type: 'MaterialCatalogReview', title: 'Review material',
-        detail: `${item.name} · ${item.unit}`, requiredRole: 'Procurement Officer',
+        detail: `${item.name} · ${item.unit}`, requiredRole: 'Finance Officer',
         projectId: item.projectId, projectName: item.projectName, sourceType: 'MaterialCatalogRequest', sourceId: item.id,
         targetPath: '/sourcing?section=catalog', openedAt: item.submittedAt,
       })
@@ -792,7 +797,7 @@ export class MyTasksService implements IMyTasksService {
     for (const item of requisitionRows) {
       this.add(tasks, {
         key: `open-sourcing:${item.id}`, type: 'OpenSourcing', title: 'Order from a supplier',
-        detail: `${quantity(item.quantity)} ${item.unit} of ${item.materialName}`, requiredRole: 'Procurement Officer',
+        detail: `${quantity(item.quantity)} ${item.unit} of ${item.materialName}`, requiredRole: 'Finance Officer',
         projectId: item.projectId, projectName: item.projectName, sourceType: 'Requisition', sourceId: item.id,
         targetPath: '/sourcing', openedAt: item.approvedAt ?? item.updatedAt,
       })
@@ -822,8 +827,8 @@ export class MyTasksService implements IMyTasksService {
       this.add(tasks, {
         key: `po-${issue ? 'issue' : 'draft'}:${item.id}`,
         type: issue ? 'IssuePurchaseOrder' : 'SubmitPurchaseOrder',
-        title: issue ? 'Send purchase order' : 'Approve purchase order',
-        detail: `${item.supplierName} · ${item.purchaseOrderNumber}`, requiredRole: 'Procurement Officer',
+        title: issue ? 'Send purchase order' : 'Send purchase order to the CEO',
+        detail: `${item.supplierName} · ${item.purchaseOrderNumber}`, requiredRole: 'Finance Officer',
         projectId: item.projectId, projectName: item.projectName, sourceType: 'PurchaseOrder', sourceId: item.id,
         targetPath: '/purchase-orders', openedAt: issue ? item.approvedAt ?? item.createdAt : item.createdAt,
       })
@@ -860,7 +865,7 @@ export class MyTasksService implements IMyTasksService {
         : new Date(Math.max(...details.receipts.map(receipt => receipt.receivedAt.getTime())))
       this.add(tasks, {
         key: `capture-invoice:${order.id}`, type: 'CaptureSupplierInvoice', title: 'Capture supplier invoice',
-        detail: `${supplierName} · ${line.materialName}`, requiredRole: 'Procurement Officer',
+        detail: `${supplierName} · ${line.materialName}`, requiredRole: 'Finance Officer',
         projectId: order.projectId, projectName, sourceType: 'PurchaseOrder', sourceId: order.id,
         targetPath: '/finance', openedAt, urgent: true,
       })

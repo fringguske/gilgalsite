@@ -53,8 +53,6 @@ type PurchaseOrderRow = typeof purchaseOrders.$inferSelect
 type PurchaseOrderLineRow = typeof purchaseOrderLines.$inferSelect
 
 const VisibleRoles = [
-  PurchaseWorkflowAuthorization.ProcurementOfficer,
-  PurchaseWorkflowAuthorization.Supervisor,
   PurchaseWorkflowAuthorization.Storekeeper,
   PurchaseWorkflowAuthorization.FinanceOfficer,
   PurchaseWorkflowAuthorization.ChiefExecutive,
@@ -148,7 +146,7 @@ export class PurchaseOrderService implements IPurchaseOrderService {
     actorRole: string,
   ): Promise<PurchaseOrderResponseDto> {
     await PurchaseWorkflowAuthorization.validateActorAsync(
-      this.db, this.actorRoleResolver, actorUserId, actorRole, PurchaseWorkflowAuthorization.ProcurementOfficer)
+      this.db, this.actorRoleResolver, actorUserId, actorRole, PurchaseWorkflowAuthorization.FinanceOfficer)
     InputNormalizer.positiveInt(dto.requisitionId, 'RequisitionId')
     InputNormalizer.positiveInt(dto.supplierQuoteId, 'SupplierQuoteId')
     const deliveryDate = requireCurrentOrFutureDate(dto.expectedDeliveryDate)
@@ -233,11 +231,11 @@ export class PurchaseOrderService implements IPurchaseOrderService {
   }
 
   /**
-   * Records an order the Procurement Officer has already agreed with the supplier, since suppliers
+   * Records an order the Finance Officer has already agreed with the supplier, since suppliers
    * do not use this system. Every order must still come from a supplier quote in an open sourcing
    * round (database rule), so that round and quote are written here from the supplier and price
-   * entered. The budget is checked and committed exactly as on approval, and the order is marked
-   * as sent so Stores sees it as an expected delivery. Nothing is saved if any check fails.
+   * entered. The order then waits for the CEO: his approval checks and commits the budget and sends
+   * it to the supplier, so Stores sees it as an expected delivery. Nothing is saved if a check fails.
    */
   async placeOrderAsync(
     dto: PlacePurchaseOrderRequestDto,
@@ -245,7 +243,7 @@ export class PurchaseOrderService implements IPurchaseOrderService {
     actorRole: string,
   ): Promise<PurchaseOrderResponseDto> {
     await PurchaseWorkflowAuthorization.validateActorAsync(
-      this.db, this.actorRoleResolver, actorUserId, actorRole, PurchaseWorkflowAuthorization.ProcurementOfficer)
+      this.db, this.actorRoleResolver, actorUserId, actorRole, PurchaseWorkflowAuthorization.FinanceOfficer)
     InputNormalizer.positiveInt(dto.requisitionId, 'RequisitionId')
     InputNormalizer.positiveInt(dto.supplierId, 'SupplierId')
     const unitPrice = InputNormalizer.positive(dto.unitPrice, 'UnitPrice', 18, 2)
@@ -388,35 +386,27 @@ export class PurchaseOrderService implements IPurchaseOrderService {
           materialId: requisition.materialId,
           quantity: requisition.quantity,
           unitPrice,
-          requiresTechnicalAcceptance: source.materialRequiresTechnicalAcceptance,
+          // No Engineer check in the current flow: the Storekeeper's receipt is final.
+          requiresTechnicalAcceptance: false,
         })
         .returning()
       await tx.insert(purchaseOrderEvents).values(newEvent(
         actorUserId, actorRole, 'Created', null, PurchaseOrderWorkflowStates.Draft, notes, now, order!.id))
 
-      await this.awardAndApproveAsync(tx, {
-        order: order!,
-        projectLocation: source.projectLocation,
-        supplierIsBlacklisted: false,
-        quoteValidUntil: null,
-        sourcingRoundId: round!.id,
-        sourcingRoundStatus: SourcingRoundWorkflowStates.Open,
-        lines: [line!],
-      }, PurchaseOrderWorkflowStates.Draft, actorUserId, actorRole, null, now)
-
-      const issued = await tx
+      // The CEO approves the order; his approval sends it to the supplier.
+      const submitted = await tx
         .update(purchaseOrders)
-        .set({ status: PurchaseOrderWorkflowStates.Issued, issuedByUserId: actorUserId, issuedAt: now })
-        .where(and(eq(purchaseOrders.id, order!.id), eq(purchaseOrders.status, PurchaseOrderWorkflowStates.Approved)))
+        .set({ status: PurchaseOrderWorkflowStates.Submitted, submittedAt: now })
+        .where(and(eq(purchaseOrders.id, order!.id), eq(purchaseOrders.status, PurchaseOrderWorkflowStates.Draft)))
         .returning({ id: purchaseOrders.id })
-      ensureTransitionWon(issued.length, 'The purchase order was actioned by another user.')
+      ensureTransitionWon(submitted.length, 'The purchase order was actioned by another user.')
       await tx.insert(purchaseOrderEvents).values(newEvent(
         actorUserId,
         actorRole,
-        'Issued',
-        PurchaseOrderWorkflowStates.Approved,
-        PurchaseOrderWorkflowStates.Issued,
-        'Placed directly with the supplier.',
+        'Submitted',
+        PurchaseOrderWorkflowStates.Draft,
+        PurchaseOrderWorkflowStates.Submitted,
+        'Sent to the CEO for approval.',
         now,
         order!.id))
       return order!.id
@@ -432,29 +422,30 @@ export class PurchaseOrderService implements IPurchaseOrderService {
     actorRole: string,
   ): Promise<PurchaseOrderResponseDto> {
     await PurchaseWorkflowAuthorization.validateActorAsync(
-      this.db, this.actorRoleResolver, actorUserId, actorRole, PurchaseWorkflowAuthorization.ProcurementOfficer)
+      this.db, this.actorRoleResolver, actorUserId, actorRole, PurchaseWorkflowAuthorization.FinanceOfficer)
     const order = await this.getWorkflowOrderAsync(id)
     await this.requireCreatorAndAssignmentAsync(order, actorUserId, actorRole)
 
-    // New flow: submitting is approving. Procurement awards the sourcing round and commits the budget itself.
+    // Submitting sends the order to the CEO; his approval sends it to the supplier.
     if (order.order.status !== PurchaseOrderWorkflowStates.Draft) {
-      throw invalidState(order, PurchaseOrderWorkflowStates.Draft, 'submitted and approved')
+      throw invalidState(order, PurchaseOrderWorkflowStates.Draft, 'submitted')
     }
     if (order.sourcingRoundStatus !== SourcingRoundWorkflowStates.Open) {
       throw new InvalidOperationError('The source round must be open before this PO can be submitted.')
     }
 
     ensureSupplierCanProceed(order)
-    const now = new Date()
-    const notes = InputNormalizer.optionalText(dto.notes, 'Notes', 1_000)
-    await this.db.transaction(async (tx) => {
-      await this.awardAndApproveAsync(tx, order, PurchaseOrderWorkflowStates.Draft, actorUserId, actorRole, notes, now)
-    })
-
-    return await this.requireVisibleOrderAsync(order.order.id, actorUserId, actorRole)
+    return await this.simpleTransitionAsync(
+      order,
+      PurchaseOrderWorkflowStates.Draft,
+      PurchaseOrderWorkflowStates.Submitted,
+      'Submitted',
+      actorUserId,
+      actorRole,
+      dto.notes ?? 'Sent to the CEO for approval.')
   }
 
-  /** Legacy approval for orders submitted under the old two-step flow; new submissions approve directly. */
+  /** The CEO approves a submitted order; it then goes straight to the supplier (Stores sees it as expected). */
   async approveAsync(
     id: number,
     dto: PurchaseOrderActionRequestDto,
@@ -477,6 +468,21 @@ export class PurchaseOrderService implements IPurchaseOrderService {
     const notes = InputNormalizer.optionalText(dto.notes, 'Notes', 1_000)
     await this.db.transaction(async (tx) => {
       await this.awardAndApproveAsync(tx, order, PurchaseOrderWorkflowStates.Submitted, actorUserId, actorRole, notes, now)
+      const issued = await tx
+        .update(purchaseOrders)
+        .set({ status: PurchaseOrderWorkflowStates.Issued, issuedByUserId: actorUserId, issuedAt: now })
+        .where(and(eq(purchaseOrders.id, order.order.id), eq(purchaseOrders.status, PurchaseOrderWorkflowStates.Approved)))
+        .returning({ id: purchaseOrders.id })
+      ensureTransitionWon(issued.length, 'The purchase order was actioned by another user.')
+      await tx.insert(purchaseOrderEvents).values(newEvent(
+        actorUserId,
+        actorRole,
+        'Issued',
+        PurchaseOrderWorkflowStates.Approved,
+        PurchaseOrderWorkflowStates.Issued,
+        'Sent to the supplier on approval.',
+        now,
+        order.order.id))
     })
 
     return await this.requireVisibleOrderAsync(order.order.id, actorUserId, actorRole)
@@ -489,7 +495,7 @@ export class PurchaseOrderService implements IPurchaseOrderService {
     actorRole: string,
   ): Promise<PurchaseOrderResponseDto> {
     await PurchaseWorkflowAuthorization.validateActorAsync(
-      this.db, this.actorRoleResolver, actorUserId, actorRole, PurchaseWorkflowAuthorization.ProcurementOfficer)
+      this.db, this.actorRoleResolver, actorUserId, actorRole, PurchaseWorkflowAuthorization.FinanceOfficer)
     const order = await this.getWorkflowOrderAsync(id)
     await PurchaseWorkflowAuthorization.requireProjectAssignmentAsync(
       this.db, this.actorRoleResolver, actorUserId, actorRole, order.order.projectId)
@@ -554,7 +560,7 @@ export class PurchaseOrderService implements IPurchaseOrderService {
     actorRole: string,
   ): Promise<PurchaseOrderResponseDto> {
     await PurchaseWorkflowAuthorization.validateActorAsync(
-      this.db, this.actorRoleResolver, actorUserId, actorRole, PurchaseWorkflowAuthorization.ProcurementOfficer)
+      this.db, this.actorRoleResolver, actorUserId, actorRole, PurchaseWorkflowAuthorization.FinanceOfficer)
     const order = await this.getWorkflowOrderAsync(id)
     await this.requireCreatorAndAssignmentAsync(order, actorUserId, actorRole)
     if (order.order.status !== PurchaseOrderWorkflowStates.Draft) {
@@ -617,8 +623,7 @@ export class PurchaseOrderService implements IPurchaseOrderService {
       this.actorRoleResolver,
       actorUserId,
       actorRole,
-      PurchaseWorkflowAuthorization.ProcurementOfficer,
-      PurchaseWorkflowAuthorization.Supervisor,
+      PurchaseWorkflowAuthorization.FinanceOfficer,
       PurchaseWorkflowAuthorization.ChiefExecutive)
     const order = await this.getWorkflowOrderAsync(id)
     await PurchaseWorkflowAuthorization.requireProjectAssignmentAsync(
@@ -630,16 +635,15 @@ export class PurchaseOrderService implements IPurchaseOrderService {
         || status === PurchaseOrderWorkflowStates.Rejected
         // A self-approved order stays cancellable by its creator until it is issued.
         || status === PurchaseOrderWorkflowStates.Approved)
-      && PurchaseWorkflowAuthorization.roleEquals(actorRole, PurchaseWorkflowAuthorization.ProcurementOfficer)
+      && PurchaseWorkflowAuthorization.roleEquals(actorRole, PurchaseWorkflowAuthorization.FinanceOfficer)
       && order.order.createdByUserId === actorUserId
     const independentCancellation =
       (status === PurchaseOrderWorkflowStates.Submitted || status === PurchaseOrderWorkflowStates.Approved)
-      && (PurchaseWorkflowAuthorization.roleEquals(actorRole, PurchaseWorkflowAuthorization.Supervisor)
-        || PurchaseWorkflowAuthorization.roleEquals(actorRole, PurchaseWorkflowAuthorization.ChiefExecutive))
+      && PurchaseWorkflowAuthorization.roleEquals(actorRole, PurchaseWorkflowAuthorization.ChiefExecutive)
       && order.order.createdByUserId !== actorUserId
     if (!procurementCancellation && !independentCancellation) {
       throw new UnauthorizedAccessError(
-        'Procurement may cancel its own Draft/Rejected/Approved PO; a legacy Submitted PO requires Supervisor or CEO cancellation.')
+        'The Finance Officer may cancel an order he prepared before it is approved; after that only the CEO can cancel it.')
     }
 
     const reason = requireReason(dto.reason)
@@ -786,7 +790,7 @@ export class PurchaseOrderService implements IPurchaseOrderService {
     await PurchaseWorkflowAuthorization.requireProjectAssignmentAsync(
       this.db, this.actorRoleResolver, actorUserId, actorRole, order.order.projectId)
     if (order.order.createdByUserId !== actorUserId) {
-      throw new UnauthorizedAccessError('Only the procurement officer who prepared this PO may change or submit it.')
+      throw new UnauthorizedAccessError('Only the Finance Officer who prepared this order may change or submit it.')
     }
   }
 
@@ -796,7 +800,6 @@ export class PurchaseOrderService implements IPurchaseOrderService {
       this.actorRoleResolver,
       actorUserId,
       actorRole,
-      PurchaseWorkflowAuthorization.Supervisor,
       PurchaseWorkflowAuthorization.ChiefExecutive)
   }
 
@@ -1124,10 +1127,8 @@ function toDto(loaded: LoadedOrder, actorRole: string): PurchaseOrderResponseDto
   const fullEvidence = PurchaseWorkflowAuthorization.canViewAllProjects(actorRole)
   const storekeeper = PurchaseWorkflowAuthorization.roleEquals(actorRole, PurchaseWorkflowAuthorization.Storekeeper)
   const finance = PurchaseWorkflowAuthorization.roleEquals(actorRole, PurchaseWorkflowAuthorization.FinanceOfficer)
-  const procurement = PurchaseWorkflowAuthorization.roleEquals(actorRole, PurchaseWorkflowAuthorization.ProcurementOfficer)
-  const supervisor = PurchaseWorkflowAuthorization.roleEquals(actorRole, PurchaseWorkflowAuthorization.Supervisor)
   const showCommercials = !storekeeper
-  const showCreator = fullEvidence || procurement || supervisor || finance
+  const showCreator = fullEvidence || finance
   const showDecisionActors = fullEvidence || finance
 
   return omitNullKeys<PurchaseOrderResponseDto>({

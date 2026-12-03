@@ -122,12 +122,12 @@ export class EvidenceControllerImpl extends ControllerBase {
 export const EvidenceController: ControllerMetadata<EvidenceControllerImpl> = {
   route: 'evidence',
   create: services => new EvidenceControllerImpl(services.evidenceService),
-  roles: ['CEO', 'Supervisor', 'Engineer', 'Foreman', 'Storekeeper', 'Procurement Officer', 'Finance Officer', 'Auditor'],
+  roles: ['CEO', 'Contractor', 'Engineer', 'Foreman', 'Storekeeper', 'Finance Officer', 'Auditor'],
   actions: [
     {
       method: 'POST',
       template: '',
-      roles: ['CEO', 'Supervisor', 'Engineer', 'Foreman', 'Storekeeper', 'Procurement Officer', 'Finance Officer'],
+      roles: ['CEO', 'Contractor', 'Engineer', 'Foreman', 'Storekeeper', 'Finance Officer'],
       rateLimit: 'evidence-upload',
       handler: c => c.upload(),
     },

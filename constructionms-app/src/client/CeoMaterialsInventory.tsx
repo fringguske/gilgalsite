@@ -306,7 +306,7 @@ export function CeoMaterialsInventory(props: Props) {
       <div className="ceo-inventory-summary">
         <article><strong>{positions.length}</strong><span>tracked in stock ledger</span></article>
         <article className={positions.some(item => item.status === 'Out of stock') ? 'attention' : ''}><strong>{positions.filter(item => item.status === 'Out of stock').length}</strong><span>out of stock</span></article>
-        <article className={pendingHandovers.length ? 'attention' : ''}><strong>{pendingHandovers.length}</strong><span>handovers waiting for the Foreman</span></article>
+        <article className={pendingHandovers.length ? 'attention' : ''}><strong>{pendingHandovers.length}</strong><span>handovers waiting for the Contractor</span></article>
         <article className={countDifferences.length ? 'attention' : ''}><strong>{countDifferences.length}</strong><span>count differences</span></article>
       </div>
 
@@ -375,10 +375,10 @@ export function CeoMaterialsInventory(props: Props) {
     {tab === 'exceptions' && <section className="ceo-inventory-panel exception-panel">
       <header><h2>Counts & exceptions</h2></header>
       <div className="exception-summary"><span><strong>{pendingHandovers.length}</strong> handovers waiting</span><span><strong>{countDifferences.length}</strong> count differences</span><span><strong>{disputedTransfers.length}</strong> disputed transfers</span></div>
-      <ExceptionList title="Handovers waiting for the Foreman" empty="No handovers are waiting.">
+      <ExceptionList title="Handovers waiting for the Contractor" empty="No handovers are waiting.">
         {pendingHandovers.map(item => <article key={item.id}><div><strong>{item.materialName}</strong><span>{item.projectName} · issued to {item.issuedToName}</span></div><b>{quantity(item.quantityIssued, item.materialUnit)}</b></article>)}
       </ExceptionList>
-      <ExceptionList title="Count differences" empty="No count difference is waiting for the Supervisor.">
+      <ExceptionList title="Count differences" empty="No count difference is waiting for you.">
         {countDifferences.map(item => <article key={item.id}><div><strong>{item.materialName}</strong><span>{item.projectName} · counted by {item.countedByName}</span></div><b>{item.variance > 0 ? '+' : ''}{quantity(item.variance, item.materialUnit)}</b></article>)}
       </ExceptionList>
       <ExceptionList title="Transfer differences" empty="No transfer is disputed.">
@@ -453,7 +453,7 @@ function MaterialStockCard({ position, movements, issues, onMovementClick, onBac
       <span>In transit<strong>{quantity(position.inTransit, position.unit)}</strong></span>
       <span className="total">Total company-controlled quantity<strong>{quantity(position.totalControlled, position.unit)}</strong></span>
     </div>
-    {custody.length > 0 && <section className="ceo-inventory-panel"><header><h2>Site custody</h2></header><div className="custody-list">{custody.map(item => <article key={item.id}><div><strong>{item.issuedToName}</strong><span>{item.projectName}</span></div><b>{quantity(custodyAmount(item), item.materialUnit)}</b><span>{item.status === 'AwaitingConfirmation' ? 'Waiting for Foreman to confirm' : 'Confirmed'}</span></article>)}</div></section>}
+    {custody.length > 0 && <section className="ceo-inventory-panel"><header><h2>Site custody</h2></header><div className="custody-list">{custody.map(item => <article key={item.id}><div><strong>{item.issuedToName}</strong><span>{item.projectName}</span></div><b>{quantity(custodyAmount(item), item.materialUnit)}</b><span>{item.status === 'AwaitingConfirmation' ? 'Waiting for Contractor to confirm' : 'Confirmed'}</span></article>)}</div></section>}
     <section className="ceo-inventory-panel"><header><h2>Material history</h2></header><MovementHistory movements={movements} onMovementClick={onMovementClick}/></section>
   </section>
 }
@@ -488,7 +488,7 @@ function auditEventLabel(item: ControlEvent) {
     'Requisition:TechnicalRevisionRequired': 'Material request returned by Engineer',
     'Requisition:SupervisorApproved': 'Material request approved',
     'Requisition:SupervisorRejected': 'Material request rejected',
-    'Requisition:SupervisorReturnedForRevision': 'Material request returned by Supervisor',
+    'Requisition:SupervisorReturnedForRevision': 'Material request returned for changes',
     'SourcingRound:Created': 'Supplier sourcing opened',
     'SourcingRound:Awarded': 'Supplier quotation awarded',
     'SourcingRound:AwardCancelled': 'Supplier quotation award cancelled',
@@ -506,9 +506,9 @@ function auditEventLabel(item: ControlEvent) {
     'GoodsReceipt:GoodsReceived': 'Delivery received into store',
     'GoodsReceiptTechnicalAcceptance:DeliveryTechnicallyAccepted': 'Engineer accepted delivered material',
     'GoodsReceiptTechnicalAcceptance:DeliveryTechnicallyRejected': 'Engineer rejected delivered material',
-    'MaterialIssue:MaterialIssued': 'Material issued to Foreman',
-    'MaterialIssue:MaterialReceiptConfirmed': 'Foreman confirmed material received',
-    'MaterialIssue:MaterialReceiptDisputed': 'Foreman disputed material received',
+    'MaterialIssue:MaterialIssued': 'Material issued to Contractor',
+    'MaterialIssue:MaterialReceiptConfirmed': 'Contractor confirmed material received',
+    'MaterialIssue:MaterialReceiptDisputed': 'Contractor disputed material received',
     'MaterialUsage:MaterialUsed': 'Material use recorded',
     'MaterialUsage:MaterialWastageRecorded': 'Material wastage recorded',
     'SupplierInvoice:InvoiceCaptured': 'Supplier invoice recorded',

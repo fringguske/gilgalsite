@@ -68,7 +68,7 @@ export class PettyCashService implements IPettyCashService {
     projectId: number | null = null,
     status: string | null = null,
   ): Promise<PaginatedResult<PettyCashRequestResponseDto>> {
-    const actor = await this.requireAnyRoleAsync(actorUserId, actorRole, 'Supervisor', 'Finance Officer', 'CEO', 'Auditor')
+    const actor = await this.requireAnyRoleAsync(actorUserId, actorRole, 'Contractor', 'Finance Officer', 'CEO', 'Auditor')
     const filter = and(
       actor.effectiveRole !== 'CEO' && actor.effectiveRole !== 'Auditor' && !actor.canSwitchRoles
         ? exists(this.db
@@ -99,7 +99,7 @@ export class PettyCashService implements IPettyCashService {
     actorUserId: number,
     actorRole: string,
   ): Promise<PettyCashRequestResponseDto> {
-    await this.requireAnyRoleAsync(actorUserId, actorRole, 'Supervisor')
+    await this.requireAnyRoleAsync(actorUserId, actorRole, 'Contractor')
     const amount = InputNormalizer.positive(request.amount, 'Amount', 18, 2)
     if (dec(amount).gt(PettyCashService.RequestLimit)) {
       throw new ArgumentError(
@@ -310,7 +310,7 @@ export class PettyCashService implements IPettyCashService {
     actorUserId: number,
     actorRole: string,
   ): Promise<PettyCashRequestResponseDto> {
-    await this.requireAnyRoleAsync(actorUserId, actorRole, 'Supervisor')
+    await this.requireAnyRoleAsync(actorUserId, actorRole, 'Contractor')
     const amountReceived = InputNormalizer.positive(request.amountReceived, 'AmountReceived', 18, 2)
     const notes = InputNormalizer.optionalText(request.notes, 'Notes', 500)
     await this.db.transaction(async (tx) => {
@@ -320,7 +320,7 @@ export class PettyCashService implements IPettyCashService {
         throw new InvalidOperationError('Only a recorded petty-cash handover can be confirmed.')
       }
       if (item.requestedByUserId !== actorUserId) {
-        throw new UnauthorizedAccessError('The requesting Supervisor must confirm receipt.')
+        throw new UnauthorizedAccessError('The Contractor who asked for it must confirm receipt.')
       }
       await this.requireProjectAccessAsync(tx, actorUserId, item.projectId)
       if (!dec(amountReceived).eq(disbursement.amount)) {
@@ -371,7 +371,7 @@ export class PettyCashService implements IPettyCashService {
     actorUserId: number,
     actorRole: string,
   ): Promise<PettyCashRequestResponseDto> {
-    await this.requireAnyRoleAsync(actorUserId, actorRole, 'Supervisor')
+    await this.requireAnyRoleAsync(actorUserId, actorRole, 'Contractor')
     const spent = InputNormalizer.nonNegative(request.amountSpent, 'AmountSpent', 18, 2)
     const returned = InputNormalizer.nonNegative(request.amountReturned, 'AmountReturned', 18, 2)
     const evidence = InputNormalizer.requiredText(request.evidenceReference, 'EvidenceReference', 3, 500)
@@ -391,7 +391,7 @@ export class PettyCashService implements IPettyCashService {
         .where(eq(pettyCashReconciliations.pettyCashRequestId, item.id))
       if (item.status !== PettyCashStatuses.Disbursed) throw new InvalidOperationError('Only disbursed petty cash can be reconciled.')
       if (item.requestedByUserId !== actorUserId) {
-        throw new UnauthorizedAccessError('The requesting Supervisor must submit the accountability evidence.')
+        throw new UnauthorizedAccessError('The Contractor who asked for it must submit the receipts.')
       }
       if (disbursement === null) throw new InvalidOperationError('No petty-cash disbursement exists.')
       if (!receiptConfirmation) {

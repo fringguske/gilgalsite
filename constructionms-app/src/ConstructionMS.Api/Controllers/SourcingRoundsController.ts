@@ -69,14 +69,14 @@ export class SourcingRoundsControllerImpl extends ControllerBase {
 export const SourcingRoundsController: ControllerMetadata<SourcingRoundsControllerImpl> = {
   route: 'sourcing-rounds',
   create: services => new SourcingRoundsControllerImpl(services.sourcingService),
-  roles: ['Procurement Officer', 'Supervisor', 'CEO', 'Auditor'],
+  roles: ['Finance Officer', 'CEO', 'Auditor'],
   actions: [
     { method: 'GET', template: '', handler: c => c.getAll() },
     { method: 'GET', template: '{id:int}', handler: c => c.getById() },
-    { method: 'POST', template: '', roles: ['Procurement Officer'], handler: c => c.create() },
-    { method: 'POST', template: '{id:int}/quotes', roles: ['Procurement Officer'], handler: c => c.recordQuote() },
-    { method: 'POST', template: '{id:int}/close', roles: ['Procurement Officer'], handler: c => c.close() },
-    { method: 'POST', template: '{id:int}/cancel', roles: ['Supervisor', 'CEO'], handler: c => c.cancel() },
-    { method: 'POST', template: '{id:int}/reopen', roles: ['Procurement Officer', 'Supervisor', 'CEO'], handler: c => c.reopen() },
+    { method: 'POST', template: '', roles: ['Finance Officer'], handler: c => c.create() },
+    { method: 'POST', template: '{id:int}/quotes', roles: ['Finance Officer'], handler: c => c.recordQuote() },
+    { method: 'POST', template: '{id:int}/close', roles: ['Finance Officer'], handler: c => c.close() },
+    { method: 'POST', template: '{id:int}/cancel', roles: ['CEO'], handler: c => c.cancel() },
+    { method: 'POST', template: '{id:int}/reopen', roles: ['Finance Officer', 'CEO'], handler: c => c.reopen() },
   ],
 }

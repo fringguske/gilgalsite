@@ -8,7 +8,7 @@ import type { IRequisitionWorkflowService } from '@/ConstructionMS.Application/S
 import { ApiResponse } from '../../Common/ApiResponse'
 import { ControllerBase, type ActionResult, type ControllerMetadata } from '../../Common/ControllerBase'
 
-/** Authenticated Foreman -> Engineer -> Supervisor material-request workflow. */
+/** Authenticated Contractor -> CEO material-request workflow. */
 export class RequisitionsControllerImpl extends ControllerBase {
   constructor(private readonly workflow: IRequisitionWorkflowService) { super() }
 
@@ -41,7 +41,7 @@ export class RequisitionsControllerImpl extends ControllerBase {
   }
 
   /**
-   * Creates a bulk store-replenishment request. It requires Supervisor approval,
+   * Creates a bulk store-replenishment request. It requires CEO approval,
    * enters Procurement sourcing, and is never eligible for a foreman issue voucher.
    */
   async createStockReplenishment(): Promise<ActionResult> {

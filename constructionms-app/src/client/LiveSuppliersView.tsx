@@ -56,7 +56,7 @@ export function LiveSuppliersView({ currentUser }: LiveSuppliersViewProps) {
   const [error, setError] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const [blacklistBusyId, setBlacklistBusyId] = useState<number | null>(null)
-  const canAdd = currentUser.role === 'Procurement Officer' || currentUser.role === 'CEO'
+  const canAdd = currentUser.role === 'Finance Officer' || currentUser.role === 'CEO'
 
   useEffect(() => {
     const controller = new AbortController()

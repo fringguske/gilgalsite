@@ -63,14 +63,14 @@ export class PettyCashControllerImpl extends ControllerBase {
 export const PettyCashController: ControllerMetadata<PettyCashControllerImpl> = {
   route: 'finance/petty-cash',
   create: services => new PettyCashControllerImpl(services.pettyCashService),
-  roles: ['Supervisor', 'Finance Officer', 'CEO', 'Auditor'],
+  roles: ['Contractor', 'Finance Officer', 'CEO', 'Auditor'],
   actions: [
     { method: 'GET', template: '', handler: c => c.get() },
-    { method: 'POST', template: '', roles: ['Supervisor'], handler: c => c.create() },
+    { method: 'POST', template: '', roles: ['Contractor'], handler: c => c.create() },
     { method: 'POST', template: '{id:long}/decision', roles: ['Finance Officer'], handler: c => c.decide() },
     { method: 'POST', template: '{id:long}/disburse', roles: ['Finance Officer'], handler: c => c.disburse() },
-    { method: 'POST', template: '{id:long}/receipt-confirmation', roles: ['Supervisor'], handler: c => c.confirmReceipt() },
-    { method: 'POST', template: '{id:long}/reconciliation', roles: ['Supervisor'], handler: c => c.reconcile() },
+    { method: 'POST', template: '{id:long}/receipt-confirmation', roles: ['Contractor'], handler: c => c.confirmReceipt() },
+    { method: 'POST', template: '{id:long}/reconciliation', roles: ['Contractor'], handler: c => c.reconcile() },
     { method: 'POST', template: '{id:long}/reconciliation-decision', roles: ['Finance Officer'], handler: c => c.reviewReconciliation() },
   ],
 }

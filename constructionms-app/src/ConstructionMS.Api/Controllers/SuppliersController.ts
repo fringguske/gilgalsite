@@ -96,11 +96,11 @@ function toSummary(supplier: SupplierResponseDto): SupplierSummaryResponseDto {
 export const SuppliersController: ControllerMetadata<SuppliersControllerImpl> = {
   route: 'suppliers',
   create: services => new SuppliersControllerImpl(services.supplierService),
-  roles: ['Procurement Officer', 'Finance Officer', 'CEO', 'Auditor'],
+  roles: ['Finance Officer', 'CEO', 'Auditor'],
   actions: [
     { method: 'GET', template: '', handler: c => c.getAll() },
     { method: 'GET', template: '{id:int}', handler: c => c.getById() },
-    { method: 'POST', template: '', roles: ['Procurement Officer', 'CEO'], handler: c => c.create() },
+    { method: 'POST', template: '', roles: ['Finance Officer', 'CEO'], handler: c => c.create() },
     { method: 'PUT', template: '{id:int}', roles: ['CEO'], handler: c => c.update() },
     { method: 'PATCH', template: '{id:int}/blacklist', roles: ['CEO'], handler: c => c.setBlacklistStatus() },
   ],

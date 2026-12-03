@@ -25,8 +25,10 @@ import { ControlEventWriter } from '../ControlEventWriter'
 type CatalogRequestRow = typeof materialCatalogRequests.$inferSelect
 
 const ForemanRole = 'Foreman'
-const ProcurementRole = 'Procurement Officer'
-const ReadRoles = [ForemanRole, ProcurementRole, 'CEO', 'Auditor']
+const ContractorRole = 'Contractor'
+/** The Finance Officer, who now does the buying, adds new materials to the catalog. */
+const ProcurementRole = 'Finance Officer'
+const ReadRoles = [ContractorRole, ForemanRole, ProcurementRole, 'CEO', 'Auditor']
 const AllowedStatuses = [
   MaterialCatalogRequestStatuses.Pending,
   MaterialCatalogRequestStatuses.Approved,
@@ -65,7 +67,7 @@ export class MaterialCatalogRequestService implements IMaterialCatalogRequestSer
     const normalizedStatus = normalizeStatus(status)
 
     const conditions: (SQL | undefined)[] = []
-    if (actor.effectiveRole === ForemanRole) {
+    if (actor.effectiveRole === ForemanRole || actor.effectiveRole === ContractorRole) {
       conditions.push(eq(materialCatalogRequests.submittedByUserId, actor.userId))
     } else if (actor.effectiveRole === ProcurementRole && !actor.canSwitchRoles) {
       conditions.push(exists(
@@ -109,7 +111,7 @@ export class MaterialCatalogRequestService implements IMaterialCatalogRequestSer
     actorUserId: number,
     actorRole: string,
   ): Promise<MaterialCatalogRequestResponseDto> {
-    const actor = await this.requireRoleAsync(actorUserId, actorRole, [ForemanRole])
+    const actor = await this.requireRoleAsync(actorUserId, actorRole, [ContractorRole, ForemanRole])
     const projectId = InputNormalizer.positiveInt(request.projectId, 'ProjectId')
     const name = InputNormalizer.requiredText(request.name, 'Name', 2, 150)
     const category = InputNormalizer.optionalText(request.category, 'Category', 100)

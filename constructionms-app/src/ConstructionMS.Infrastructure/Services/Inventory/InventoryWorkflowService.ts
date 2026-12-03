@@ -123,7 +123,7 @@ export class InventoryWorkflowService implements IInventoryWorkflowService {
     actorRole: string,
     projectId: number | null = null,
   ): Promise<PaginatedResult<GoodsReceiptResponseDto>> {
-    await this.requireAnyRoleAsync(actorUserId, actorRole, 'Storekeeper', 'Procurement Officer', 'Finance Officer', 'CEO', 'Auditor')
+    await this.requireAnyRoleAsync(actorUserId, actorRole, 'Storekeeper', 'Finance Officer', 'CEO', 'Auditor')
     const filter = and(
       await this.projectScope(actorUserId, actorRole, goodsReceipts.projectId),
       projectId !== null ? eq(goodsReceipts.projectId, projectId) : undefined)
@@ -422,7 +422,7 @@ export class InventoryWorkflowService implements IInventoryWorkflowService {
     projectId: number | null = null,
   ): Promise<PaginatedResult<StockBalanceResponseDto>> {
     await this.requireAnyRoleAsync(actorUserId, actorRole,
-      'Storekeeper', 'Foreman', 'Supervisor', 'Engineer', 'Finance Officer', 'CEO', 'Auditor')
+      'Storekeeper', 'Contractor', 'Foreman', 'Engineer', 'Finance Officer', 'CEO', 'Auditor')
     const filter = and(
       await this.projectScope(actorUserId, actorRole, stockBalances.projectId),
       projectId !== null ? eq(stockBalances.projectId, projectId) : undefined)
@@ -466,7 +466,7 @@ export class InventoryWorkflowService implements IInventoryWorkflowService {
     projectId: number | null = null,
     materialId: number | null = null,
   ): Promise<PaginatedResult<StockLedgerEntryResponseDto>> {
-    await this.requireAnyRoleAsync(actorUserId, actorRole, 'Storekeeper', 'Supervisor', 'Finance Officer', 'CEO', 'Auditor')
+    await this.requireAnyRoleAsync(actorUserId, actorRole, 'Storekeeper', 'Finance Officer', 'CEO', 'Auditor')
     const filter = and(
       await this.projectScope(actorUserId, actorRole, stockLedgerEntries.projectId),
       projectId !== null ? eq(stockLedgerEntries.projectId, projectId) : undefined,
@@ -516,13 +516,13 @@ export class InventoryWorkflowService implements IInventoryWorkflowService {
     projectId: number | null = null,
   ): Promise<PaginatedResult<MaterialIssueResponseDto>> {
     await this.requireAnyRoleAsync(actorUserId, actorRole,
-      'Storekeeper', 'Foreman', 'Supervisor', 'Engineer', 'Finance Officer', 'CEO', 'Auditor')
+      'Storekeeper', 'Contractor', 'Foreman', 'Engineer', 'Finance Officer', 'CEO', 'Auditor')
     const canVerifyAllProjects = await this.canVerifyAllProjectsAsync(actorUserId)
     const filter = and(
       actorRole !== 'CEO' && actorRole !== 'Auditor' && !canVerifyAllProjects
         ? assignmentExists(this.db, actorUserId, materialIssues.projectId)
         : undefined,
-      actorRole === 'Foreman' && !canVerifyAllProjects ? eq(materialIssues.issuedToUserId, actorUserId) : undefined,
+      (actorRole === 'Foreman' || actorRole === 'Contractor') && !canVerifyAllProjects ? eq(materialIssues.issuedToUserId, actorUserId) : undefined,
       projectId !== null ? eq(materialIssues.projectId, projectId) : undefined)
     const pagination = Pagination.normalize(page, pageSize)
     const total = await countRows(this.db.select({ value: count() }).from(materialIssues).where(filter))
@@ -617,7 +617,7 @@ export class InventoryWorkflowService implements IInventoryWorkflowService {
     actorUserId: number,
     actorRole: string,
   ): Promise<MaterialIssueResponseDto> {
-    await this.requireRoleAsync(actorUserId, actorRole, 'Foreman')
+    await this.requireAnyRoleAsync(actorUserId, actorRole, 'Contractor', 'Foreman')
     const received = InputNormalizer.nonNegative(request.receivedQuantity, 'ReceivedQuantity', 18, 3)
     const notes = InputNormalizer.optionalText(request.notes, 'Notes', 1_000)
     await this.db.transaction(async (tx) => {
@@ -670,7 +670,7 @@ export class InventoryWorkflowService implements IInventoryWorkflowService {
     actorUserId: number,
     actorRole: string,
   ): Promise<MaterialIssueResponseDto> {
-    await this.requireRoleAsync(actorUserId, actorRole, 'Foreman')
+    await this.requireAnyRoleAsync(actorUserId, actorRole, 'Contractor', 'Foreman')
     const type = InputNormalizer.requiredText(request.usageType, 'UsageType', 1, 20)
     if (type !== 'Used' && type !== 'Wastage') throw new ArgumentError('Usage type must be Used or Wastage.')
     const quantity = InputNormalizer.positive(request.quantity, 'Quantity', 18, 3)
@@ -770,7 +770,7 @@ export class InventoryWorkflowService implements IInventoryWorkflowService {
     actorUserId: number,
     actorRole: string,
   ): Promise<PaginatedResult<StockTransferResponseDto>> {
-    await this.requireAnyRoleAsync(actorUserId, actorRole, 'Storekeeper', 'Supervisor', 'CEO', 'Auditor')
+    await this.requireAnyRoleAsync(actorUserId, actorRole, 'Storekeeper', 'Contractor', 'CEO', 'Auditor')
     const filter = actorRole !== 'CEO' && actorRole !== 'Auditor' && !await this.canVerifyAllProjectsAsync(actorUserId)
       ? exists(this.db
         .select({ one: sql`1` })
@@ -797,7 +797,7 @@ export class InventoryWorkflowService implements IInventoryWorkflowService {
     actorUserId: number,
     actorRole: string,
   ): Promise<StockTransferResponseDto> {
-    await this.requireRoleAsync(actorUserId, actorRole, 'Supervisor')
+    await this.requireRoleAsync(actorUserId, actorRole, 'Contractor')
     if (request.fromProjectId === request.toProjectId) {
       throw new ArgumentError('Sending and receiving projects must differ.')
     }
@@ -1028,7 +1028,7 @@ export class InventoryWorkflowService implements IInventoryWorkflowService {
     actorUserId: number,
     actorRole: string,
   ): Promise<PaginatedResult<StockCountResponseDto>> {
-    await this.requireAnyRoleAsync(actorUserId, actorRole, 'Storekeeper', 'Supervisor', 'CEO', 'Auditor')
+    await this.requireAnyRoleAsync(actorUserId, actorRole, 'Storekeeper', 'CEO', 'Auditor')
     const filter = await this.projectScope(actorUserId, actorRole, stockCounts.projectId)
     const pagination = Pagination.normalize(page, pageSize)
     const total = await countRows(this.db.select({ value: count() }).from(stockCounts).where(filter))
@@ -1105,7 +1105,7 @@ export class InventoryWorkflowService implements IInventoryWorkflowService {
     actorUserId: number,
     actorRole: string,
   ): Promise<StockCountResponseDto> {
-    await this.requireRoleAsync(actorUserId, actorRole, 'Supervisor')
+    await this.requireRoleAsync(actorUserId, actorRole, 'CEO')
     const notes = InputNormalizer.requiredText(request.notes, 'Notes', 3, 1_000)
     await this.db.transaction(async (tx) => {
       const stockCount = singleOrDefault(await tx.select().from(stockCounts).where(eq(stockCounts.id, id)).limit(2))
@@ -1183,8 +1183,10 @@ export class InventoryWorkflowService implements IInventoryWorkflowService {
     if (!assignment) throw new UnauthorizedAccessError('You are not assigned to this project.')
   }
 
+  /** The CEO approves and pays for every building, so he is not limited to project assignments. */
   private async canVerifyAllProjectsAsync(userId: number): Promise<boolean> {
-    return (await this.roles.resolveAsync(userId))?.canSwitchRoles === true
+    const actor = await this.roles.resolveAsync(userId)
+    return actor?.canSwitchRoles === true || actor?.effectiveRole === 'CEO'
   }
 
   /** `actorRole is not ("CEO" or "Auditor") && !CanVerifyAllProjects` → active assignment to the row's project. */

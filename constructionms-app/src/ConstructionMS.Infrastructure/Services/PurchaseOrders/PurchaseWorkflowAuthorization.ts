@@ -11,8 +11,6 @@ function equalsIgnoreCase(a: string, b: string): boolean {
 
 export const PurchaseWorkflowAuthorization = Object.freeze({
   ChiefExecutive: 'CEO',
-  Supervisor: 'Supervisor',
-  ProcurementOfficer: 'Procurement Officer',
   Storekeeper: 'Storekeeper',
   FinanceOfficer: 'Finance Officer',
   Auditor: 'Auditor',

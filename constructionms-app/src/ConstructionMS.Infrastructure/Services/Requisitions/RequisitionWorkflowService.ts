@@ -35,10 +35,12 @@ import { loadRequisitionProgressAsync, type ProgressVisibility } from './Requisi
 type RequisitionRow = typeof requisitions.$inferSelect
 
 const ForemanRole = 'Foreman'
+const ContractorRole = 'Contractor'
 const StorekeeperRole = 'Storekeeper'
 const EngineerRole = 'Engineer'
-const SupervisorRole = 'Supervisor'
 const CeoRole = 'CEO'
+/** The Contractor raises site requests; a Foreman still can. */
+const RequesterRoles: readonly string[] = [ContractorRole, ForemanRole]
 const AuditorRole = 'Auditor'
 /** Store restock requests carry no reason of their own; this fills the required purpose. */
 const StoreRestockPurpose = 'Restock the project store'
@@ -49,9 +51,9 @@ const ReadRoles: ReadonlySet<string> = new Set([
   CeoRole,
   AuditorRole,
   ForemanRole,
+  ContractorRole,
   EngineerRole,
-  SupervisorRole,
-  'Procurement Officer',
+  'Finance Officer',
   StorekeeperRole,
 ])
 
@@ -113,8 +115,8 @@ interface ApprovalEventInsert {
 }
 
 /**
- * Implements the authenticated Foreman -> Supervisor requisition path (the Engineer
- * technical check step is bypassed so requests go straight to the Supervisor decision).
+ * Implements the authenticated Contractor -> CEO requisition path (no Engineer check: requests go
+ * straight to the CEO for approval).
  * Actor IDs are supplied by the API from authentication claims and then verified
  * again against the database role and active project assignment.
  */
@@ -198,7 +200,7 @@ export class RequisitionWorkflowService implements IRequisitionWorkflowService {
     actorUserId: number,
     request: CreateRequisitionV1RequestDto,
   ): Promise<OperationResult<RequisitionWorkflowResponseDto>> {
-    const actorResult = await this.requireActorAsync(actorUserId, ForemanRole)
+    const actorResult = await this.requireActorAsync(actorUserId, ...RequesterRoles)
     if (!actorResult.succeeded) {
       return failure(actorResult.errorKind, actorResult.error!)
     }
@@ -383,7 +385,7 @@ export class RequisitionWorkflowService implements IRequisitionWorkflowService {
     requisitionId: number,
     request: UpdateRequisitionV1RequestDto,
   ): Promise<OperationResult<RequisitionWorkflowResponseDto>> {
-    const actorResult = await this.requireActorAsync(actorUserId, ForemanRole)
+    const actorResult = await this.requireActorAsync(actorUserId, ...RequesterRoles)
     if (!actorResult.succeeded) {
       return failure(actorResult.errorKind, actorResult.error!)
     }
@@ -573,7 +575,7 @@ export class RequisitionWorkflowService implements IRequisitionWorkflowService {
     requisitionId: number,
     request: SupervisorDecisionRequestDto,
   ): Promise<OperationResult<RequisitionWorkflowResponseDto>> {
-    const actorResult = await this.requireActorAsync(actorUserId, SupervisorRole)
+    const actorResult = await this.requireActorAsync(actorUserId, CeoRole)
     if (!actorResult.succeeded) {
       return failure(actorResult.errorKind, actorResult.error!)
     }
@@ -594,7 +596,7 @@ export class RequisitionWorkflowService implements IRequisitionWorkflowService {
     }
 
     // Legacy SiteUse rows created before the Engineer check was removed may still sit in
-    // AwaitingTechnicalCheck; the Supervisor can decide them directly, so accept either status.
+    // AwaitingTechnicalCheck; the CEO can decide them directly, so accept either status.
     const requiredStatus = requisition.status === RequisitionWorkflowStates.AwaitingTechnicalCheck
       ? RequisitionWorkflowStates.AwaitingTechnicalCheck
       : RequisitionWorkflowStates.AwaitingSupervisorDecision
@@ -615,7 +617,7 @@ export class RequisitionWorkflowService implements IRequisitionWorkflowService {
     }
 
     if (actorUserId === requisition.requestedByUserId) {
-      return failure(OperationErrorKind.Forbidden, 'The requester and the supervisor must be different users.')
+      return failure(OperationErrorKind.Forbidden, 'The person who raised a request cannot approve it.')
     }
 
     const toStatus = decision === 'Approve'
@@ -683,21 +685,21 @@ export class RequisitionWorkflowService implements IRequisitionWorkflowService {
       conditions.push(eq(requisitions.requestType, RequisitionTypes.SiteUse))
     }
 
-    if (actor.role === ForemanRole) {
+    if (actor.role === ForemanRole || actor.role === ContractorRole) {
       conditions.push(eq(requisitions.requestedByUserId, actor.userId))
     }
 
     return conditions
   }
 
-  private async requireActorAsync(actorUserId: number, requiredRole: string): Promise<OperationResult<ActorContext>> {
+  private async requireActorAsync(actorUserId: number, ...allowedRoles: string[]): Promise<OperationResult<ActorContext>> {
     const actor = await this.getActorAsync(actorUserId)
     if (actor === null) {
       return failure(OperationErrorKind.Forbidden, 'The authenticated user is inactive or does not exist.')
     }
 
-    return actor.role !== requiredRole
-      ? failure(OperationErrorKind.Forbidden, `Only an active ${requiredRole} may perform this action.`)
+    return !allowedRoles.includes(actor.role)
+      ? failure(OperationErrorKind.Forbidden, `Only an active ${allowedRoles[0]} may perform this action.`)
       : OperationResult.success(actor)
   }
 
@@ -710,7 +712,7 @@ export class RequisitionWorkflowService implements IRequisitionWorkflowService {
 
   private async hasProjectAccessAsync(actorUserId: number, projectId: number): Promise<boolean> {
     const actor = await this.actorRoleResolver.resolveAsync(actorUserId)
-    if (actor?.canSwitchRoles === true) {
+    if (actor?.canSwitchRoles === true || actor?.effectiveRole === CeoRole) {
       return true
     }
 
@@ -1019,7 +1021,7 @@ function canReadFullHistory(role: string): boolean {
 function progressVisibility(role: string): ProgressVisibility {
   return {
     names: canReadFullHistory(role),
-    notes: canReadFullHistory(role) || role === ForemanRole || role === EngineerRole || role === SupervisorRole,
+    notes: canReadFullHistory(role) || role === ForemanRole || role === EngineerRole || role === ContractorRole,
   }
 }
 
@@ -1032,10 +1034,10 @@ function toDto(
   const latestCheck = loaded.technicalChecks.reduce<LoadedRequisition['technicalChecks'][number] | null>(
     (latest, check) => (latest === null || check.id > latest.id ? check : latest), null)
   const includeHistory = canReadFullHistory(actorRole)
-  const operationalReader = actorRole === ForemanRole || actorRole === EngineerRole || actorRole === SupervisorRole
+  const operationalReader = actorRole === ForemanRole || actorRole === EngineerRole || actorRole === ContractorRole
   const includeRequester = includeHistory || operationalReader
   const includeTechnicalDetails = includeHistory || operationalReader
-  const includeTechnicalIdentity = includeHistory || actorRole === EngineerRole || actorRole === SupervisorRole
+  const includeTechnicalIdentity = includeHistory || actorRole === EngineerRole || actorRole === ContractorRole
 
   return {
     id: requisition.id,

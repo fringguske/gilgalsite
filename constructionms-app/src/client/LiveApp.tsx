@@ -55,12 +55,13 @@ const roleNavigation: Record<ConstructionRole, readonly NavItem[]> = {
     materialHistoryNav,
     { to: '/audit', label: 'Records & audit', glyph: 'AU' },
   ],
-  Supervisor: [
+  Contractor: [
     { to: '/', label: 'Overview', glyph: 'OV' },
     { to: '/tasks', label: 'My work', glyph: 'TK' },
-    { to: '/projects', label: 'Projects', glyph: 'PR' },
-    { to: '/requisitions', label: 'Materials', glyph: 'MR', activePaths: ['/sourcing', '/purchase-orders', '/inventory', '/opening-positions', '/custody-close-out', '/material-history'] },
-    { to: '/finance', label: 'Money', glyph: 'PA', activePaths: ['/petty-cash'] },
+    { to: '/requisitions', label: 'Requests', glyph: 'MR' },
+    { to: '/inventory', label: 'My materials', glyph: 'MI' },
+    { to: '/petty-cash', label: 'Petty cash', glyph: 'PC' },
+    materialHistoryNav,
   ],
   Engineer: [
     { to: '/', label: 'Overview', glyph: 'OV' },
@@ -79,17 +80,11 @@ const roleNavigation: Record<ConstructionRole, readonly NavItem[]> = {
     { to: '/tasks', label: 'My work', glyph: 'TK' },
     { to: '/inventory', label: 'Store', glyph: 'ST', activePaths: ['/purchase-orders', '/opening-positions', '/requisitions', '/material-history'] },
   ],
-  'Procurement Officer': [
-    { to: '/', label: 'Overview', glyph: 'OV' },
-    { to: '/tasks', label: 'My work', glyph: 'TK' },
-    { to: '/sourcing', label: 'Buying', glyph: 'SO', activePaths: ['/purchase-orders', '/suppliers', '/requisitions'] },
-    { to: '/finance', label: 'Supplier invoices', glyph: 'IN' },
-  ],
   'Finance Officer': [
     { to: '/', label: 'Overview', glyph: 'OV' },
     { to: '/tasks', label: 'My work', glyph: 'TK' },
-    { to: '/suppliers', label: 'Suppliers', glyph: 'SU' },
-    { to: '/finance', label: 'Supplier payments', glyph: 'IN', activePaths: ['/purchase-orders', '/inventory'] },
+    { to: '/sourcing', label: 'Buying', glyph: 'SO', activePaths: ['/purchase-orders', '/suppliers', '/requisitions'] },
+    { to: '/finance', label: 'Supplier payments', glyph: 'IN', activePaths: ['/inventory'] },
     { to: '/petty-cash', label: 'Petty cash', glyph: 'PC' },
     materialHistoryNav,
     { to: '/cash-book', label: 'Cash book', glyph: 'CB' },
@@ -106,20 +101,19 @@ const roleNavigation: Record<ConstructionRole, readonly NavItem[]> = {
 }
 
 const additionalRoleRoutes: Partial<Record<ConstructionRole, readonly string[]>> = {
-  'Procurement Officer': ['/purchase-orders', '/suppliers', '/requisitions'],
   CEO: [
     '/requisitions',
     '/sourcing',
     '/suppliers',
     '/purchase-orders',
     '/opening-positions',
+    '/custody-close-out',
     '/petty-cash',
     '/period-close',
   ],
-  Supervisor: ['/sourcing', '/purchase-orders', '/inventory', '/opening-positions', '/custody-close-out', '/petty-cash', '/material-history'],
   Engineer: ['/delivery-checks'],
   Storekeeper: ['/purchase-orders', '/opening-positions', '/requisitions', '/material-history'],
-  'Finance Officer': ['/purchase-orders', '/inventory', '/opening-positions'],
+  'Finance Officer': ['/purchase-orders', '/suppliers', '/requisitions', '/inventory', '/opening-positions'],
   Auditor: [
     '/requisitions',
     '/sourcing',
@@ -149,37 +143,17 @@ const roleContextSections: Partial<Record<ConstructionRole, readonly ContextSect
     links: [
       { to: '/finance', label: 'Summary' },
       { to: '/finance?section=invoices', label: 'Supplier invoices' },
+      { to: '/finance?section=authorized', label: 'Ready to pay' },
       { to: '/finance?section=executed', label: 'Executed payments' },
       { to: '/petty-cash', label: 'Petty cash' },
     ],
   }, {
-    paths: ['/tasks', '/opening-positions', '/period-close'],
+    paths: ['/tasks', '/opening-positions', '/period-close', '/custody-close-out'],
     label: 'My decisions',
     links: [
       { to: '/tasks', label: 'Waiting decisions' },
       { to: '/opening-positions', label: 'Starting balances' },
-    ],
-  }],
-  Supervisor: [{
-    paths: ['/requisitions', '/sourcing', '/purchase-orders', '/inventory', '/opening-positions', '/custody-close-out', '/material-history'],
-    label: 'Materials',
-    links: [
-      { to: '/requisitions', label: 'Requests' },
-      { to: '/purchase-orders', label: 'Orders' },
-      { to: '/inventory', label: 'Stock controls' },
-      { to: '/inventory?section=stock', label: 'Current stock' },
-      { to: '/inventory?section=movements', label: 'Movements' },
-      { to: '/opening-positions', label: 'Opening stock' },
-      { to: '/material-history', label: 'Material history' },
       { to: '/custody-close-out', label: 'Handover differences' },
-    ],
-  }, {
-    paths: ['/finance', '/petty-cash'],
-    label: 'Money',
-    links: [
-      { to: '/finance', label: 'Supplier payments' },
-      { to: '/finance?section=executed', label: 'Executed payments' },
-      { to: '/petty-cash', label: 'Petty cash' },
     ],
   }],
   Storekeeper: [{
@@ -196,11 +170,19 @@ const roleContextSections: Partial<Record<ConstructionRole, readonly ContextSect
     ],
   }],
   'Finance Officer': [{
-    paths: ['/suppliers', '/finance', '/purchase-orders', '/inventory'],
+    paths: ['/sourcing', '/purchase-orders', '/suppliers', '/requisitions'],
+    label: 'Buying',
+    links: [
+      { to: '/sourcing', label: 'To order' },
+      { to: '/purchase-orders', label: 'Purchase orders' },
+      { to: '/suppliers', label: 'Suppliers' },
+      { to: '/sourcing?section=catalog', label: 'Material catalog' },
+      { to: '/requisitions', label: 'Request tracker' },
+    ],
+  }, {
+    paths: ['/finance', '/inventory'],
     label: 'Supplier payments',
     links: [
-      { to: '/suppliers', label: 'Suppliers' },
-      { to: '/purchase-orders', label: 'Purchase orders' },
       { to: '/inventory', label: 'Delivery records' },
       { to: '/finance', label: 'Supplier invoices' },
       { to: '/finance?section=authorized', label: 'Payments ready' },
@@ -212,17 +194,6 @@ const roleContextSections: Partial<Record<ConstructionRole, readonly ContextSect
     links: [
       { to: '/projects', label: 'Project budgets' },
       { to: '/opening-positions', label: 'Opening cash' },
-    ],
-  }],
-  'Procurement Officer': [{
-    paths: ['/sourcing', '/purchase-orders', '/suppliers', '/requisitions'],
-    label: 'Buying',
-    links: [
-      { to: '/sourcing', label: 'To order' },
-      { to: '/purchase-orders', label: 'Purchase orders' },
-      { to: '/suppliers', label: 'Suppliers' },
-      { to: '/sourcing?section=catalog', label: 'Material catalog' },
-      { to: '/requisitions', label: 'Request tracker' },
     ],
   }],
   Auditor: [{
@@ -408,10 +379,10 @@ function notificationTarget(item: AppNotification, role: ConstructionRole) {
   if (role === 'Finance Officer' && item.taskType === 'InvoiceMatch' && path === '/finance') {
     return '/finance?view=all'
   }
-  if (role === 'Foreman' && item.taskType === 'RequisitionRevision' && path === '/requisitions') {
+  if ((role === 'Foreman' || role === 'Contractor') && item.taskType === 'RequisitionRevision' && path === '/requisitions') {
     return '/requisitions?view=action'
   }
-  if (role === 'Procurement Officer') {
+  if (role === 'Finance Officer') {
     if (item.taskType === 'MaterialCatalogReview') return '/sourcing?section=catalog'
     if (item.taskType === 'OpenSourcing' && path === '/sourcing') return '/sourcing'
     if ((item.taskType === 'SubmitPurchaseOrder' || item.taskType === 'IssuePurchaseOrder') && path === '/purchase-orders') {
@@ -533,7 +504,7 @@ function Shell({ currentUser, onLogout, onRoleChanged, onUserChanged, onCredenti
 
   const showEmailPrompt = currentUser.emailVerificationEnabled && !currentUser.emailVerified && !emailPromptDismissed
 
-  const readableOperationalRole = ['Administrator', 'Finance Officer', 'Foreman', 'Engineer', 'Supervisor', 'Storekeeper', 'Procurement Officer', 'Auditor'].includes(currentUser.role)
+  const readableOperationalRole = ['Administrator', 'Finance Officer', 'Foreman', 'Engineer', 'Contractor', 'Storekeeper', 'Auditor'].includes(currentUser.role)
 
   return <div className={`live-shell${readableOperationalRole ? ' simplified-role-workspace' : ''}`}>
     <aside className={`live-sidebar ${navOpen ? 'open' : ''}`}>

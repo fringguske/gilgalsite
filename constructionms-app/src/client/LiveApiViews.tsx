@@ -170,9 +170,9 @@ function initials(name: string): string {
 
 function statusLabel(status: RequisitionStatus): string {
   const labels: Record<RequisitionStatus, string> = {
-    AwaitingTechnicalCheck: 'Waiting for Supervisor',
-    AwaitingSupervisorDecision: 'Waiting for Supervisor',
-    ReturnedForRevision: 'Waiting for Foreman',
+    AwaitingTechnicalCheck: 'Waiting for CEO',
+    AwaitingSupervisorDecision: 'Waiting for CEO',
+    ReturnedForRevision: 'Waiting for Contractor',
     Approved: 'Approved',
     Rejected: 'Rejected',
   }
@@ -243,11 +243,10 @@ function dashboardActions(role: CurrentUser['role']): DashboardAction[] {
         { destination: 'projects', label: 'Projects', detail: 'Open progress and controlled budgets', count: 'visibleProjectCount', countLabel: 'projects visible' },
         { destination: 'audit', label: 'Complete chain', detail: 'Trace material and cash from source to close', count: null },
       ]
-    case 'Supervisor':
+    case 'Contractor':
       return [
-        { destination: 'requisitions', label: 'Material decisions', detail: 'Approve foreman requests directly', count: 'pendingRequisitionCount', countLabel: 'requests in progress' },
-        { destination: 'inventory', label: 'Stock checks', detail: 'Review independent physical-count differences', count: 'pendingStockCountReviewCount', countLabel: 'waiting for review' },
-        { destination: 'projects', label: 'Projects', detail: 'Review progress and commitments', count: 'visibleProjectCount', countLabel: 'projects visible' },
+        { destination: 'requisitions', label: 'Material requests', detail: 'Create or revise a site request', count: 'pendingRequisitionCount', countLabel: 'requests in progress' },
+        { destination: 'inventory', label: 'Materials with me', detail: 'Confirm, use and report wastage', count: 'pendingMaterialConfirmationCount', countLabel: 'issues to confirm' },
       ]
     case 'Engineer':
       return [
@@ -258,11 +257,6 @@ function dashboardActions(role: CurrentUser['role']): DashboardAction[] {
         { destination: 'requisitions', label: 'Material requests', detail: 'Create or revise a site request', count: 'pendingRequisitionCount', countLabel: 'requests in progress' },
         { destination: 'inventory', label: 'Materials with me', detail: 'Confirm, use and report wastage', count: 'pendingMaterialConfirmationCount', countLabel: 'issues to confirm' },
       ]
-    case 'Procurement Officer':
-      return [
-        { destination: 'sourcing', label: 'Supplier sourcing', detail: 'Collect quotes for approved needs', count: 'approvedRequisitionCount', countLabel: 'approved requests' },
-        { destination: 'finance', label: 'Supplier invoices', detail: 'Capture invoices only after Stores receives goods', count: 'pendingInvoiceCaptureCount', countLabel: 'ready for invoice' },
-      ]
     case 'Storekeeper':
       return [
         { destination: 'purchase-orders', label: 'Expected deliveries', detail: 'See issued orders awaiting goods', count: 'pendingGoodsReceiptCount', countLabel: 'orders not fully received' },
@@ -270,6 +264,8 @@ function dashboardActions(role: CurrentUser['role']): DashboardAction[] {
       ]
     case 'Finance Officer':
       return [
+        { destination: 'sourcing', label: 'To order', detail: 'Order approved requests from a supplier', count: 'approvedRequisitionCount', countLabel: 'approved requests' },
+        { destination: 'finance', label: 'Supplier invoices', detail: 'Record invoices once Stores receives the goods', count: 'pendingInvoiceCaptureCount', countLabel: 'ready for invoice' },
         { destination: 'finance', label: 'Invoice matching', detail: 'Match invoice, order and received goods', count: 'pendingInvoiceReviewCount', countLabel: 'waiting for review' },
         { destination: 'finance', label: 'Ready to pay', detail: 'Record payments for matched invoices', count: 'pendingPaymentCount', countLabel: 'payments waiting' },
       ]
@@ -289,24 +285,21 @@ function dashboardSummary(role: CurrentUser['role'], dashboard: DashboardRespons
     case 'CEO':
       return [projects,
         { label: 'Requests moving', value: dashboard.pendingRequisitionCount, detail: 'Still inside the controlled work chain.', tone: 'pending' },
-        { label: 'Money exceptions', value: dashboard.pendingCeoDecisionCount, detail: 'High-value decisions waiting for you.', tone: 'approved' }]
+        { label: 'Payments to approve', value: dashboard.pendingCeoDecisionCount, detail: 'Supplier invoices waiting for your approval.', tone: 'approved' }]
     case 'Auditor':
       return [projects,
         { label: 'Requests moving', value: dashboard.pendingRequisitionCount, detail: 'Still inside the controlled work chain.', tone: 'pending' },
         { label: 'Payments recorded', value: dashboard.completedPaymentCount, detail: 'Completed payments with system receipts.', tone: 'approved' }]
-    case 'Supervisor':
+    case 'Contractor':
       return [projects,
-        { label: 'Requests moving', value: dashboard.pendingRequisitionCount, detail: 'Requests not yet finally decided.', tone: 'pending' }]
+        { label: 'My requests moving', value: dashboard.pendingRequisitionCount, detail: 'Not yet through the full approval chain.', tone: 'pending' },
+        { label: 'Issues to confirm', value: dashboard.pendingMaterialConfirmationCount, detail: 'Store issues awaiting your receipt check.', tone: 'approved' }]
     case 'Engineer':
       return [projects]
     case 'Foreman':
       return [projects,
         { label: 'My requests moving', value: dashboard.pendingRequisitionCount, detail: 'Not yet through the full approval chain.', tone: 'pending' },
         { label: 'Issues to confirm', value: dashboard.pendingMaterialConfirmationCount, detail: 'Store issues awaiting your receipt check.', tone: 'approved' }]
-    case 'Procurement Officer':
-      return [projects,
-        { label: 'Approved needs', value: dashboard.approvedRequisitionCount, detail: 'Available for controlled sourcing.', tone: 'pending' },
-        { label: 'Invoices to capture', value: dashboard.pendingInvoiceCaptureCount, detail: 'Goods received with no active invoice.', tone: 'approved' }]
     case 'Storekeeper':
       return [projects,
         { label: 'Deliveries expected', value: dashboard.pendingGoodsReceiptCount, detail: 'Issued orders not fully received.', tone: 'pending' },
@@ -363,7 +356,7 @@ export function PublicLandingView({ onSignIn, onRequestAccess }: PublicLandingVi
         <div className="lav-public-scope" aria-label="System areas">
           <div><strong>Projects</strong></div>
           <div><strong>Materials</strong></div>
-          <div><strong>Procurement</strong></div>
+          <div><strong>Buying</strong></div>
           <div><strong>Finance and audit</strong></div>
         </div>
       </section>
@@ -622,7 +615,7 @@ export function LiveLoginView({ onAuthenticated, onBack, initialMode = 'signin' 
 
 export function LiveDashboardView(props: LiveDashboardViewProps) {
   if (props.currentUser.role === 'CEO') return <CeoOverview currentUser={props.currentUser}/>
-  if (['Administrator', 'Finance Officer', 'Foreman', 'Engineer', 'Supervisor', 'Storekeeper', 'Procurement Officer', 'Auditor'].includes(props.currentUser.role)) {
+  if (['Administrator', 'Finance Officer', 'Foreman', 'Engineer', 'Contractor', 'Storekeeper', 'Auditor'].includes(props.currentUser.role)) {
     return <OperationalOverview key={`${props.currentUser.id}-${props.currentUser.role}`} currentUser={props.currentUser}/>
   }
   return <RoleDashboardView {...props}/>
@@ -1531,7 +1524,7 @@ export function LiveRequisitionsView({ currentUser }: LiveRequisitionsViewProps)
       const requestItems = await everyPage<Requisition>(page => requisitionsApi.list({ page, pageSize: 100 }, controller.signal))
       setRequisitions(requestItems)
 
-      if (currentUser.role !== 'Foreman') {
+      if (currentUser.role !== 'Foreman' && currentUser.role !== 'Contractor') {
         setMaterials([])
         setCatalogRequests([])
         setProjectSummaries({})
@@ -1568,19 +1561,20 @@ export function LiveRequisitionsView({ currentUser }: LiveRequisitionsViewProps)
     return () => controller.abort()
   }, [currentUser.projects, currentUser.role, refreshKey])
 
+  const requester = currentUser.role === 'Foreman' || currentUser.role === 'Contractor'
   const needsCurrentRole = (requisition: Requisition) => {
-    if (currentUser.role === 'Foreman') return requisition.status === 'ReturnedForRevision'
+    if (requester) return requisition.status === 'ReturnedForRevision'
     if (currentUser.role === 'Engineer') return false
-    if (currentUser.role === 'Supervisor') return requisition.status === 'AwaitingSupervisorDecision' || requisition.status === 'AwaitingTechnicalCheck'
+    if (currentUser.role === 'CEO') return requisition.status === 'AwaitingSupervisorDecision' || requisition.status === 'AwaitingTechnicalCheck'
     return false
   }
-  // Stores and Procurement act on requests from their own pages; here they only follow them.
-  const trackingOnly = currentUser.role === 'Storekeeper' || currentUser.role === 'Procurement Officer'
-  const hasSimpleQueue = ['Foreman', 'Engineer', 'Supervisor'].includes(currentUser.role) || trackingOnly
+  // Stores and Finance act on requests from their own pages; here they only follow them.
+  const trackingOnly = currentUser.role === 'Storekeeper' || currentUser.role === 'Finance Officer'
+  const hasSimpleQueue = ['Foreman', 'Contractor', 'Engineer', 'CEO'].includes(currentUser.role) || trackingOnly
   const requestedQueue = searchParams.get('view')
   const queueView = (requestedQueue === 'action' && !trackingOnly) || requestedQueue === 'moving' || requestedQueue === 'finished'
     ? requestedQueue
-    : currentUser.role === 'Foreman' || trackingOnly ? 'moving' : 'action'
+    : requester || trackingOnly ? 'moving' : 'action'
   const filteredRequisitions = requisitions.filter(requisition => {
     if (projectFilter && requisition.projectId !== Number(projectFilter)) return false
     if (!hasSimpleQueue) return true
@@ -1590,13 +1584,13 @@ export function LiveRequisitionsView({ currentUser }: LiveRequisitionsViewProps)
     return queueView === 'finished' ? finished : !finished
   })
   const queueCount = requisitions.filter(needsCurrentRole).length
-  const pageTitle = currentUser.role === 'Foreman'
+  const pageTitle = requester
     ? 'Material requests'
     : trackingOnly
       ? 'Track material requests'
       : currentUser.role === 'Engineer'
         ? 'Material checks'
-        : currentUser.role === 'Supervisor'
+        : currentUser.role === 'CEO'
           ? 'Material approvals'
           : 'Requisitions'
 
@@ -1615,7 +1609,7 @@ export function LiveRequisitionsView({ currentUser }: LiveRequisitionsViewProps)
         <div>
           <h1>{pageTitle}</h1>
         </div>
-        {['Foreman', 'Engineer', 'Supervisor'].includes(currentUser.role) && (
+        {['Foreman', 'Contractor', 'Engineer', 'CEO'].includes(currentUser.role) && (
           <span className={`lav-count-chip ${queueCount > 0 ? 'attention' : ''}`}>
             {queueCount} for your action
           </span>
@@ -1641,7 +1635,7 @@ export function LiveRequisitionsView({ currentUser }: LiveRequisitionsViewProps)
         <LoadingBlock label="Loading material requests…" />
       ) : (
         <>
-          {currentUser.role === 'Foreman' && (
+          {requester && (
             <CreateRequisitionForm
               projects={Object.values(projectSummaries)}
               materials={materials}
@@ -1651,7 +1645,7 @@ export function LiveRequisitionsView({ currentUser }: LiveRequisitionsViewProps)
             />
           )}
 
-          {currentUser.role === 'Foreman' && catalogRequests.length > 0 && (
+          {requester && catalogRequests.length > 0 && (
             <details className="lav-catalog-request-status">
               <summary>
                 <span>Material catalog requests</span>
@@ -1828,7 +1822,7 @@ function CreateRequisitionForm({ projects, materials, openInitially = false, onC
         setPurpose('')
         setNotes('')
         setProposedMaterial({ name: '', category: '', unit: '', customUnit: '' })
-        setMessage({ tone: 'success', text: 'Material sent to Procurement for review.' })
+        setMessage({ tone: 'success', text: 'Material sent to the Finance Officer for review.' })
         return
       }
 
@@ -2068,12 +2062,12 @@ function RequisitionCard({
   onChanged,
 }: RequisitionCardProps) {
   const canRevise =
-    currentUser.role === 'Foreman' &&
+    (currentUser.role === 'Foreman' || currentUser.role === 'Contractor') &&
     requisition.status === 'ReturnedForRevision' &&
     requisition.requestedByUserId === currentUser.id
   const canCheck = false
   const canDecide =
-    (currentUser.role === 'Supervisor'
+    (currentUser.role === 'CEO'
       && (requisition.status === 'AwaitingSupervisorDecision' || requisition.status === 'AwaitingTechnicalCheck'))
   const canSeeHistory = currentUser.role === 'CEO' || currentUser.role === 'Auditor'
 
@@ -2197,7 +2191,7 @@ function ForemanRevisionForm({
     <form className="lav-workflow-form" onSubmit={submit}>
       <header>
         <div>
-          <span className="lav-kicker">Foreman action</span>
+          <span className="lav-kicker">Contractor action</span>
           <h3>Revise and resubmit</h3>
         </div>
         <button className="lav-text-button" type="button" onClick={() => setOpen(false)}>
@@ -2334,7 +2328,7 @@ function EngineerCheckForm({ requisition, onChanged }: WorkflowFormProps) {
           />
           <span>
             <strong>Needs revision</strong>
-            <small>Return it to the foreman.</small>
+            <small>Return it to the contractor.</small>
           </span>
         </label>
       </div>
@@ -2350,7 +2344,7 @@ function EngineerCheckForm({ requisition, onChanged }: WorkflowFormProps) {
           rows={3}
           placeholder={
             outcome === 'RevisionRequired'
-              ? 'Tell the foreman exactly what must change.'
+              ? 'Tell the contractor exactly what must change.'
               : 'Add a brief technical note if useful.'
           }
           required={outcome === 'RevisionRequired'}
@@ -2358,7 +2352,7 @@ function EngineerCheckForm({ requisition, onChanged }: WorkflowFormProps) {
       </label>
       <div className="lav-form-actions">
         <button className="lav-button primary" type="submit" disabled={busy}>
-          {busy ? 'Recording…' : outcome === 'Verified' ? 'Verify request' : 'Return to foreman'}
+          {busy ? 'Recording…' : outcome === 'Verified' ? 'Verify request' : 'Return to contractor'}
         </button>
       </div>
     </form>
@@ -2395,10 +2389,10 @@ function SupervisorDecisionForm({ requisition, onChanged }: WorkflowFormProps) {
     <form className="lav-workflow-form" onSubmit={submit}>
       <header>
         <div>
-          <span className="lav-kicker">Supervisor action</span>
-          <h3>Independent decision</h3>
+          <span className="lav-kicker">CEO approval</span>
+          <h3>Approve this request</h3>
         </div>
-        <span className="lav-separation-note">{requisition.requestType === 'StockReplenishment' ? 'Store stock request' : 'Engineer check: verified'}</span>
+        <span className="lav-separation-note">{requisition.requestType === 'StockReplenishment' ? 'Store stock request' : 'Site request'}</span>
       </header>
       {error && <Notice tone="error">{error}</Notice>}
       <div className={`lav-decision-options ${requisition.requestType === 'StockReplenishment' ? 'two' : 'three'}`} role="radiogroup" aria-label="Decision">
@@ -2425,7 +2419,7 @@ function SupervisorDecisionForm({ requisition, onChanged }: WorkflowFormProps) {
           />
           <span>
             <strong>Return</strong>
-            <small>Foreman can correct it.</small>
+            <small>The Contractor can correct it.</small>
           </span>
         </label>}
         <label>

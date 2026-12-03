@@ -36,10 +36,10 @@ export class MaterialCatalogRequestsControllerImpl extends ControllerBase {
 export const MaterialCatalogRequestsController: ControllerMetadata<MaterialCatalogRequestsControllerImpl> = {
   route: 'material-catalog-requests',
   create: services => new MaterialCatalogRequestsControllerImpl(services.materialCatalogRequestService),
-  roles: ['Foreman', 'Procurement Officer', 'CEO', 'Auditor'],
+  roles: ['Contractor', 'Foreman', 'Finance Officer', 'CEO', 'Auditor'],
   actions: [
     { method: 'GET', template: '', handler: c => c.getAll() },
-    { method: 'POST', template: '', roles: ['Foreman'], handler: c => c.submit() },
-    { method: 'POST', template: '{id:int}/decision', roles: ['Procurement Officer'], handler: c => c.review() },
+    { method: 'POST', template: '', roles: ['Contractor', 'Foreman'], handler: c => c.submit() },
+    { method: 'POST', template: '{id:int}/decision', roles: ['Finance Officer'], handler: c => c.review() },
   ],
 }

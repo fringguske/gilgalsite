@@ -53,7 +53,7 @@ const AdministratorRole = 'Administrator'
 const AuditorRole = 'Auditor'
 const EngineerRole = 'Engineer'
 
-const FinancialReadRoles: ReadonlySet<string> = new Set([CeoRole, AuditorRole, 'Supervisor', 'Finance Officer'])
+const FinancialReadRoles: ReadonlySet<string> = new Set([CeoRole, AuditorRole, 'Finance Officer'])
 const AllowedStatuses = ['Active', 'On Hold', 'Completed', 'Cancelled']
 
 interface ActorContext {

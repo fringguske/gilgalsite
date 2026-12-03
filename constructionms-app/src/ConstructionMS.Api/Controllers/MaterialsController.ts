@@ -71,8 +71,8 @@ export const MaterialsController: ControllerMetadata<MaterialsControllerImpl> = 
   actions: [
     { method: 'GET', template: '', handler: c => c.getAll() },
     { method: 'GET', template: '{id:int}', handler: c => c.getById() },
-    { method: 'POST', template: '', roles: ['CEO', 'Procurement Officer'], handler: c => c.create() },
-    { method: 'PUT', template: '{id:int}', roles: ['CEO', 'Procurement Officer'], handler: c => c.update() },
+    { method: 'POST', template: '', roles: ['CEO', 'Finance Officer'], handler: c => c.create() },
+    { method: 'PUT', template: '{id:int}', roles: ['CEO', 'Finance Officer'], handler: c => c.update() },
     { method: 'PATCH', template: '{id:int}/technical-acceptance-policy', roles: ['CEO'], handler: c => c.setTechnicalAcceptancePolicy() },
   ],
 }

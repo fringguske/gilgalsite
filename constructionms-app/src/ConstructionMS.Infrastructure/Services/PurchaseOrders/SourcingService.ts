@@ -45,8 +45,7 @@ type RequisitionRow = typeof requisitions.$inferSelect
 type SupplierQuoteRow = typeof supplierQuotes.$inferSelect
 
 const VisibleRoles = [
-  PurchaseWorkflowAuthorization.ProcurementOfficer,
-  PurchaseWorkflowAuthorization.Supervisor,
+  PurchaseWorkflowAuthorization.FinanceOfficer,
   PurchaseWorkflowAuthorization.ChiefExecutive,
   PurchaseWorkflowAuthorization.Auditor,
 ]
@@ -126,7 +125,7 @@ export class SourcingService implements ISourcingService {
     actorRole: string,
   ): Promise<SourcingRoundResponseDto> {
     await PurchaseWorkflowAuthorization.validateActorAsync(
-      this.db, this.actorRoleResolver, actorUserId, actorRole, PurchaseWorkflowAuthorization.ProcurementOfficer)
+      this.db, this.actorRoleResolver, actorUserId, actorRole, PurchaseWorkflowAuthorization.FinanceOfficer)
     InputNormalizer.positiveInt(dto.requisitionId, 'RequisitionId')
     validateFutureDeadline(dto.quoteDueAt)
 
@@ -186,7 +185,7 @@ export class SourcingService implements ISourcingService {
     actorRole: string,
   ): Promise<SupplierQuoteResponseDto> {
     await PurchaseWorkflowAuthorization.validateActorAsync(
-      this.db, this.actorRoleResolver, actorUserId, actorRole, PurchaseWorkflowAuthorization.ProcurementOfficer)
+      this.db, this.actorRoleResolver, actorUserId, actorRole, PurchaseWorkflowAuthorization.FinanceOfficer)
     InputNormalizer.positiveInt(sourcingRoundId, 'sourcingRoundId')
     InputNormalizer.positiveInt(dto.supplierId, 'SupplierId')
 
@@ -290,7 +289,7 @@ export class SourcingService implements ISourcingService {
     actorRole: string,
   ): Promise<SourcingRoundResponseDto> {
     await PurchaseWorkflowAuthorization.validateActorAsync(
-      this.db, this.actorRoleResolver, actorUserId, actorRole, PurchaseWorkflowAuthorization.ProcurementOfficer)
+      this.db, this.actorRoleResolver, actorUserId, actorRole, PurchaseWorkflowAuthorization.FinanceOfficer)
     const round = await this.getWorkflowRoundAsync(id)
     await PurchaseWorkflowAuthorization.requireProjectAssignmentAsync(
       this.db, this.actorRoleResolver, actorUserId, actorRole, round.requisition.projectId)
@@ -309,7 +308,6 @@ export class SourcingService implements ISourcingService {
       this.actorRoleResolver,
       actorUserId,
       actorRole,
-      PurchaseWorkflowAuthorization.Supervisor,
       PurchaseWorkflowAuthorization.ChiefExecutive)
     const round = await this.getWorkflowRoundAsync(id)
     await PurchaseWorkflowAuthorization.requireProjectAssignmentAsync(
@@ -329,8 +327,7 @@ export class SourcingService implements ISourcingService {
       this.actorRoleResolver,
       actorUserId,
       actorRole,
-      PurchaseWorkflowAuthorization.ProcurementOfficer,
-      PurchaseWorkflowAuthorization.Supervisor,
+      PurchaseWorkflowAuthorization.FinanceOfficer,
       PurchaseWorkflowAuthorization.ChiefExecutive)
     validateFutureDeadline(dto.quoteDueAt)
     const round = await this.getWorkflowRoundAsync(id)
@@ -338,13 +335,12 @@ export class SourcingService implements ISourcingService {
       this.db, this.actorRoleResolver, actorUserId, actorRole, round.requisition.projectId)
 
     const canReopen = round.round.status === SourcingRoundWorkflowStates.Closed
-      ? PurchaseWorkflowAuthorization.roleEquals(actorRole, PurchaseWorkflowAuthorization.ProcurementOfficer)
+      ? PurchaseWorkflowAuthorization.roleEquals(actorRole, PurchaseWorkflowAuthorization.FinanceOfficer)
       : round.round.status === SourcingRoundWorkflowStates.Cancelled
-        && (PurchaseWorkflowAuthorization.roleEquals(actorRole, PurchaseWorkflowAuthorization.Supervisor)
-          || PurchaseWorkflowAuthorization.roleEquals(actorRole, PurchaseWorkflowAuthorization.ChiefExecutive))
+        && PurchaseWorkflowAuthorization.roleEquals(actorRole, PurchaseWorkflowAuthorization.ChiefExecutive)
     if (!canReopen) {
       throw new UnauthorizedAccessError(
-        'Closed rounds may be reopened by Procurement; cancelled rounds require Supervisor or CEO authority.')
+        'Closed rounds may be reopened by the Finance Officer; cancelled rounds only by the CEO.')
     }
 
     if (round.requisition.status !== RequisitionWorkflowStates.Approved) {
