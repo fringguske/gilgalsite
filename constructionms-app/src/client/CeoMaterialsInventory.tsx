@@ -14,11 +14,12 @@ import {
   type StockTransfer,
 } from './api'
 import './ceo-materials-inventory.css'
+import { AvailableProjectMaterials } from './AvailableProjectMaterials'
 import { EvidenceFiles } from './EvidenceReferenceField'
 import { HistoryStockSummary } from './HistoryStockSummary'
 import MaterialHistoryView from './MaterialHistoryView'
 
-type InventoryTab = 'overview' | 'ledger' | 'movements' | 'exceptions' | 'history'
+type InventoryTab = 'overview' | 'ledger' | 'movements' | 'stores' | 'history'
 
 type MaterialPosition = {
   materialId: number
@@ -279,7 +280,7 @@ export function CeoMaterialsInventory(props: Props) {
         ['overview', 'Overview'],
         ['ledger', 'Materials ledger'],
         ['movements', 'Movement history'],
-        ['exceptions', 'Counts & exceptions'],
+        ['stores', 'View material by store'],
         ['history', 'Historical materials'],
       ] as [InventoryTab, string][]).map(([value, label]) => <button
         type="button"
@@ -348,29 +349,28 @@ export function CeoMaterialsInventory(props: Props) {
       {!ledgerRows.length && <InventoryEmpty>No materials match these filters.</InventoryEmpty>}
     </section>}
 
-    {tab === 'movements' && <section className="ceo-inventory-panel">
-      <header><h2>Movement history</h2></header>
-      <p className="inventory-history-note">These are movements in the live stock ledger. Deliveries, use and transfers from the paper registers
-        are under <button type="button" className="inventory-text-button" onClick={() => setTab('history')}>Historical materials</button>.</p>
-      <MovementHistory
-        movements={contexts}
-        onMovementClick={setAuditMovement}
-      />
-    </section>}
+    {tab === 'stores' && <AvailableProjectMaterials projects={currentUser.projects} balances={balances}/>}
 
-    {tab === 'exceptions' && <section className="ceo-inventory-panel exception-panel">
-      <header><h2>Counts & exceptions</h2></header>
-      <div className="exception-summary"><span><strong>{pendingHandovers.length}</strong> handovers waiting</span><span><strong>{countDifferences.length}</strong> count differences</span><span><strong>{disputedTransfers.length}</strong> disputed transfers</span></div>
-      <ExceptionList title="Handovers waiting for the Contractor" empty="No handovers are waiting.">
-        {pendingHandovers.map(item => <article key={item.id}><div><strong>{item.materialName}</strong><span>{item.projectName} · issued to {item.issuedToName}</span></div><b>{quantity(item.quantityIssued, item.materialUnit)}</b></article>)}
-      </ExceptionList>
-      <ExceptionList title="Count differences" empty="No count difference is waiting for you.">
-        {countDifferences.map(item => <article key={item.id}><div><strong>{item.materialName}</strong><span>{item.projectName} · counted by {item.countedByName}</span></div><b>{item.variance > 0 ? '+' : ''}{quantity(item.variance, item.materialUnit)}</b></article>)}
-      </ExceptionList>
-      <ExceptionList title="Transfer differences" empty="No transfer is disputed.">
-        {disputedTransfers.map(item => <article key={item.id}><div><strong>{item.materialName}</strong><span>{item.fromProjectName} to {item.toProjectName}</span></div><div className="exception-action"><b>{quantity(item.quantity, item.materialUnit)}</b><button type="button" className="inventory-text-button" onClick={() => setResolveTransfer(item)}>Resolve variance</button></div></article>)}
-      </ExceptionList>
-    </section>}
+    {tab === 'movements' && <>
+      {disputedTransfers.length > 0 && <section className="ceo-inventory-panel">
+        <header><h2>Transfer differences</h2></header>
+        <div className="exception-list">
+          {disputedTransfers.map(item => <article key={item.id}>
+            <div><strong>{item.materialName}</strong><span>{item.fromProjectName} to {item.toProjectName}</span></div>
+            <div className="exception-action">
+              <b>{quantity(item.quantity, item.materialUnit)}</b>
+              <button type="button" className="inventory-text-button" onClick={() => setResolveTransfer(item)}>Resolve variance</button>
+            </div>
+          </article>)}
+        </div>
+      </section>}
+      <section className="ceo-inventory-panel">
+        <header><h2>Movement history</h2></header>
+        <p className="inventory-history-note">These are movements in the live stock ledger. Deliveries, use and transfers from the paper registers
+          are under <button type="button" className="inventory-text-button" onClick={() => setTab('history')}>Historical materials</button>.</p>
+        <MovementHistory movements={contexts} onMovementClick={setAuditMovement}/>
+      </section>
+    </>}
 
     {selected && <div className="inventory-modal-backdrop" onMouseDown={event => {
       if (event.target === event.currentTarget) setSelectedMaterialId(null)
@@ -588,11 +588,6 @@ function AuditHistoryModal({ movement, onClose }: { movement: MovementContext; o
       {!loading && !error && events.length === 0 && <p className="inventory-audit-error">No audit event has been recorded for this movement.</p>}
     </section>
   </div>
-}
-
-function ExceptionList({ title, empty, children }: { title: string; empty: string; children: ReactNode }) {
-  const items = Array.isArray(children) ? children : [children]
-  return <section className="exception-list"><h3>{title}</h3>{items.length && items.some(Boolean) ? items : <p>{empty}</p>}</section>
 }
 
 function InventoryEmpty({ children }: { children: ReactNode }) {
