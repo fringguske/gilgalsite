@@ -349,7 +349,11 @@ export function CeoMaterialsInventory(props: Props) {
       {!ledgerRows.length && <InventoryEmpty>No materials match these filters.</InventoryEmpty>}
     </section>}
 
-    {tab === 'stores' && <AvailableProjectMaterials projects={currentUser.projects} balances={balances}/>}
+    {tab === 'stores' && <AvailableProjectMaterials
+      projects={currentUser.projects}
+      balances={balances}
+      defaultProjectId={currentUser.projects.find(project => project.name.trim().toLowerCase() === 'gilgal 3')?.id}
+    />}
 
     {tab === 'movements' && <>
       {disputedTransfers.length > 0 && <section className="ceo-inventory-panel">

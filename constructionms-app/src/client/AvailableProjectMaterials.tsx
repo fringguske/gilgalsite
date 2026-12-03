@@ -1,9 +1,15 @@
 import { useState } from 'react'
 import type { CurrentUser, StockBalance } from './api'
 
-export function AvailableProjectMaterials({ projects, balances }: { projects: CurrentUser['projects']; balances: StockBalance[] }) {
+export function AvailableProjectMaterials({ projects, balances, defaultProjectId }: {
+  projects: CurrentUser['projects']
+  balances: StockBalance[]
+  defaultProjectId?: number
+}) {
   const [projectId, setProjectId] = useState<number | null>(null)
-  const project = projects.find(item => item.id === projectId) ?? projects[0]
+  const project = projects.find(item => item.id === projectId)
+    ?? projects.find(item => item.id === defaultProjectId)
+    ?? projects[0]
   const available = balances.filter(item => item.projectId === project?.id && item.quantityOnHand > 0)
 
   return <section className="lav-panel ops-panel">
