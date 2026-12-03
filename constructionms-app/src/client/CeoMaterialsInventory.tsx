@@ -19,7 +19,6 @@ import { HistoryStockSummary } from './HistoryStockSummary'
 import MaterialHistoryView from './MaterialHistoryView'
 
 type InventoryTab = 'overview' | 'ledger' | 'movements' | 'exceptions' | 'history'
-type StockState = 'In stock' | 'Low stock' | 'Out of stock'
 
 type MaterialPosition = {
   materialId: number
@@ -29,9 +28,7 @@ type MaterialPosition = {
   inStore: number
   siteCustody: number
   inTransit: number
-  reorderLevel: number
   totalControlled: number
-  status: StockState
 }
 
 type MovementContext = {
@@ -113,8 +110,6 @@ function materialPositions(
     const inStore = balances.filter(item => item.materialId === materialId).reduce((sum, item) => sum + item.quantityOnHand, 0)
     const siteCustody = issues.filter(item => item.materialId === materialId).reduce((sum, item) => sum + custodyAmount(item), 0)
     const inTransit = transfers.filter(item => item.materialId === materialId && item.status === 'InTransit').reduce((sum, item) => sum + item.quantity, 0)
-    const reorderLevel = Math.max(0, ...balances.filter(item => item.materialId === materialId).map(item => item.reorderLevel))
-    const status: StockState = inStore <= 0 ? 'Out of stock' : inStore <= reorderLevel ? 'Low stock' : 'In stock'
     return {
       materialId,
       materialName,
@@ -123,9 +118,7 @@ function materialPositions(
       inStore,
       siteCustody,
       inTransit,
-      reorderLevel,
       totalControlled: inStore + siteCustody + inTransit,
-      status,
     }
   }).sort((a, b) => a.materialName.localeCompare(b.materialName))
 }
@@ -209,7 +202,6 @@ export function CeoMaterialsInventory(props: Props) {
   const [toDate, setToDate] = useState(inputDate(now))
   const [projectId, setProjectId] = useState('all')
   const [category, setCategory] = useState('all')
-  const [stockStatus, setStockStatus] = useState('all')
 
   const positions = useMemo(
     () => materialPositions(balances, issues, transfers, ledger),
@@ -275,11 +267,9 @@ export function CeoMaterialsInventory(props: Props) {
     })
     const consumed = usage.filter(item => item.usageType === 'Used').reduce((sum, item) => sum + item.quantity, 0)
     const wasted = usage.filter(item => item.usageType === 'Wastage').reduce((sum, item) => sum + item.quantity, 0)
-    const status: StockState = closing <= 0 ? 'Out of stock' : closing <= position.reorderLevel ? 'Low stock' : 'In stock'
-    return { ...position, opening, received, issued, returned, other, closing, consumed, wasted, status }
+    return { ...position, opening, received, issued, returned, other, closing, consumed, wasted }
   }).filter(item => projectId === 'all' || scopedMaterialIds.has(item.materialId))
     .filter(item => category === 'all' || item.category === category)
-    .filter(item => stockStatus === 'all' || item.status === stockStatus)
   const showOther = ledgerRows.some(item => item.other !== 0)
   const showUsage = ledgerRows.some(item => item.consumed !== 0 || item.wasted !== 0)
 
@@ -305,7 +295,6 @@ export function CeoMaterialsInventory(props: Props) {
     {tab === 'overview' && <>
       <div className="ceo-inventory-summary">
         <article><strong>{positions.length}</strong><span>tracked in stock ledger</span></article>
-        <article className={positions.some(item => item.status === 'Out of stock') ? 'attention' : ''}><strong>{positions.filter(item => item.status === 'Out of stock').length}</strong><span>out of stock</span></article>
         <article className={pendingHandovers.length ? 'attention' : ''}><strong>{pendingHandovers.length}</strong><span>handovers waiting for the Contractor</span></article>
         <article className={countDifferences.length ? 'attention' : ''}><strong>{countDifferences.length}</strong><span>count differences</span></article>
       </div>
@@ -313,13 +302,12 @@ export function CeoMaterialsInventory(props: Props) {
       <section className="ceo-inventory-panel">
         <header><h2>Current material position</h2></header>
         {positions.length ? <div className="ceo-inventory-table position-table">
-          <div className="ceo-inventory-row table-head"><span>Material</span><span>In store</span><span>Site custody</span><span>In transit</span><span>Status</span></div>
+          <div className="ceo-inventory-row table-head"><span>Material</span><span>In store</span><span>Site custody</span><span>In transit</span></div>
           {positions.map(item => <button type="button" className="ceo-inventory-row" key={item.materialId} onClick={() => setSelectedMaterialId(item.materialId)}>
             <span data-label="Material"><strong>{item.materialName}</strong><small>{item.category}</small></span>
             <span data-label="In store">{quantity(item.inStore, item.unit)}</span>
             <span data-label="Site custody">{quantity(item.siteCustody, item.unit)}</span>
             <span data-label="In transit">{quantity(item.inTransit, item.unit)}</span>
-            <span data-label="Status"><b className={`inventory-state ${item.status.toLowerCase().replaceAll(' ', '-')}`}>{item.status}</b></span>
           </button>)}
         </div> : <InventoryEmpty>No materials have entered a project store.</InventoryEmpty>}
       </section>
@@ -343,10 +331,9 @@ export function CeoMaterialsInventory(props: Props) {
         <label><span>To</span><input type="date" required value={toDate} min={safeFromDate} onChange={event => setToDate(event.target.value || safeToDate)}/></label>
         <label><span>Project</span><select value={projectId} onChange={event => setProjectId(event.target.value)}><option value="all">All projects</option>{currentUser.projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label>
         <label><span>Category</span><select value={category} onChange={event => setCategory(event.target.value)}><option value="all">All categories</option>{categories.map(item => <option key={item}>{item}</option>)}</select></label>
-        <label><span>Stock status</span><select value={stockStatus} onChange={event => setStockStatus(event.target.value)}><option value="all">All statuses</option><option>In stock</option><option>Low stock</option><option>Out of stock</option></select></label>
       </div>
       <div className={`ceo-inventory-table ledger-table${showOther ? ' show-other' : ''}${showUsage ? ' show-usage' : ''}`}>
-        <div className="ceo-inventory-row table-head"><span>Material</span><span>Opening</span><span>Received</span><span>Issued</span><span>Returned</span>{showOther && <span>Other changes</span>}{showUsage && <><span>Consumed</span><span>Wasted</span></>}<span>Closing</span><span>Status</span></div>
+        <div className="ceo-inventory-row table-head"><span>Material</span><span>Opening</span><span>Received</span><span>Issued</span><span>Returned</span>{showOther && <span>Other changes</span>}{showUsage && <><span>Consumed</span><span>Wasted</span></>}<span>Closing</span></div>
         {ledgerRows.map(item => <button type="button" className="ceo-inventory-row" key={item.materialId} onClick={() => setSelectedMaterialId(item.materialId)}>
           <span data-label="Material"><strong>{item.materialName}</strong><small>{item.unit}</small></span>
           <span data-label="Opening">{number(item.opening)}</span>
@@ -356,7 +343,6 @@ export function CeoMaterialsInventory(props: Props) {
           {showOther && <span data-label="Other changes">{item.other > 0 ? '+' : ''}{number(item.other)}</span>}
           {showUsage && <><span data-label="Consumed">{number(item.consumed)}</span><span data-label="Wasted">{number(item.wasted)}</span></>}
           <span data-label="Closing"><strong>{quantity(item.closing, item.unit)}</strong></span>
-          <span data-label="Status"><b className={`inventory-state ${item.status.toLowerCase().replaceAll(' ', '-')}`}>{item.status}</b></span>
         </button>)}
       </div>
       {!ledgerRows.length && <InventoryEmpty>No materials match these filters.</InventoryEmpty>}
@@ -446,7 +432,7 @@ function MaterialStockCard({ position, movements, issues, onMovementClick, onBac
   const custody = issues.filter(item => custodyAmount(item) > 0)
   return <section className="ceo-inventory material-stock-card">
     <button type="button" className="inventory-back" onClick={onBack}><span aria-hidden="true">←</span> Back to Materials Inventory</button>
-    <header className="material-stock-heading"><div><h1 id="material-stock-title">{position.materialName}</h1><span>{position.category}</span></div><b className={`inventory-state ${position.status.toLowerCase().replaceAll(' ', '-')}`}>{position.status}</b></header>
+    <header className="material-stock-heading"><h1 id="material-stock-title">{position.materialName}</h1><span>{position.category}</span></header>
     <div className="material-stock-facts">
       <span>In store<strong>{quantity(position.inStore, position.unit)}</strong></span>
       <span>Site custody<strong>{quantity(position.siteCustody, position.unit)}</strong></span>
