@@ -39,6 +39,11 @@ function display(value: string | null, money = false) {
   return formatNumber(value, decimalPlaces)
 }
 
+/** Whole shillings for totals: 9664723.16 shows as 9,664,723. */
+function shillings(value: Parameters<typeof formatNumber>[0]) {
+  return formatNumber(value, 0)
+}
+
 /** Shows "2026-11-20" as "20 Nov 2026". */
 function day(value: string) {
   const [year, month, date] = value.split('-').map(Number)
@@ -149,7 +154,7 @@ function BalancesPanel({ data, site, user, writer, onReview, onChanged }: {
   return <section className="lav-panel mh-panel" aria-label={`${site.name} balances`}>
     <div className="mh-stats">
       <div className="mh-stat"><span>Materials in the records</span><strong>{data.balances.length}</strong></div>
-      <div className="mh-stat"><span>Paid in the records</span><strong>KES {display(data.paid, true)}</strong></div>
+      <div className="mh-stat"><span>Paid in the records</span><strong>KES {shillings(data.paid)}</strong></div>
       <div className="mh-stat"><span>Records to check</span><strong>{data.counts.review}</strong>
         {data.counts.review > 0 && <button type="button" className="mh-link" onClick={onReview}>Review them</button>}</div>
       <div className="mh-stat"><span>Not yet in current stock</span><strong>{ready.length}</strong></div>
@@ -163,7 +168,7 @@ function BalancesPanel({ data, site, user, writer, onReview, onChanged }: {
       </div>
       <BalanceTable balances={data.balances} writer={writer} onRename={setRenaming}/>
       {data.suppliers.length > 0 && <details className="mh-totals"><summary>Paid by supplier</summary>
-        <ul className="mh-plain">{data.suppliers.map(item => <li key={item.supplier}>{item.supplier}: <strong>KES {display(item.paid, true)}</strong></li>)}</ul>
+        <ul className="mh-plain">{data.suppliers.map(item => <li key={item.supplier}>{item.supplier}: <strong>KES {shillings(item.paid)}</strong></li>)}</ul>
       </details>}
     </>}
     {renaming && <RenameDialog line={renaming} onClose={() => setRenaming(null)} onSaved={text => { setRenaming(null); onChanged(text) }}/>}
@@ -213,7 +218,7 @@ function AllBalancesPanel({ user, writer, revision, onBuilding, onChanged }: {
   return <section className="lav-panel mh-panel" aria-label="Balances for all buildings">
     <div className="mh-stats">
       <div className="mh-stat"><span>Buildings with records</span><strong>{buildings.length}</strong></div>
-      <div className="mh-stat"><span>Paid in the records</span><strong>KES {display(paid.toString(), true)}</strong></div>
+      <div className="mh-stat"><span>Paid in the records</span><strong>KES {shillings(paid)}</strong></div>
       <div className="mh-stat"><span>Records to check</span><strong>{review}</strong></div>
     </div>
     {buildings.length === 0 ? <p>No material records yet. {writer && 'Use Import workbook to bring in the paper register.'}</p> : <>
@@ -650,7 +655,7 @@ function ImportPanel({ site, sites, onBusy, onImported }: {
           </select></td></tr>)}</tbody></table></div>}
       <h3 className="mh-subhead">2. Review what will be saved</h3>
       <div className="mh-scroll" tabIndex={0}><table><thead><tr>{['Building', 'Records', 'Transfers arriving from the store', 'To check', 'Paid (KES)'].map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead>
-        <tbody>{perBuilding.map(item => <tr key={item.site.id}><td>{item.site.name}</td><td>{item.rows}</td><td>{item.incoming}</td><td>{item.review}</td><td>{display(item.paid.toString(), true)}</td></tr>)}</tbody></table></div>
+        <tbody>{perBuilding.map(item => <tr key={item.site.id}><td>{item.site.name}</td><td>{item.rows}</td><td>{item.incoming}</td><td>{item.review}</td><td>{shillings(item.paid)}</td></tr>)}</tbody></table></div>
       {plan.skipped.length > 0 && <details className="mh-totals"><summary>{plan.skipped.length} rows will not be imported</summary>
         <a href={'data:text/csv;charset=utf-8,' + encodeURIComponent(skippedCsv(plan.skipped))} download="rows-not-imported.csv">Download this list</a>
         <ul className="mh-plain">{plan.skipped.map(item => <li key={`${item.sheetRow}-${item.reason}`}>Row {item.sheetRow}: {item.reason}<small>{item.summary}</small></li>)}</ul>
