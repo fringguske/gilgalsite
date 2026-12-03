@@ -156,7 +156,7 @@ export function OpeningPositionsView({ currentUser }: { currentUser: CurrentUser
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [refresh, setRefresh] = useState(0)
-  const [decision, setDecision] = useState<{ item: OpeningPosition; approve: boolean; stage: 'verify' | 'decide' } | null>(null)
+  const [decision, setDecision] = useState<{ item: OpeningPosition; approve: boolean } | null>(null)
   const [decisionNotes, setDecisionNotes] = useState('')
   const [searchParams] = useSearchParams()
   const historyProjectId = Number(searchParams.get('projectId')) || undefined
@@ -214,8 +214,10 @@ export function OpeningPositionsView({ currentUser }: { currentUser: CurrentUser
 
   async function saveDecision() {
     if (!decision || decisionNotes.trim().length < 3) return
-    const work = decision.stage === 'verify' ? () => openingPositionsApi.verify(decision.item.id, decision.approve, decisionNotes.trim()) : () => openingPositionsApi.decide(decision.item.id, decision.approve, decisionNotes.trim())
-    const saved = await run(work, decision.approve ? (decision.stage === 'verify' ? 'Opening stock verified.' : 'Opening position approved.') : 'Opening position rejected.')
+    const saved = await run(
+      () => openingPositionsApi.decide(decision.item.id, decision.approve, decisionNotes.trim()),
+      decision.approve ? 'Opening position approved.' : 'Opening position rejected.',
+    )
     if (saved) { setDecision(null); setDecisionNotes('') }
   }
 
@@ -275,8 +277,71 @@ export function OpeningPositionsView({ currentUser }: { currentUser: CurrentUser
       <label><span>Notes (optional)</span><textarea rows={2} maxLength={1000} value={form.notes} onChange={event => setForm({ ...form, notes: event.currentTarget.value })}/></label>
       <button className="lav-button primary" disabled={busy}>Send for approval</button>
     </form>}
-    {loading ? <Loading label="Loading opening positions…"/> : positions.length ? <section className="position-register">{positions.map(item => { const totalValue = item.inventoryLines.reduce((sum, line) => sum + (line.unitCost === null ? 0 : line.quantity * line.unitCost), 0); const title = item.positionType === 'Inventory' ? item.inventoryLines.map(line => line.materialName).join(', ') : item.cashLines.map(line => line.accountName).join(', '); const ownsRecord = item.submittedByName === currentUser.fullName && ((item.positionType === 'Inventory' && currentUser.role === 'Storekeeper') || (item.positionType === 'Cash' && currentUser.role === 'Finance Officer')); return <article className="lav-panel" key={item.id}><header><div><span>{item.projectName} · {item.positionType}</span><h2>{title}</h2><small>{item.batchNumber}</small></div><b className={`governance-status ${item.status.toLowerCase()}`}>{(item.positionType === 'Inventory' && (item.status === 'AwaitingVerification' || item.status === 'AwaitingApproval') ? 'Waiting for Administrator' : statusText('OpeningPosition', item.status))}</b></header><div className="position-lines">{item.inventoryLines.map(line => <div key={line.materialId}><strong>{number(line.quantity)} {line.unit}</strong><span>{line.unitCost === null ? 'No unit cost' : `${money(line.unitCost)} each`}</span></div>)}{item.cashLines.map(line => <div key={line.accountName}><strong>{money(line.amount)}</strong><span>{line.accountName}</span></div>)}</div><dl><div><dt>As at</dt><dd>{date(item.asOfDate)}</dd></div><div><dt>Submitted by</dt><dd>{item.submittedByName}</dd></div><div><dt>Verified by</dt><dd>{item.verifiedByName ?? (item.positionType === 'Cash' ? 'Not required' : 'Waiting')}</dd></div><div><dt>Value</dt><dd>{item.positionType === 'Cash' ? money(item.cashLines.reduce((sum, line) => sum + line.amount, 0)) : totalValue ? money(totalValue) : 'Not valued'}</dd></div></dl><RecordEvidence sourceType="OpeningPositionBatch" sourceId={item.id} canUpload={ownsRecord}/>{item.notes && <p className="record-reference">{item.notes}</p>}{item.decisionNotes && <p className="record-reference">Decision: {item.decisionNotes}</p>}<footer>{false ? <><button className="lav-button secondary" onClick={() => setDecision({ item, approve: false, stage: 'verify' })}>Reject</button><button className="lav-button primary" onClick={() => setDecision({ item, approve: true, stage: 'verify' })}>Verify</button></> : (item.positionType === 'Inventory' ? currentUser.role === 'Administrator' : currentUser.role === 'CEO') && (item.status === 'AwaitingApproval' || item.status === 'AwaitingVerification') ? <><button className="lav-button secondary" onClick={() => setDecision({ item, approve: false, stage: 'decide' })}>Reject</button><button className="lav-button primary" onClick={() => setDecision({ item, approve: true, stage: 'decide' })}>Approve</button></> : <span>{item.decidedByName ? `Decided by ${item.decidedByName}` : (item.positionType === 'Inventory' ? 'Waiting for the Administrator to approve' : 'Waiting for the CEO to decide')}</span>}</footer></article> })}</section> : <Empty title="No opening position recorded"/>}
-    {decision && <div className="governance-dialog-wrap"><button className="governance-dialog-backdrop" aria-label="Close decision" onClick={() => setDecision(null)}/><section className="lav-panel governance-dialog" role="dialog" aria-modal="true" aria-labelledby="opening-decision-title"><header><h2 id="opening-decision-title">{decision.approve ? (decision.stage === 'verify' ? 'Verify opening stock' : 'Approve opening position') : 'Reject opening position'}</h2><button aria-label="Close" onClick={() => setDecision(null)}>×</button></header><p>{decision.item.projectName} · {decision.item.positionType}</p><label><span>Decision notes</span><textarea autoFocus required minLength={3} rows={3} value={decisionNotes} onChange={event => setDecisionNotes(event.currentTarget.value)}/></label><footer><button className="lav-button secondary" onClick={() => setDecision(null)}>Cancel</button><button className="lav-button primary" disabled={busy || decisionNotes.trim().length < 3} onClick={() => void saveDecision()}>Confirm</button></footer></section></div>}
+    {loading ? <Loading label="Loading opening positions…"/> : positions.length ? (
+      <section className="position-register">
+        {positions.map(item => {
+          const inventory = item.positionType === 'Inventory'
+          const pending = item.status === 'AwaitingApproval' || item.status === 'AwaitingVerification'
+          const canDecide = pending && currentUser.role === (inventory ? 'Administrator' : 'CEO')
+          const ownsRecord = item.submittedByName === currentUser.fullName
+            && currentUser.role === (inventory ? 'Storekeeper' : 'Finance Officer')
+          const showMaterialTable = item.inventoryLines.length > 1
+          const showUnitCost = item.inventoryLines.some(line => line.unitCost !== null)
+          const totalValue = inventory
+            ? item.inventoryLines.reduce((sum, line) => sum + line.quantity * (line.unitCost ?? 0), 0)
+            : item.cashLines.reduce((sum, line) => sum + line.amount, 0)
+          const title = inventory
+            ? showMaterialTable ? `${item.inventoryLines.length} materials` : item.inventoryLines[0]?.materialName ?? 'Opening stock'
+            : item.cashLines.map(line => line.accountName).join(', ')
+
+          return <article className="lav-panel" key={item.id}>
+            <header>
+              <div><span>{item.projectName} · {item.positionType}</span><h2>{title}</h2><small>{item.batchNumber}</small></div>
+              <b className={`governance-status ${item.status.toLowerCase()}`}>
+                {inventory && pending ? 'Waiting for Administrator' : statusText('OpeningPosition', item.status)}
+              </b>
+            </header>
+            {showMaterialTable ? (
+              <div className="opening-history-table opening-position-materials" role="region" tabIndex={0}
+                aria-label={`Materials in opening stock batch ${item.batchNumber}`}>
+                <table>
+                  <thead><tr><th scope="col">Material</th><th scope="col">Quantity</th>{showUnitCost && <th scope="col">Unit cost</th>}</tr></thead>
+                  <tbody>
+                    {item.inventoryLines.map(line => <tr key={line.materialId}>
+                      <th scope="row">{line.materialName}</th>
+                      <td>{number(line.quantity)} {line.unit}</td>
+                      {showUnitCost && <td>{line.unitCost === null ? 'Not recorded' : money(line.unitCost)}</td>}
+                    </tr>)}
+                  </tbody>
+                </table>
+              </div>
+            ) : <div className="position-lines">
+              {item.inventoryLines.map(line => <div key={line.materialId}>
+                <strong>{number(line.quantity)} {line.unit}</strong>
+                <span>{line.unitCost === null ? 'No unit cost' : `${money(line.unitCost)} each`}</span>
+              </div>)}
+              {item.cashLines.map(line => <div key={line.accountName}><strong>{money(line.amount)}</strong><span>{line.accountName}</span></div>)}
+            </div>}
+            <dl>
+              <div><dt>As at</dt><dd>{date(item.asOfDate)}</dd></div>
+              <div><dt>Submitted by</dt><dd>{item.submittedByName}</dd></div>
+              <div><dt>Verified by</dt><dd>{item.verifiedByName ?? (inventory ? 'Waiting' : 'Not required')}</dd></div>
+              <div><dt>Value</dt><dd>{inventory && !totalValue ? 'Not valued' : money(totalValue)}</dd></div>
+            </dl>
+            <RecordEvidence sourceType="OpeningPositionBatch" sourceId={item.id} canUpload={ownsRecord}/>
+            {item.notes && <p className="record-reference">{item.notes}</p>}
+            {item.decisionNotes && <p className="record-reference">Decision: {item.decisionNotes}</p>}
+            <footer>
+              {canDecide ? <>
+                <button className="lav-button secondary" onClick={() => setDecision({ item, approve: false })}>Reject</button>
+                <button className="lav-button primary" onClick={() => setDecision({ item, approve: true })}>Approve</button>
+              </> : <span>{item.decidedByName ? `Decided by ${item.decidedByName}` : inventory ? 'Waiting for the Administrator to approve' : 'Waiting for the CEO to decide'}</span>}
+            </footer>
+          </article>
+        })}
+      </section>
+    ) : <Empty title="No opening position recorded"/>}
+    {decision && <div className="governance-dialog-wrap"><button className="governance-dialog-backdrop" aria-label="Close decision" onClick={() => setDecision(null)}/><section className="lav-panel governance-dialog" role="dialog" aria-modal="true" aria-labelledby="opening-decision-title"><header><h2 id="opening-decision-title">{decision.approve ? 'Approve opening position' : 'Reject opening position'}</h2><button aria-label="Close" onClick={() => setDecision(null)}>×</button></header><p>{decision.item.projectName} · {decision.item.positionType}</p><label><span>Decision notes</span><textarea autoFocus required minLength={3} rows={3} value={decisionNotes} onChange={event => setDecisionNotes(event.currentTarget.value)}/></label><footer><button className="lav-button secondary" onClick={() => setDecision(null)}>Cancel</button><button className="lav-button primary" disabled={busy || decisionNotes.trim().length < 3} onClick={() => void saveDecision()}>Confirm</button></footer></section></div>}
   </div>
 }
 
