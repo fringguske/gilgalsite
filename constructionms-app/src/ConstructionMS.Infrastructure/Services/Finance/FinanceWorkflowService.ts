@@ -26,6 +26,7 @@ import type {
 import type { IActorRoleResolver } from '@/ConstructionMS.Application/Services/Auth/IActorRoleResolver'
 import type { IFinanceWorkflowService } from '@/ConstructionMS.Application/Services/Finance/IFinanceWorkflowService'
 import {
+  ActiveInvoiceStatuses,
   InvoiceStatuses,
   PettyCashReconciliationStatuses,
   PettyCashStatuses,
@@ -88,11 +89,6 @@ interface LoadedInvoice {
 
 export class FinanceWorkflowService implements IFinanceWorkflowService {
   static readonly CeoExceptionThreshold = 500_000
-
-  private static readonly ActiveInvoiceStatuses = [
-    InvoiceStatuses.PendingReview, InvoiceStatuses.Matched, InvoiceStatuses.AwaitingCeoApproval,
-    InvoiceStatuses.ReadyForAuthorization, InvoiceStatuses.Authorized, InvoiceStatuses.Paid,
-  ]
 
   private readonly events: ControlEventWriter
 
@@ -173,7 +169,7 @@ export class FinanceWorkflowService implements IFinanceWorkflowService {
         .from(supplierInvoices)
         .where(and(
           eq(supplierInvoices.purchaseOrderId, order.id),
-          inArray(supplierInvoices.status, FinanceWorkflowService.ActiveInvoiceStatuses)))
+          inArray(supplierInvoices.status, ActiveInvoiceStatuses)))
         .limit(1)
       if (live) throw new InvalidOperationError('This purchase order already has a live supplier invoice.')
       const [duplicate] = await tx
@@ -1318,6 +1314,7 @@ async function loadPaymentsAsync(db: DbExecutor, filter: SQL | undefined, page: 
       payment: payments,
       paidByName: users.fullName,
       receiptNumber: paymentReceipts.receiptNumber,
+      requisitionId: purchaseOrders.requisitionId,
       invoiceNumber: supplierInvoices.invoiceNumber,
       projectName: projects.name,
       supplierName: suppliers.name,
@@ -1326,6 +1323,7 @@ async function loadPaymentsAsync(db: DbExecutor, filter: SQL | undefined, page: 
     .from(payments)
     .innerJoin(paymentAuthorizations, eq(payments.paymentAuthorizationId, paymentAuthorizations.id))
     .innerJoin(supplierInvoices, eq(paymentAuthorizations.supplierInvoiceId, supplierInvoices.id))
+    .leftJoin(purchaseOrders, eq(supplierInvoices.purchaseOrderId, purchaseOrders.id))
     .innerJoin(projects, eq(supplierInvoices.projectId, projects.id))
     .innerJoin(suppliers, eq(supplierInvoices.supplierId, suppliers.id))
     .innerJoin(users, eq(payments.paidByUserId, users.id))

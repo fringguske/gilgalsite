@@ -14,6 +14,7 @@ import {
   type SupplierSummary,
 } from './api'
 import { statusText } from './statusLabels'
+import { PaperworkLink } from './PurchasePaperworkView'
 import './live-api.css'
 
 export interface LiveProcurementViewProps {
@@ -673,6 +674,7 @@ function MaterialCatalogRequestCard({
 
 export function LivePurchaseOrdersView({ currentUser }: LivePurchaseOrdersViewProps) {
   const [searchParams, setSearchParams] = useSearchParams()
+  const orderId = Number(searchParams.get('orderId')) || null
   const allowed = [
     'Storekeeper',
     'Finance Officer',
@@ -700,8 +702,13 @@ export function LivePurchaseOrdersView({ currentUser }: LivePurchaseOrdersViewPr
   useEffect(() => {
     if (!allowed) return
     const controller = new AbortController()
-    everyPage<PurchaseOrder>(page => purchaseOrdersApi.list({ page, pageSize: 100 }, controller.signal))
+    setLoading(true)
+    const load = orderId === null
+      ? everyPage<PurchaseOrder>(page => purchaseOrdersApi.list({ page, pageSize: 100 }, controller.signal))
+      : purchaseOrdersApi.get(orderId, controller.signal).then(order => [order])
+    load
       .then((result) => {
+        if (controller.signal.aborted) return
         setOrders(result)
         setError(null)
       })
@@ -714,7 +721,7 @@ export function LivePurchaseOrdersView({ currentUser }: LivePurchaseOrdersViewPr
         if (!controller.signal.aborted) setLoading(false)
       })
     return () => controller.abort()
-  }, [allowed, refreshKey])
+  }, [allowed, currentUser.role, orderId, refreshKey])
 
   const projects = useMemo(
     () => projectOptionsFrom(currentUser, orders),
@@ -723,6 +730,7 @@ export function LivePurchaseOrdersView({ currentUser }: LivePurchaseOrdersViewPr
   const filteredOrders = useMemo(() => {
     return orders.filter(
       (order) => {
+        if (orderId !== null) return order.id === orderId
         if (projectFilter && order.projectId !== Number(projectFilter)) return false
         if (procurement) {
           if (procurementSection === 'sent') return order.status === 'Issued'
@@ -736,7 +744,7 @@ export function LivePurchaseOrdersView({ currentUser }: LivePurchaseOrdersViewPr
         return showHistory ? !current : current
       },
     )
-  }, [currentUser.role, orders, procurement, procurementSection, projectFilter, showHistory, simplifiedOrderRole, unfinishedOrders])
+  }, [currentUser.role, orderId, orders, procurement, procurementSection, projectFilter, showHistory, simplifiedOrderRole, unfinishedOrders])
 
   const sectionTitle = procurement
     ? procurementSection === 'sent'
@@ -778,6 +786,7 @@ export function LivePurchaseOrdersView({ currentUser }: LivePurchaseOrdersViewPr
         </div>
         <span className="lav-count-chip">{filteredOrders.length} visible</span>
       </header>
+      {orderId !== null && <button className="ops-text-action" type="button" onClick={() => setSearchParams({}, { replace: true })}>Show all purchase orders</button>}
 
       {error && (
         <Notice tone="error">
@@ -818,7 +827,7 @@ export function LivePurchaseOrdersView({ currentUser }: LivePurchaseOrdersViewPr
         <section className="lav-panel">
           <header className="lav-panel-head lav-request-toolbar">
             <div>
-              <h2>{sectionTitle}</h2>
+              <h2>{orderId === null ? sectionTitle : 'Purchase order'}</h2>
             </div>
             <div className="lav-filter-row">
               <label>
@@ -907,6 +916,7 @@ function PurchaseOrderCard({
 
       {order.notes && <p className="lav-action-message">{order.notes}</p>}
       <OrderMilestones order={order} />
+      <PaperworkLink requisitionId={order.requisitionId} kind="order" id={order.id}/>
 
       {action && (
         <OrderActionForm

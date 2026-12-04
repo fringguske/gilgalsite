@@ -12,7 +12,7 @@ import {
   OpeningPositionTypes,
   OperationalPeriodStatuses,
 } from '@/ConstructionMS.Domain/Entities/ControlWorkspaceEntities'
-import { InvoiceStatuses, PettyCashReconciliationStatuses, PettyCashStatuses } from '@/ConstructionMS.Domain/Entities/FinanceEntities'
+import { ActiveInvoiceStatuses, InvoiceStatuses, PettyCashReconciliationStatuses, PettyCashStatuses } from '@/ConstructionMS.Domain/Entities/FinanceEntities'
 import {
   MaterialIssueStatuses,
   StockCountStatuses,
@@ -62,6 +62,7 @@ const HourMs = 60 * 60 * 1000
 
 const fromProject = alias(projects, 'from_project')
 const toProject = alias(projects, 'to_project')
+const relatedInvoice = alias(supplierInvoices, 'related_invoice')
 
 interface TaskInput {
   key: string
@@ -77,6 +78,7 @@ interface TaskInput {
   openedAt: Date
   urgent?: boolean
   handover?: boolean
+  exception?: boolean
   dueAt?: Date | null
 }
 
@@ -401,10 +403,11 @@ export class MyTasksService implements IMyTasksService {
       .where(and(inArray(stockCounts.projectId, projectIds), eq(stockCounts.status, StockCountStatuses.AwaitingReview)))
     for (const item of counts) {
       this.add(tasks, {
-        key: `stock-count-review:${item.id}`, type: 'StockCountReview', title: 'Review stock count',
-        detail: `${item.materialName} · variance ${quantity(item.variance)} ${item.unit}`, requiredRole: 'CEO',
+        key: `stock-count-review:${item.id}`, type: 'StockCountReview',
+        title: item.variance === 0 ? 'Review stock count' : 'Resolve stock difference',
+        detail: `${item.countNumber} · ${item.materialName} · Difference ${quantity(item.variance)} ${item.unit}`, requiredRole: 'CEO',
         projectId: item.projectId, projectName: item.projectName, sourceType: 'StockCount', sourceId: item.id,
-        targetPath: '/inventory', openedAt: item.countedAt,
+        targetPath: `/inventory?countId=${item.id}`, openedAt: item.countedAt, exception: item.variance !== 0,
       })
     }
 
@@ -693,11 +696,14 @@ export class MyTasksService implements IMyTasksService {
       const openedAt = moments.length === 0
         ? order.issuedAt ?? order.approvedAt ?? order.createdAt
         : new Date(Math.max(...moments.map(moment => moment.getTime())))
+      const shortDelivery = details.receipts.length > 0
       this.add(tasks, {
-        key: `goods-receipt:${order.id}:r${revision}`, type: 'GoodsReceipt', title: 'Receive supplier delivery',
-        detail: `${quantity(remaining)} ${line.materialUnit} of ${line.materialName} · ${supplierName}`,
+        key: `goods-receipt:${order.id}:r${revision}`, type: 'GoodsReceipt',
+        title: shortDelivery ? 'Follow up incomplete delivery' : 'Receive supplier delivery',
+        detail: `${order.purchaseOrderNumber} · ${quantity(remaining)} ${line.materialUnit} of ${line.materialName} outstanding · ${supplierName}`,
         requiredRole: 'Storekeeper', projectId: order.projectId, projectName,
-        sourceType: 'PurchaseOrder', sourceId: order.id, targetPath: '/inventory', openedAt, urgent: true,
+        sourceType: 'PurchaseOrder', sourceId: order.id, targetPath: `/inventory?action=receive&orderId=${order.id}`,
+        openedAt, urgent: true, exception: shortDelivery,
       })
     }
 
@@ -877,12 +883,19 @@ export class MyTasksService implements IMyTasksService {
   }
 
   private async addFinanceTasksAsync(tasks: MyTaskResponseDto[], projectIds: number[]): Promise<void> {
+    const hasReplacement = exists(this.db.select({ one: sql`1` }).from(relatedInvoice).where(and(
+      eq(relatedInvoice.purchaseOrderId, supplierInvoices.purchaseOrderId),
+      or(inArray(relatedInvoice.status, ActiveInvoiceStatuses),
+        and(eq(relatedInvoice.status, InvoiceStatuses.Mismatch), gt(relatedInvoice.id, supplierInvoices.id))),
+    )))
     const invoices = await this.db
       .select({
         id: supplierInvoices.id,
         invoiceNumber: supplierInvoices.invoiceNumber,
         amount: supplierInvoices.amount,
         capturedAt: supplierInvoices.capturedAt,
+        reviewedAt: supplierInvoices.reviewedAt,
+        status: supplierInvoices.status,
         projectId: supplierInvoices.projectId,
         projectName: projects.name,
         supplierName: suppliers.name,
@@ -890,8 +903,22 @@ export class MyTasksService implements IMyTasksService {
       .from(supplierInvoices)
       .innerJoin(projects, eq(supplierInvoices.projectId, projects.id))
       .innerJoin(suppliers, eq(supplierInvoices.supplierId, suppliers.id))
-      .where(and(inArray(supplierInvoices.projectId, projectIds), eq(supplierInvoices.status, InvoiceStatuses.PendingReview)))
+      .where(and(inArray(supplierInvoices.projectId, projectIds), or(
+        eq(supplierInvoices.status, InvoiceStatuses.PendingReview),
+        and(eq(supplierInvoices.status, InvoiceStatuses.Mismatch), not(hasReplacement)),
+      )))
     for (const item of invoices) {
+      if (item.status === InvoiceStatuses.Mismatch) {
+        this.add(tasks, {
+          key: `invoice-mismatch:${item.id}`, type: 'InvoiceMismatch', title: 'Follow up invoice mismatch',
+          detail: `${item.supplierName} · Invoice ${item.invoiceNumber} · Check the differences and capture a corrected invoice`,
+          requiredRole: 'Finance Officer', projectId: item.projectId, projectName: item.projectName,
+          sourceType: 'SupplierInvoice', sourceId: item.id,
+          targetPath: `/finance?section=invoices&view=all&invoiceId=${item.id}`,
+          openedAt: item.reviewedAt ?? item.capturedAt, urgent: true, exception: true,
+        })
+        continue
+      }
       this.add(tasks, {
         key: `invoice-match:${item.id}`, type: 'InvoiceMatch', title: 'Run invoice match',
         detail: `${item.supplierName} · Invoice ${item.invoiceNumber} · KES ${money(item.amount)}`,
@@ -1068,6 +1095,7 @@ export class MyTasksService implements IMyTasksService {
       openedAt: task.openedAt,
       dueAt: task.dueAt ?? new Date(task.openedAt.getTime() + hours * HourMs),
       isOverdue: false,
+      isException: task.exception ?? false,
       priority: task.urgent || task.handover ? 'High' : 'Normal',
     })
   }

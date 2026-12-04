@@ -7,7 +7,7 @@ import { createPaginatedResult, type PaginatedResult } from '@/ConstructionMS.Ap
 import {
   balanceKey, catalogMatchName, catalogMatchUnit, historyBalances, historyPageSize, historyWriters, isUnnamedHistoryMaterial, withoutTranscriberPhrase,
   type BalanceInput, type BuildingHistoryBalances, type HistoryBalance, type HistoryBalanceWithStock, type HistoryEntry,
-  type HistoryImportRow, type HistoryLine, type HistoryPaidRecord, type ReceiptType, type HistoryRename, type HistoryRevision, type HistoryUpdate, type MaterialHistory,
+  type HistoryImportRow, type HistoryLine, type HistoryPaidRecord, type HistoryPaidRecordFilters, type ReceiptType, type HistoryRename, type HistoryRevision, type HistoryUpdate, type MaterialHistory,
 } from '@/ConstructionMS.Application/DTOs/Projects/MaterialHistory'
 import type { IProjectService } from '@/ConstructionMS.Application/Services/Projects/IProjectService'
 import { OpeningPositionStatuses } from '@/ConstructionMS.Domain/Entities/ControlWorkspaceEntities'
@@ -255,10 +255,30 @@ export class MaterialHistoryService {
     }, { isolationLevel: 'repeatable read', accessMode: 'read only' })
   }
 
-  async listPaidRecords(actorId: number, page: number): Promise<PaginatedResult<HistoryPaidRecord>> {
+  async listPaidRecords(actorId: number, page: number, filters: HistoryPaidRecordFilters = {}): Promise<PaginatedResult<HistoryPaidRecord>> {
+    for (const date of [filters.from, filters.to]) {
+      if (!date) continue
+      const parsed = new Date(`${date}T00:00:00Z`)
+      if (!Number.isFinite(parsed.getTime()) || date < '0001-01-01' || parsed.toISOString().slice(0, 10) !== date) {
+        throw new ArgumentError('Enter a valid receipt date.')
+      }
+    }
+    if (filters.from && filters.to && filters.from > filters.to) {
+      throw new ArgumentError('The end date must be on or after the start date.')
+    }
     const visible = await this.visibleProjects(actorId)
+    if (filters.projectId !== undefined) MaterialHistoryService.require(visible, filters.projectId)
     const pagination = Pagination.normalize(page, historyPageSize)
-    const filter = and(inArray(history.projectId, [...visible.keys()]), isNull(history.voidedAt), gt(history.paid, '0'))
+    const filter = and(
+      inArray(history.projectId, filters.projectId === undefined ? [...visible.keys()] : [filters.projectId]),
+      isNull(history.voidedAt),
+      gt(history.paid, '0'),
+      filters.reference ? ilike(history.reference, `%${escapeLike(filters.reference)}%`) : undefined,
+      filters.supplier ? ilike(history.supplier, `%${escapeLike(filters.supplier)}%`) : undefined,
+      filters.material ? ilike(history.material, `%${escapeLike(filters.material)}%`) : undefined,
+      filters.from ? gte(history.date, filters.from) : undefined,
+      filters.to ? lte(history.date, filters.to) : undefined,
+    )
 
     return this.db.transaction(async tx => {
       const [{ totalCount }] = await tx.select({ totalCount: count() }).from(history).where(filter)

@@ -21,6 +21,7 @@ const LiveDashboardView = lazy(() => import('./LiveApiViews').then(module => ({ 
 const LiveLoginView = lazy(() => import('./LiveApiViews').then(module => ({ default: module.LiveLoginView })))
 const LiveProjectsView = lazy(() => import('./LiveApiViews').then(module => ({ default: module.LiveProjectsView })))
 const LiveRequisitionsView = lazy(() => import('./LiveApiViews').then(module => ({ default: module.LiveRequisitionsView })))
+const PurchasePaperworkView = lazy(() => import('./PurchasePaperworkView'))
 const LiveProcurementView = lazy(() => import('./LivePurchaseViews').then(module => ({ default: module.LiveProcurementView })))
 const LivePurchaseOrdersView = lazy(() => import('./LivePurchaseViews').then(module => ({ default: module.LivePurchaseOrdersView })))
 const LiveAccessView = lazy(() => import('./LiveAccessView').then(module => ({ default: module.LiveAccessView })))
@@ -522,6 +523,7 @@ function Shell({ currentUser, onLogout, onRoleChanged, onUserChanged, onCredenti
         <Route path="/tasks" element={<MyTasksView currentUser={currentUser}/>}/>
         <Route path="/projects" element={canAccess('/projects') ? <LiveProjectsView currentUser={currentUser}/> : <AccessRestricted role={currentUser.role}/>}/>
         <Route path="/requisitions" element={canAccess('/requisitions') ? <LiveRequisitionsView currentUser={currentUser}/> : <AccessRestricted role={currentUser.role}/>}/>
+        <Route path="/requisitions/:id/paperwork" element={canAccess('/requisitions') ? <PurchasePaperworkView/> : <AccessRestricted role={currentUser.role}/>}/>
         <Route path="/sourcing" element={canAccess('/sourcing') ? <LiveProcurementView currentUser={currentUser}/> : <AccessRestricted role={currentUser.role}/>}/>
         <Route path="/purchase-orders" element={canAccess('/purchase-orders') ? <LivePurchaseOrdersView currentUser={currentUser}/> : <AccessRestricted role={currentUser.role}/>}/>
         <Route path="/access" element={canAccess('/access') ? <LiveAccessView currentUser={currentUser}/> : <AccessRestricted role={currentUser.role}/>}/>

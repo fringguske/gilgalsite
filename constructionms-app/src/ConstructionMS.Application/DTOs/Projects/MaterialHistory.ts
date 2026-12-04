@@ -198,6 +198,15 @@ export interface HistoryPaidRecord {
   hasReceiptFile: boolean
 }
 
+export interface HistoryPaidRecordFilters {
+  reference?: string
+  projectId?: number
+  supplier?: string
+  material?: string
+  from?: string
+  to?: string
+}
+
 export interface HistoryBalance {
   key: string
   material: string

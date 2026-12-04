@@ -1,5 +1,6 @@
+import type { PurchasePaperworkDto } from '@/ConstructionMS.Application/DTOs/PurchaseOrders/PurchasePaperworkDto'
 import type {
-  BuildingHistoryBalances, HistoryImportRow, HistoryLine, HistoryPaidRecord, HistoryRename, HistoryRevision, HistoryUpdate, MaterialHistory,
+  BuildingHistoryBalances, HistoryImportRow, HistoryLine, HistoryPaidRecord, HistoryPaidRecordFilters, HistoryRename, HistoryRevision, HistoryUpdate, MaterialHistory,
 } from '@/ConstructionMS.Application/DTOs/Projects/MaterialHistory'
 import type { HistoricalOpeningStockLineDto } from '@/ConstructionMS.Application/DTOs/Controls/ControlWorkspaceDtos'
 import { apiConfig } from './config'
@@ -633,8 +634,8 @@ export type HistoryQuery = { page: number; q?: string; view?: string; from?: str
 
 export const materialHistoryApi = {
   balances: (signal?: AbortSignal) => request<BuildingHistoryBalances[]>('/material-history/balances', { signal }),
-  paidRecords: (page: number, signal?: AbortSignal) =>
-    request<PaginatedResult<HistoryPaidRecord>>('/material-history/paid-records', { signal }, { page }),
+  paidRecords: (page: number, filters: HistoryPaidRecordFilters, signal?: AbortSignal) =>
+    request<PaginatedResult<HistoryPaidRecord>>('/material-history/paid-records', { signal }, { page, ...filters }),
   /** Records across every building the person can see. */
   records: (query: HistoryQuery, signal?: AbortSignal) => request<MaterialHistory>('/material-history/records', { signal }, query),
   import: (rows: HistoryImportRow[]) =>
@@ -716,6 +717,8 @@ export const projectsApi = {
 }
 
 export const requisitionsApi = {
+  paperwork: (id: number, signal?: AbortSignal) =>
+    request<PurchasePaperworkDto>(`/requisitions/${id}/paperwork`, { signal }),
   list: (query: RequisitionListQuery = {}, signal?: AbortSignal) =>
     request<PaginatedResult<Requisition>>(
       '/requisitions',

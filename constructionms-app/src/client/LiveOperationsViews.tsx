@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router'
 import { formatNumber } from '@/ConstructionMS.Application/Common/Money'
-import { todayInKenya, type HistoryPaidRecord } from '@/ConstructionMS.Application/DTOs/Projects/MaterialHistory'
+import { todayInKenya, type HistoryPaidRecord, type HistoryPaidRecordFilters } from '@/ConstructionMS.Application/DTOs/Projects/MaterialHistory'
 import {
   ApiError,
   type CashAccount,
@@ -43,6 +43,7 @@ import { AvailableProjectMaterials } from './AvailableProjectMaterials'
 import { CeoMaterialsInventory } from './CeoMaterialsInventory'
 import { HistoryStockSummary } from './HistoryStockSummary'
 import { EvidenceFiles } from './EvidenceReferenceField'
+import { PaperworkLink } from './PurchasePaperworkView'
 import { statusText } from './statusLabels'
 
 function messageOf(error: unknown) {
@@ -115,6 +116,10 @@ export function LiveInventoryView({ currentUser }: { currentUser: CurrentUser })
   const role = currentUser.role
   const sectionedRole = role === 'Storekeeper' || role === 'Auditor'
   const requestedSection = searchParams.get('section')
+  const countId = Number(searchParams.get('countId')) || null
+  const receiptId = Number(searchParams.get('receiptId')) || null
+  const countsToReview = countId === null ? counts : counts.filter(count => count.id === countId)
+  const focusedReceipt = receiptId === null ? null : receipts.find(receipt => receipt.id === receiptId)
   const inventorySection = role === 'Auditor'
     ? requestedSection === 'movements' || requestedSection === 'evidence' ? requestedSection : 'stock'
     : requestedSection === 'stock' || requestedSection === 'movements' ? requestedSection : 'work'
@@ -183,6 +188,13 @@ export function LiveInventoryView({ currentUser }: { currentUser: CurrentUser })
 
   if (loading) return <Loading>Loading stock records…</Loading>
   if (!ready) return <div className="lav-view ops-view">{error && <Notice tone="error">{error}</Notice>}</div>
+  if (receiptId !== null && ['Storekeeper', 'Finance Officer', 'CEO', 'Auditor'].includes(role)) {
+    return <div className="lav-view ops-view">
+      <header className="lav-page-head"><h1>Delivery record</h1><button className="ops-text-action" type="button" onClick={() => setSearchParams({}, { replace: true })}>Show inventory</button></header>
+      {focusedReceipt ? <InventoryEvidenceRegister currentUser={currentUser} receipts={[focusedReceipt]} issues={[]} expanded/>
+        : <Empty>{error ?? 'This delivery is unavailable.'}</Empty>}
+    </div>
+  }
   const pageHeading = role === 'Contractor' ? 'Materials'
     : role === 'Foreman' ? currentUser.canSwitchRoles ? 'Material handovers' : 'Materials with me'
     : role === 'Storekeeper'
@@ -200,10 +212,11 @@ export function LiveInventoryView({ currentUser }: { currentUser: CurrentUser })
       <button type="button" className={inventorySection === 'movements' ? 'active' : ''} aria-current={inventorySection === 'movements' ? 'page' : undefined} onClick={() => setSearchParams({ section: 'movements' }, { replace: true })}>Movements</button>
       <button type="button" className={inventorySection === 'evidence' ? 'active' : ''} aria-current={inventorySection === 'evidence' ? 'page' : undefined} onClick={() => setSearchParams({ section: 'evidence' }, { replace: true })}>Evidence</button>
     </nav>}
-    {role === 'Storekeeper' && inventorySection === 'work' && <StorekeeperActions currentUser={currentUser} projectSummaries={projectSummaries} orders={orders} receipts={receipts} requisitions={requisitions} balances={balances} ledger={ledger} materials={materials} issues={issues} transfers={transfers} counts={counts} onChanged={changed}/>}
+    {role === 'Storekeeper' && inventorySection === 'work' && <StorekeeperActions key={searchParams.get('orderId') ?? ''} currentUser={currentUser} projectSummaries={projectSummaries} orders={orders} receipts={receipts} requisitions={requisitions} balances={balances} ledger={ledger} materials={materials} issues={issues} transfers={transfers} counts={counts} onChanged={changed}/>}
     {role === 'Contractor' && <AvailableProjectMaterials projects={currentUser.projects} balances={balances}/>}
     {role === 'Contractor' && <SupervisorInventoryActions currentUser={currentUser} balances={balances} materials={materials} transfers={transfers} counts={counts} onChanged={changed} showCounts={false}/>}
-    {role === 'CEO' && counts.some(count => count.status === 'AwaitingReview') && <SupervisorInventoryActions currentUser={currentUser} balances={balances} materials={materials} transfers={transfers} counts={counts} onChanged={changed} showTransfer={false}/>}
+    {role === 'CEO' && countId !== null && <button type="button" className="ops-text-action" onClick={() => setSearchParams({}, { replace: true })}>Show all stock counts</button>}
+    {role === 'CEO' && (countId !== null || counts.some(count => count.status === 'AwaitingReview')) && <SupervisorInventoryActions currentUser={currentUser} balances={balances} materials={materials} transfers={transfers} counts={countsToReview} onChanged={changed} showTransfer={false}/>}
     {(role === 'Foreman' || role === 'Contractor') && <ForemanIssueActions currentUser={currentUser} issues={issues} onChanged={changed}/>}
     {role !== 'CEO' && (role === 'Auditor' ? inventorySection === 'evidence' : !sectionedRole || inventorySection === 'movements') && <InventoryEvidenceRegister currentUser={currentUser} receipts={receipts} issues={issues}/>}
     {role === 'Finance Officer' && !error && receipts.length === 0 && <section className="lav-panel ops-panel"><Empty>No received delivery recorded.</Empty></section>}
@@ -220,14 +233,17 @@ export function LiveInventoryView({ currentUser }: { currentUser: CurrentUser })
   </div>
 }
 
-function InventoryEvidenceRegister({ currentUser, receipts, issues }: { currentUser: CurrentUser; receipts: GoodsReceipt[]; issues: MaterialIssue[] }) {
+function InventoryEvidenceRegister({ currentUser, receipts, issues, expanded = false }: { currentUser: CurrentUser; receipts: GoodsReceipt[]; issues: MaterialIssue[]; expanded?: boolean }) {
   const usageRecords = currentUser.role === 'Finance Officer' ? [] : issues.flatMap(issue => issue.usage.map(usage => ({ issue, usage })))
   if (!receipts.length && !usageRecords.length) return null
-  return <details className="record-evidence-register lav-panel" open={currentUser.role === 'Finance Officer'}>
+  return <details className="record-evidence-register lav-panel" open={expanded || currentUser.role === 'Finance Officer'}>
     <summary>{currentUser.role === 'Finance Officer' ? 'Received deliveries' : 'Evidence files'} <span>{receipts.length + usageRecords.length} records</span></summary>
     <div className="record-evidence-list">
       {receipts.map(receipt => <article key={`receipt-${receipt.id}`}>
-        <div><strong>{receipt.materialName}</strong><small>{receipt.projectName} · received {when(receipt.receivedAt)} by {receipt.receivedByName}</small></div>
+        <div><strong>{receipt.materialName} · {receipt.receiptNumber}</strong><small>{receipt.projectName} · received {when(receipt.receivedAt)} by {receipt.receivedByName}</small>
+          {expanded && <small>{receipt.acceptedQuantity} {receipt.materialUnit} accepted · {receipt.supplierName}</small>}
+          <PaperworkLink requisitionId={receipt.requisitionId} kind="delivery" id={receipt.id}/>
+        </div>
         <EvidenceFiles sourceType="GoodsReceipt" sourceId={receipt.id} kind="DeliveryNote" label="Delivery files" canUpload={currentUser.role === 'Storekeeper' && receipt.receivedByName === currentUser.fullName}/>
       </article>)}
       {usageRecords.map(({ issue, usage }) => <article key={`usage-${usage.id}`}>
@@ -239,6 +255,8 @@ function InventoryEvidenceRegister({ currentUser, receipts, issues }: { currentU
 }
 
 export function LiveTechnicalAcceptanceView({ currentUser }: { currentUser: CurrentUser }) {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const receiptId = Number(searchParams.get('receiptId')) || null
   const [items, setItems] = useState<TechnicalAcceptanceWorkItem[]>([])
   const [activeList, setActiveList] = useState<'pending' | 'reviewed'>('pending')
   const [selectedReceiptId, setSelectedReceiptId] = useState<number | null>(null)
@@ -276,7 +294,8 @@ export function LiveTechnicalAcceptanceView({ currentUser }: { currentUser: Curr
 
   const pending = items.filter(item => item.requiresTechnicalAcceptance && !item.outcome)
   const reviewed = items.filter(item => item.requiresTechnicalAcceptance && item.outcome)
-  const visible = activeList === 'pending' ? pending : reviewed
+  const visible = receiptId !== null ? items.filter(item => item.goodsReceiptId === receiptId && item.requiresTechnicalAcceptance)
+    : activeList === 'pending' ? pending : reviewed
   const selected = items.find(item => item.goodsReceiptId === selectedReceiptId)
   const openReview = (item: TechnicalAcceptanceWorkItem) => {
     setSelectedReceiptId(item.goodsReceiptId)
@@ -316,10 +335,11 @@ export function LiveTechnicalAcceptanceView({ currentUser }: { currentUser: Curr
           <h2>Received materials</h2>
           <span>{pending.length} waiting · legacy deliveries only</span>
         </div>
-        <nav aria-label="Delivery check status">
+        {receiptId !== null ? <button type="button" className="ops-text-action" onClick={() => setSearchParams({}, { replace: true })}>Show all delivery checks</button>
+        : <nav aria-label="Delivery check status">
           <button type="button" className={activeList === 'pending' ? 'active' : ''} aria-current={activeList === 'pending' ? 'page' : undefined} onClick={() => setActiveList('pending')}>Waiting <b>{pending.length}</b></button>
           <button type="button" className={activeList === 'reviewed' ? 'active' : ''} aria-current={activeList === 'reviewed' ? 'page' : undefined} onClick={() => setActiveList('reviewed')}>Reviewed <b>{reviewed.length}</b></button>
-        </nav>
+        </nav>}
       </header>
       {visible.length ? <div className="technical-delivery-list">{visible.map(item => <article key={item.goodsReceiptId}>
         <header>
@@ -332,6 +352,7 @@ export function LiveTechnicalAcceptanceView({ currentUser }: { currentUser: Curr
           <span><small>Received by</small><strong>{item.receivedByName}</strong><em>{when(item.receivedAt)}</em></span>
           <span><small>Condition</small><strong>{item.condition}</strong><em>Delivery note {item.deliveryNoteReference}</em></span>
         </div>
+        <PaperworkLink requisitionId={item.requisitionId} kind="delivery" id={item.goodsReceiptId}/>
         <EvidenceFiles sourceType="GoodsReceipt" sourceId={item.goodsReceiptId} kind="DeliveryNote" label="Delivery files" canUpload={false}/>
         {item.outcome
           ? <footer><div className="technical-review-result"><span>Reviewed by <b>{item.reviewedByName}</b>{item.reviewedAt ? ` · ${when(item.reviewedAt)}` : ''}</span>{item.notes && <p>{item.notes}</p>}{item.technicalAcceptanceId && <EvidenceFiles sourceType="GoodsReceiptTechnicalAcceptance" sourceId={item.technicalAcceptanceId} kind="Inspection" label="Inspection files" canUpload={item.reviewedByUserId === currentUser.id}/>}</div>{item.outcome === 'Rejected' && <button type="button" className="lav-button secondary" onClick={() => openReview(item)}>Review again</button>}</footer>
@@ -368,7 +389,11 @@ function StorekeeperActions({ currentUser, projectSummaries, orders, receipts, r
   const [searchParams, setSearchParams] = useSearchParams()
   const requestedAction = searchParams.get('action')
   const activeAction: 'restock' | 'receive' | 'issue' | 'count' | 'transfers' = requestedAction === 'receive' || requestedAction === 'restock' || requestedAction === 'count' || requestedAction === 'transfers' ? requestedAction : 'issue'
-  const [receiving, setReceiving] = useState({ purchaseOrderId: '', delivered: '', accepted: '', evidence: '' })
+  const [receiving, setReceiving] = useState(() => {
+    const order = orders.find(item => item.id === Number(searchParams.get('orderId')))
+    const remaining = order ? (order.lines[0]?.quantity ?? 0) - committedReceiptQuantity(order, receipts) : 0
+    return { purchaseOrderId: order && remaining > 0 ? String(order.id) : '', delivered: '', accepted: '', evidence: '' }
+  })
   const [issuing, setIssuing] = useState({ requisitionId: '', quantity: '', notes: '' })
   const [count, setCount] = useState({ projectId: '', materialId: '', quantity: '', notes: '' })
   const [replenishment, setReplenishment] = useState({ projectId: '', costCodeId: '', materialId: '', quantity: '', neededByDate: '', notes: '' })
@@ -542,7 +567,7 @@ function SupervisorInventoryActions({ currentUser, balances, materials, counts, 
   const run = async (action: () => Promise<unknown>, text: string) => { if (busyRef.current) return false; busyRef.current = true; setBusy(true); try { await action(); setError(null); onChanged(text); return true } catch (error) { setError(messageOf(error)); return false } finally { busyRef.current = false; setBusy(false) } }
   return <section className={`ops-action-grid${showTransfer && showCounts ? ' two' : ''}`}>
     {showTransfer && <form className="lav-panel ops-form" onSubmit={event => { event.preventDefault(); void run(() => inventoryApi.createTransfer({ fromProjectId: Number(form.from), toProjectId: Number(form.to), materialId: Number(form.material), quantity: Number(form.quantity), reason: form.reason }), 'Transfer request sent to Stores.').then(saved => { if (saved) setForm({ from: '', to: '', material: '', quantity: '', reason: '' }) }) }}><h2>Request a site transfer</h2><p>Stores dispatches and the receiving store confirms separately.</p>{error && <Notice tone="error">{error}</Notice>}<div className="ops-fields"><label><span>From</span><select required value={form.from} onChange={e => setForm({ ...form, from: e.target.value, material: '', quantity: '' })}><option value="">Choose</option>{currentUser.projects.map(p => <option value={p.id} key={p.id}>{p.name}</option>)}</select></label><label><span>To</span><select required value={form.to} onChange={e => setForm({ ...form, to: e.target.value })}><option value="">Choose</option>{currentUser.projects.filter(p => p.id !== Number(form.from)).map(p => <option value={p.id} key={p.id}>{p.name}</option>)}</select></label></div><label><span>Material in sending store</span><select required value={form.material} onChange={e => setForm({ ...form, material: e.target.value, quantity: '' })}><option value="">Choose material</option>{materials.filter(m => balances.some(b => b.projectId === Number(form.from) && b.materialId === m.id)).map(m => <option value={m.id} key={m.id}>{m.name} ({m.unit})</option>)}</select></label><label><span>Quantity</span><input type="number" min="0.001" step="0.001" required value={form.quantity} onChange={e => setForm({ ...form, quantity: e.target.value })}/></label><label><span>Reason</span><input minLength={3} required value={form.reason} onChange={e => setForm({ ...form, reason: e.target.value })}/></label><button className="lav-button primary" disabled={busy}>{busy ? 'Saving…' : 'Request transfer'}</button></form>}
-    {showCounts && <div className="lav-panel ops-form"><h2>Stock counts to review</h2>{counts.filter(c => c.status === 'AwaitingReview').map(count => <article className="ops-action-item" key={count.id}><b>{count.materialName} · {count.projectName}</b><span>System {count.systemQuantity} · Counted {count.countedQuantity} · Difference {count.variance}</span><div><button className="lav-button primary" disabled={busy} onClick={() => void run(() => inventoryApi.reviewCount(count.id, { approve: true, notes: 'Physical count reviewed and accepted' }), 'Count approved and ledger adjusted.')}>Approve</button><button className="lav-button secondary" disabled={busy} onClick={() => void run(() => inventoryApi.reviewCount(count.id, { approve: false, notes: 'Fresh count required' }), 'Count returned for a fresh count.')}>Reject</button></div></article>)}{!counts.some(c => c.status === 'AwaitingReview') && <Empty>No physical count awaits review.</Empty>}</div>}
+    {showCounts && <div className="lav-panel ops-form"><h2>Stock counts to review</h2>{counts.filter(c => c.status === 'AwaitingReview').map(count => <article className="ops-action-item" key={count.id}><b>{count.countNumber} · {count.materialName} · {count.projectName}</b><span>System {count.systemQuantity} · Counted {count.countedQuantity} · Difference {count.variance}</span>{count.notes && <span>{count.notes}</span>}<div><button className="lav-button primary" disabled={busy} onClick={() => void run(() => inventoryApi.reviewCount(count.id, { approve: true, notes: 'Physical count reviewed and accepted' }), 'Count approved and ledger adjusted.')}>Approve</button><button className="lav-button secondary" disabled={busy} onClick={() => void run(() => inventoryApi.reviewCount(count.id, { approve: false, notes: 'Fresh count required' }), 'Count returned for a fresh count.')}>Reject</button></div></article>)}{!counts.some(c => c.status === 'AwaitingReview') && <Empty>No physical count awaits review.</Empty>}</div>}
   </section>
 }
 
@@ -556,8 +581,10 @@ const paymentDate = new Intl.DateTimeFormat('en-KE', {
   day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Africa/Nairobi',
 })
 
-function CapturedReceipts() {
+function CapturedReceipts({ projects }: { projects: CurrentUser['projects'] }) {
   const [page, setPage] = useState(1)
+  const [draft, setDraft] = useState<HistoryPaidRecordFilters>({})
+  const [filters, setFilters] = useState<HistoryPaidRecordFilters>({})
   const [retry, setRetry] = useState(0)
   const [result, setResult] = useState<PaginatedResult<HistoryPaidRecord> | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -566,14 +593,54 @@ function CapturedReceipts() {
     const controller = new AbortController()
     setResult(null)
     setError(null)
-    materialHistoryApi.paidRecords(page, controller.signal)
+    materialHistoryApi.paidRecords(page, filters, controller.signal)
       .then(data => { if (!controller.signal.aborted) setResult(data) })
       .catch(cause => { if (!controller.signal.aborted) setError(messageOf(cause)) })
     return () => controller.abort()
-  }, [page, retry])
+  }, [page, filters, retry])
+
+  const activeFilters = Object.values(filters).some(Boolean)
 
   return <section className="ops-payment-register" aria-label="Captured receipts">
     <h3>Captured receipts</h3>
+    <form className="ops-receipt-filters" aria-label="Find captured receipts" onSubmit={event => {
+      event.preventDefault()
+      setPage(1)
+      setFilters({
+        ...draft,
+        reference: draft.reference?.trim(),
+        supplier: draft.supplier?.trim(),
+        material: draft.material?.trim(),
+      })
+    }}>
+      <label className="lav-field">Receipt no. / ref.
+        <input type="search" maxLength={120} value={draft.reference ?? ''} onChange={event => setDraft({ ...draft, reference: event.currentTarget.value })}/>
+      </label>
+      <label className="lav-field">Building
+        <select value={draft.projectId ?? ''} onChange={event => setDraft({ ...draft, projectId: Number(event.currentTarget.value) || undefined })}>
+          <option value="">All buildings</option>
+          {projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
+        </select>
+      </label>
+      <label className="lav-field">Supplier
+        <input type="search" maxLength={150} value={draft.supplier ?? ''} onChange={event => setDraft({ ...draft, supplier: event.currentTarget.value })}/>
+      </label>
+      <label className="lav-field">Material
+        <input type="search" maxLength={150} value={draft.material ?? ''} onChange={event => setDraft({ ...draft, material: event.currentTarget.value })}/>
+      </label>
+      <label className="lav-field">From
+        <input type="date" max={draft.to} value={draft.from ?? ''} onChange={event => setDraft({ ...draft, from: event.currentTarget.value || undefined })}/>
+      </label>
+      <label className="lav-field">To
+        <input type="date" min={draft.from} value={draft.to ?? ''} onChange={event => setDraft({ ...draft, to: event.currentTarget.value || undefined })}/>
+      </label>
+      <div className="ops-buttons">
+        <button className="lav-button primary" type="submit">Find receipts</button>
+        {(activeFilters || Object.values(draft).some(Boolean)) && <button className="lav-button secondary" type="button" onClick={() => {
+          setPage(1); setDraft({}); setFilters({})
+        }}>Clear filters</button>}
+      </div>
+    </form>
     {error ? <Notice tone="error">{error} <button type="button" onClick={() => setRetry(value => value + 1)}>Try again</button></Notice>
       : !result ? <Loading>Loading receipts…</Loading>
         : result.items.length ? <div className="ops-payment-table" role="region" aria-label="Captured receipts table" tabIndex={0}>
@@ -606,7 +673,7 @@ function CapturedReceipts() {
               </tr>
             })}</tbody>
           </table>
-        </div> : <p className="ops-payment-empty">No receipts with an amount paid.</p>}
+        </div> : <p className="ops-payment-empty">{activeFilters ? 'No receipts match those filters.' : 'No receipts with an amount paid.'}</p>}
     {result && (result.totalPages > 1 || page > 1) && <nav className="ops-receipt-pages" aria-label="Receipt pages">
       <button type="button" className="lav-button secondary" disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</button>
       <span>Page {page} of {Math.max(page, result.totalPages)}</span>
@@ -633,6 +700,12 @@ export function LiveFinanceView({ currentUser }: { currentUser: CurrentUser }) {
   const [refresh, setRefresh] = useState(0)
   const role = currentUser.role
   const requestedSection = searchParams.get('section')
+  const invoiceId = Number(searchParams.get('invoiceId')) || null
+  const paymentId = Number(searchParams.get('paymentId')) || null
+  const authorizationId = Number(searchParams.get('authorizationId')) || null
+  const focusedInvoice = invoiceId === null ? null : invoices.find(invoice => invoice.id === invoiceId)
+  const preferredOrderId = Number(searchParams.get('orderId')) || (focusedInvoice?.status === 'Mismatch' ? focusedInvoice.purchaseOrderId : null)
+  const visiblePayments = paymentId === null ? payments : payments.filter(payment => payment.id === paymentId)
   const financeSection: FinanceDeskSection = role === 'CEO'
     ? requestedSection === 'invoices' || requestedSection === 'authorized' || requestedSection === 'executed' ? requestedSection : 'summary'
     : role === 'Finance Officer'
@@ -744,7 +817,8 @@ export function LiveFinanceView({ currentUser }: { currentUser: CurrentUser }) {
   }, [dataSection, financeSection, refresh, role])
   const financeReadyInvoices = invoices.filter(invoice => invoice.status === 'PendingReview'
     && (invoice.technicalAcceptanceStatus ?? 'NotRequired') !== 'Rejected')
-  const invoiceRecords = role === 'Finance Officer' && !showAllInvoiceRecords
+  const invoiceRecords = invoiceId !== null ? invoices.filter(invoice => invoice.id === invoiceId)
+      : role === 'Finance Officer' && !showAllInvoiceRecords
       ? financeReadyInvoices
       : invoices
   const run = async (action: () => Promise<unknown>, text: string) => { try { await action(); setNotice(text); setError(null); setRefresh(v => v + 1); return true } catch (error) { setError(messageOf(error)); return false } }
@@ -759,24 +833,28 @@ export function LiveFinanceView({ currentUser }: { currentUser: CurrentUser }) {
       <button type="button" className={financeSection === 'invoices' ? 'active' : ''} aria-current={financeSection === 'invoices' ? 'page' : undefined} onClick={() => setSearchParams({}, { replace: true })}>Supplier invoices</button>
       <button type="button" className={financeSection === 'executed' ? 'active' : ''} aria-current={financeSection === 'executed' ? 'page' : undefined} onClick={() => setSearchParams({ section: 'executed' }, { replace: true })}>Executed payments</button>
     </nav>}
-    {role === 'Finance Officer' && financeSection === 'invoices' && <InvoiceCapture orders={orders} receipts={receipts} invoices={invoices} onRun={run}/>}
-    {showInvoices && <section className="lav-panel ops-panel"><header className="lav-panel-head"><div><h2>{role === 'Finance Officer' && !showAllInvoiceRecords ? 'Invoices to match' : 'Supplier invoices'}</h2></div>{role === 'Finance Officer' ? <button type="button" className="ops-text-action" onClick={() => { if (showAllInvoiceRecords) { const next = new URLSearchParams(searchParams); next.delete('view'); setSearchParams(next, { replace: true }); setShowAllInvoices(false) } else setShowAllInvoices(true) }}>{showAllInvoiceRecords ? 'Show invoices to match' : 'View all invoices'}</button> : <strong>{invoiceRecords.length} records</strong>}</header>{invoiceRecords.length ? <div className="ops-invoice-grid">{invoiceRecords.map(invoice => <InvoiceCard key={invoice.id} invoice={invoice} technicalAcceptances={technicalAcceptances.filter(item => item.purchaseOrderId === invoice.purchaseOrderId && item.technicalAcceptanceId !== null)} currentUser={currentUser} run={run}/>)}</div> : <Empty>{role === 'CEO' ? 'No supplier invoice is recorded.' : role === 'Finance Officer' && !showAllInvoiceRecords ? 'No invoice needs matching.' : 'No supplier invoice recorded.'}</Empty>}</section>}
+    {role === 'Finance Officer' && financeSection === 'invoices' && <InvoiceCapture key={preferredOrderId ?? 'blank'} orders={orders} receipts={receipts} invoices={invoices} preferredOrderId={preferredOrderId} onRun={run}/>}
+    {invoiceId !== null && showInvoices && <button type="button" className="ops-text-action" onClick={() => setSearchParams({ section: 'invoices', view: 'all' }, { replace: true })}>Show all invoice records</button>}
+    {showInvoices && <section className="lav-panel ops-panel"><header className="lav-panel-head"><div><h2>{role === 'Finance Officer' && !showAllInvoiceRecords ? 'Invoices to match' : 'Supplier invoices'}</h2></div>{role === 'Finance Officer' && invoiceId === null ? <button type="button" className="ops-text-action" onClick={() => { if (showAllInvoiceRecords) { const next = new URLSearchParams(searchParams); next.delete('view'); setSearchParams(next, { replace: true }); setShowAllInvoices(false) } else setShowAllInvoices(true) }}>{showAllInvoiceRecords ? 'Show invoices to match' : 'View all invoices'}</button> : <strong>{invoiceRecords.length} records</strong>}</header>{invoiceRecords.length ? <div className="ops-invoice-grid">{invoiceRecords.map(invoice => <InvoiceCard key={invoice.id} invoice={invoice} technicalAcceptances={technicalAcceptances.filter(item => item.purchaseOrderId === invoice.purchaseOrderId && item.technicalAcceptanceId !== null)} currentUser={currentUser} run={run}/>)}</div> : <Empty>{role === 'CEO' ? 'No supplier invoice is recorded.' : role === 'Finance Officer' && !showAllInvoiceRecords ? 'No invoice needs matching.' : 'No supplier invoice recorded.'}</Empty>}</section>}
     {role === 'CEO' && financeSection === 'summary' && cashBookLoading && <section className="lav-panel ops-panel"><Loading>Loading cash book…</Loading></section>}
     {role === 'CEO' && financeSection === 'summary' && cashBookError && <section className="lav-panel ops-panel"><Notice tone="error">{cashBookError}</Notice></section>}
     {role === 'CEO' && financeSection === 'summary' && cashBook && <CashBookPanel cashBook={cashBook}/>}
-    {(role === 'Finance Officer' || role === 'CEO') && financeSection === 'authorized' && <FinancePaymentActions authorizations={authorizations} run={run}/>}
+    {(role === 'Finance Officer' || role === 'CEO') && financeSection === 'authorized' && <FinancePaymentActions authorizations={authorizationId === null ? authorizations : authorizations.filter(item => item.id === authorizationId)} run={run}/>}
     {showExecutedPayments && <section className="lav-panel ops-panel">
-      <header className="lav-panel-head"><h2>Executed payments</h2></header>
-      <CapturedReceipts key={`${currentUser.id}-${role}`}/>
+      <header className="lav-panel-head"><h2>Executed payments</h2>
+        {paymentId !== null && <button className="ops-text-action" type="button" onClick={() => setSearchParams({ section: 'executed' }, { replace: true })}>Show all payments</button>}
+      </header>
+      {paymentId === null && <CapturedReceipts key={`${currentUser.id}-${role}`} projects={currentUser.projects}/>}
       <section className="ops-payment-register" aria-label="Payments recorded in Gilgal Site">
         <h3>Payments recorded in Gilgal Site</h3>
-        {payments.length ? <div className="ops-table ops-payment-table" role="region" aria-label="Executed payments table" tabIndex={0}>
+        {visiblePayments.length ? <div className="ops-table ops-payment-table" role="region" aria-label="Executed payments table" tabIndex={0}>
           <div className="ops-row payment head"><span>Payment</span><span>Material and supplier</span><span>Paid</span><span>Payment reference</span><span>Files</span></div>
-          {payments.map(payment => <div className="ops-row payment" key={payment.id}>
+          {visiblePayments.map(payment => <div className="ops-row payment" key={payment.id}>
             <span data-label="Payment">
               <b>{payment.displayNumber}</b>
               {payment.receiptNumber && <small>Receipt {payment.receiptNumber}</small>}
               <time dateTime={payment.paidAt}>{paymentDate.format(new Date(payment.paidAt))}</time>
+              <PaperworkLink requisitionId={payment.requisitionId} kind="payment" id={payment.id}/>
             </span>
             <span data-label="Material and supplier">
               <b>{payment.materialName || payment.supplierName}</b>
@@ -868,15 +946,24 @@ function CashBookPanel({ cashBook, title = 'Cash book' }: { cashBook: CashBook; 
   </section>
 }
 
-function InvoiceCapture({ orders, receipts, invoices, onRun }: { orders: PurchaseOrder[]; receipts: GoodsReceipt[]; invoices: SupplierInvoice[]; onRun: (action: () => Promise<unknown>, text: string) => Promise<boolean> }) {
-  const [form, setForm] = useState({ order: '', number: '', quantity: '', price: '', amount: '', document: '' })
+function InvoiceCapture({ orders, receipts, invoices, preferredOrderId, onRun }: { orders: PurchaseOrder[]; receipts: GoodsReceipt[]; invoices: SupplierInvoice[]; preferredOrderId: number | null; onRun: (action: () => Promise<unknown>, text: string) => Promise<boolean> }) {
   const available = orders.filter(order => {
     const ordered = order.lines[0]?.quantity ?? 0
     const accepted = invoiceEligibleQuantity(order, receipts)
     return accepted === ordered && !invoices.some(invoice => invoice.purchaseOrderId === order.id && !['Mismatch', 'Returned', 'Rejected'].includes(invoice.status))
   })
-  const selected = orders.find(order => order.id === Number(form.order)); const line = selected?.lines[0]
-  return <form className="lav-panel ops-form ops-invoice-form" onSubmit={event => { event.preventDefault(); void onRun(() => financeApi.createInvoice({ purchaseOrderId: Number(form.order), invoiceNumber: form.number, quantity: Number(form.quantity), unitPrice: Number(form.price), amount: Number(form.amount), documentReference: form.document || null }), 'Invoice recorded and matched. It now waits for the CEO to approve payment.').then(saved => { if (saved) setForm({ order: '', number: '', quantity: '', price: '', amount: '', document: '' }) }) }}><h2>Capture supplier invoice</h2><div className="ops-fields four"><label><span>Issued PO ready for invoice</span><select required value={form.order} onChange={e => { const order = orders.find(item => item.id === Number(e.target.value)); const nextLine = order?.lines[0]; const accepted = order ? invoiceEligibleQuantity(order, receipts) : 0; const unitPrice = nextLine?.unitPrice ?? 0; setForm({ order: e.target.value, number: '', document: '', quantity: accepted ? String(accepted) : '', price: unitPrice ? String(unitPrice) : '', amount: accepted && unitPrice ? (accepted * unitPrice).toFixed(2) : '' }) }}><option value="">Choose order</option>{available.map(order => { const accepted = invoiceEligibleQuantity(order, receipts); return <option value={order.id} key={order.id}>{order.supplierName} · {accepted} {order.lines[0]?.materialUnit} accepted</option> })}</select></label><label><span>Invoice number</span><input required value={form.number} onChange={e => setForm({ ...form, number: e.target.value })}/></label><label><span>Quantity {line ? `(${line.materialUnit})` : ''}</span><input type="number" min="0.001" step="0.001" required value={form.quantity} onChange={e => setForm({ ...form, quantity: e.target.value })}/></label><label><span>Unit price</span><input type="number" min="0.01" step="0.01" required value={form.price} onChange={e => setForm({ ...form, price: e.target.value })}/></label><label><span>Invoice amount</span><input type="number" min="0.01" step="0.01" required value={form.amount} onChange={e => setForm({ ...form, amount: e.target.value })}/></label><label><span>Document reference</span><input value={form.document} onChange={e => setForm({ ...form, document: e.target.value })}/></label></div><button className="lav-button primary">Record invoice</button></form>
+  function fieldsFor(order?: PurchaseOrder) {
+    const accepted = order ? invoiceEligibleQuantity(order, receipts) : 0
+    const unitPrice = order?.lines[0]?.unitPrice ?? 0
+    return {
+      order: order ? String(order.id) : '', number: '', document: '',
+      quantity: accepted ? String(accepted) : '', price: unitPrice ? String(unitPrice) : '',
+      amount: accepted && unitPrice ? (accepted * unitPrice).toFixed(2) : '',
+    }
+  }
+  const [form, setForm] = useState(() => fieldsFor(available.find(order => order.id === preferredOrderId)))
+  const line = orders.find(order => order.id === Number(form.order))?.lines[0]
+  return <form className="lav-panel ops-form ops-invoice-form" onSubmit={event => { event.preventDefault(); void onRun(() => financeApi.createInvoice({ purchaseOrderId: Number(form.order), invoiceNumber: form.number, quantity: Number(form.quantity), unitPrice: Number(form.price), amount: Number(form.amount), documentReference: form.document || null }), 'Invoice recorded and matched. It now waits for the CEO to approve payment.').then(saved => { if (saved) setForm(fieldsFor()) }) }}><h2>Capture supplier invoice</h2><div className="ops-fields four"><label><span>Issued PO ready for invoice</span><select required value={form.order} onChange={event => setForm(fieldsFor(available.find(order => order.id === Number(event.target.value))))}><option value="">Choose order</option>{available.map(order => { const accepted = invoiceEligibleQuantity(order, receipts); return <option value={order.id} key={order.id}>{order.purchaseOrderNumber} · {order.supplierName} · {accepted} {order.lines[0]?.materialUnit} accepted</option> })}</select></label><label><span>Invoice number</span><input required value={form.number} onChange={e => setForm({ ...form, number: e.target.value })}/></label><label><span>Quantity {line ? `(${line.materialUnit})` : ''}</span><input type="number" min="0.001" step="0.001" required value={form.quantity} onChange={e => setForm({ ...form, quantity: e.target.value })}/></label><label><span>Unit price</span><input type="number" min="0.01" step="0.01" required value={form.price} onChange={e => setForm({ ...form, price: e.target.value })}/></label><label><span>Invoice amount</span><input type="number" min="0.01" step="0.01" required value={form.amount} onChange={e => setForm({ ...form, amount: e.target.value })}/></label><label><span>Document reference</span><input value={form.document} onChange={e => setForm({ ...form, document: e.target.value })}/></label></div><button className="lav-button primary">Record invoice</button></form>
 }
 
 function InvoiceCard({ invoice, technicalAcceptances, currentUser, run }: { invoice: SupplierInvoice; technicalAcceptances: TechnicalAcceptanceWorkItem[]; currentUser: CurrentUser; run: (action: () => Promise<unknown>, text: string) => Promise<boolean> }) {
@@ -898,6 +985,7 @@ function InvoiceCard({ invoice, technicalAcceptances, currentUser, run }: { invo
     <strong>{money(invoice.amount)}</strong>
     <p>{invoice.quantity} {invoice.materialUnit} of {invoice.materialName}</p>
     {technicalState}
+    <PaperworkLink requisitionId={invoice.requisitionId} kind="invoice" id={invoice.id}/>
     {technicalAcceptances.length > 0 && <div className="invoice-acceptance-files">{technicalAcceptances.map(item => item.technicalAcceptanceId && <EvidenceFiles key={item.technicalAcceptanceId} sourceType="GoodsReceiptTechnicalAcceptance" sourceId={item.technicalAcceptanceId} kind="Inspection" label={`Inspection files · ${item.receiptNumber}`} canUpload={false}/>)}</div>}
     {invoice.reviewedAt && <div className="ops-match"><span className={invoice.quantityMatches ? 'pass' : 'fail'}>Quantity {invoice.quantityMatches ? 'matches' : 'differs'}</span><span className={invoice.priceMatches ? 'pass' : 'fail'}>Price {invoice.priceMatches ? 'matches' : 'differs'}</span><span className={invoice.amountMatches ? 'pass' : 'fail'}>Total {invoice.amountMatches ? 'matches' : 'differs'}</span></div>}
     <EvidenceFiles sourceType="SupplierInvoice" sourceId={invoice.id} kind="Invoice" label="Invoice files" canUpload={role === 'Finance Officer' && invoice.capturedByName === currentUser.fullName}/>

@@ -32,6 +32,7 @@ import { CeoOverview } from './CeoOverview'
 import { OperationalOverview } from './OperationalOverview'
 import { PendingVerification } from './pendingVerification'
 import { RequestProgress } from './RequestProgress'
+import { PaperworkLink } from './PurchasePaperworkView'
 import { statusText } from './statusLabels'
 import './live-api.css'
 import './ceo-overview.css'
@@ -1475,6 +1476,7 @@ function ProgressVerificationForm({
 
 export function LiveRequisitionsView({ currentUser }: LiveRequisitionsViewProps) {
   const [searchParams, setSearchParams] = useSearchParams()
+  const requestId = Number(searchParams.get('requestId')) || null
   const [requisitions, setRequisitions] = useState<Requisition[]>([])
   const [materials, setMaterials] = useState<Material[]>([])
   const [catalogRequests, setCatalogRequests] = useState<MaterialCatalogRequest[]>([])
@@ -1486,9 +1488,13 @@ export function LiveRequisitionsView({ currentUser }: LiveRequisitionsViewProps)
 
   useEffect(() => {
     const controller = new AbortController()
+    setLoading(true)
 
     async function load() {
-      const requestItems = await everyPage<Requisition>(page => requisitionsApi.list({ page, pageSize: 100 }, controller.signal))
+      const requestItems = requestId === null
+        ? await everyPage<Requisition>(page => requisitionsApi.list({ page, pageSize: 100 }, controller.signal))
+        : [await requisitionsApi.get(requestId, controller.signal)]
+      if (controller.signal.aborted) return
       setRequisitions(requestItems)
 
       if (currentUser.role !== 'Foreman' && currentUser.role !== 'Contractor') {
@@ -1526,7 +1532,7 @@ export function LiveRequisitionsView({ currentUser }: LiveRequisitionsViewProps)
       })
 
     return () => controller.abort()
-  }, [currentUser.projects, currentUser.role, refreshKey])
+  }, [currentUser.projects, currentUser.role, refreshKey, requestId])
 
   const requester = currentUser.role === 'Foreman' || currentUser.role === 'Contractor'
   const needsCurrentRole = (requisition: Requisition) => {
@@ -1543,6 +1549,7 @@ export function LiveRequisitionsView({ currentUser }: LiveRequisitionsViewProps)
     ? requestedQueue
     : requester || trackingOnly ? 'moving' : 'action'
   const filteredRequisitions = requisitions.filter(requisition => {
+    if (requestId !== null) return requisition.id === requestId
     if (projectFilter && requisition.projectId !== Number(projectFilter)) return false
     if (!hasSimpleQueue) return true
     if (queueView === 'action') return needsCurrentRole(requisition)
@@ -1582,6 +1589,7 @@ export function LiveRequisitionsView({ currentUser }: LiveRequisitionsViewProps)
           </span>
         )}
       </header>
+      {requestId !== null && <button type="button" className="ops-text-action" onClick={() => setSearchParams({}, { replace: true })}>Show all material requests</button>}
 
       {error && (
         <Notice tone="error">
@@ -2075,6 +2083,7 @@ function RequisitionCard({
       </div>
 
       <RequestProgress progress={requisition.progress} />
+      <PaperworkLink requisitionId={requisition.id}/>
 
       {requisition.latestTechnicalCheck?.comments && (
         <div className="lav-review-note">

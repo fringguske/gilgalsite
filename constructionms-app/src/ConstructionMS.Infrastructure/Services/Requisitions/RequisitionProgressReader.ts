@@ -22,6 +22,7 @@ import {
   purchaseOrders,
   requisitions,
   stockBalances,
+  suppliers,
   users,
 } from '../../Data/schema'
 
@@ -41,7 +42,7 @@ export interface ProgressVisibility {
   notes: boolean
 }
 
-type Order = Awaited<ReturnType<typeof loadOrdersAsync>>[number]
+type Order = Awaited<ReturnType<typeof loadProgressOrdersAsync>>[number]
 
 /** A requisition's issue voucher with everything recorded against it on site. */
 interface IssueRecord {
@@ -87,7 +88,7 @@ export async function loadRequisitionProgressAsync(
   if (sources.length === 0) return new Map()
 
   const ids = sources.map(source => source.requisition.id)
-  const orders = groupBy(await loadOrdersAsync(db, ids), order => order.order.requisitionId)
+  const orders = groupBy(await loadProgressOrdersAsync(db, ids), order => order.order.requisitionId)
   const issues = await loadIssuesAsync(db, ids)
 
   // A site-use request with no order and no issue yet needs the store balance: it decides
@@ -408,7 +409,7 @@ class Journey {
   }
 }
 
-async function loadOrdersAsync(db: DbExecutor, requisitionIds: number[]) {
+export async function loadProgressOrdersAsync(db: DbExecutor, requisitionIds: number[]) {
   // A purchase order has exactly one line (PurchaseOrderInvariant), so the join keeps one row per order.
   const orders = await db
     .select({
@@ -426,20 +427,24 @@ async function loadOrdersAsync(db: DbExecutor, requisitionIds: number[]) {
         rejectedAt: purchaseOrders.rejectedAt,
         cancelledAt: purchaseOrders.cancelledAt,
       },
+      supplierName: suppliers.name,
       lineQuantity: purchaseOrderLines.quantity,
       requiresTechnicalAcceptance: purchaseOrderLines.requiresTechnicalAcceptance,
     })
     .from(purchaseOrders)
     .innerJoin(purchaseOrderLines, eq(purchaseOrderLines.purchaseOrderId, purchaseOrders.id))
+    .innerJoin(suppliers, eq(purchaseOrders.supplierId, suppliers.id))
     .where(inArray(purchaseOrders.requisitionId, requisitionIds))
     .orderBy(asc(purchaseOrders.createdAt), asc(purchaseOrders.id))
   if (orders.length === 0) return []
 
   const receipts = await db
     .select({
+      id: goodsReceipts.id,
       purchaseOrderId: goodsReceipts.purchaseOrderId,
       receiptNumber: goodsReceipts.receiptNumber,
       acceptedQuantity: goodsReceipts.acceptedQuantity,
+      deliveredQuantity: goodsReceipts.deliveredQuantity,
       receivedByUserId: goodsReceipts.receivedByUserId,
       receivedAt: goodsReceipts.receivedAt,
       // Spelled out in full: drizzle leaves column names unqualified in a single-table select,

@@ -1,5 +1,6 @@
 import type { OperationResult } from '@/ConstructionMS.Application/Common/OperationResult'
 import type { PaginatedResult } from '@/ConstructionMS.Application/Common/PaginatedResult'
+import type { PurchasePaperworkDto } from '@/ConstructionMS.Application/DTOs/PurchaseOrders/PurchasePaperworkDto'
 import type { CreateRequisitionV1RequestDto } from '@/ConstructionMS.Application/DTOs/Requisitions/V1/CreateRequisitionV1RequestDto'
 import type { CreateStockReplenishmentRequestDto } from '@/ConstructionMS.Application/DTOs/Requisitions/V1/CreateStockReplenishmentRequestDto'
 import type { RequisitionWorkflowResponseDto } from '@/ConstructionMS.Application/DTOs/Requisitions/V1/RequisitionWorkflowResponseDto'
@@ -18,6 +19,8 @@ export interface IRequisitionWorkflowService {
   ): Promise<OperationResult<PaginatedResult<RequisitionWorkflowResponseDto>>>
 
   getByIdAsync(actorUserId: number, requisitionId: number): Promise<OperationResult<RequisitionWorkflowResponseDto>>
+
+  getPaperworkAsync(actorUserId: number, requisitionId: number): Promise<OperationResult<PurchasePaperworkDto>>
 
   createAsync(actorUserId: number, request: CreateRequisitionV1RequestDto): Promise<OperationResult<RequisitionWorkflowResponseDto>>
 

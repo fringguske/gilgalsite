@@ -108,6 +108,7 @@ export interface PaymentResponseDto {
   paidByName: string
   paidAt: Date
   receiptNumber: string
+  requisitionId: number | null
   invoiceNumber: string
   projectName: string
   supplierName: string

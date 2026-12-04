@@ -70,7 +70,14 @@ class HistoryRecordsControllerImpl extends HistoryControllerBase {
 
   async paidRecords() {
     const page = this.queryInt('page', { defaultValue: 1, range: [1, 2147483647] })
-    return this.ok(ApiResponse.ok(await this.history.listPaidRecords(this.currentUserId(), page)))
+    return this.ok(ApiResponse.ok(await this.history.listPaidRecords(this.currentUserId(), page, {
+      projectId: this.queryInt('projectId', { defaultValue: null, range: [1, 2147483647] }) ?? undefined,
+      reference: this.queryString('reference', { stringLength: [120] })?.trim(),
+      supplier: this.queryString('supplier', { stringLength: [150] })?.trim(),
+      material: this.queryString('material', { stringLength: [150] })?.trim(),
+      from: this.queryDateOnly('from') ?? undefined,
+      to: this.queryDateOnly('to') ?? undefined,
+    })))
   }
 
   async records() {

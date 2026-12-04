@@ -20,6 +20,7 @@ export interface MyTaskResponseDto {
   openedAt: Date
   dueAt: Date
   isOverdue: boolean
+  isException: boolean
   /** Defaults to "Normal". */
   priority: string
 }

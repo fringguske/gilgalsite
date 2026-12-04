@@ -5,6 +5,7 @@ import { ArgumentError } from '@/ConstructionMS.Application/Common/Exceptions'
 import { OperationErrorKind, OperationResult } from '@/ConstructionMS.Application/Common/OperationResult'
 import { Pagination } from '@/ConstructionMS.Application/Common/Pagination'
 import { createPaginatedResult, type PaginatedResult } from '@/ConstructionMS.Application/Common/PaginatedResult'
+import type { PurchasePaperworkDto } from '@/ConstructionMS.Application/DTOs/PurchaseOrders/PurchasePaperworkDto'
 import type { CreateRequisitionV1RequestDto } from '@/ConstructionMS.Application/DTOs/Requisitions/V1/CreateRequisitionV1RequestDto'
 import type { CreateStockReplenishmentRequestDto } from '@/ConstructionMS.Application/DTOs/Requisitions/V1/CreateStockReplenishmentRequestDto'
 import type { RequisitionProgressDto } from '@/ConstructionMS.Application/DTOs/Requisitions/V1/RequisitionProgressDto'
@@ -30,6 +31,7 @@ import {
   users,
 } from '../../Data/schema'
 import { toRoundTripString } from '../ControlEventWriter'
+import { loadPurchasePaperworkAsync } from './PurchasePaperworkReader'
 import { loadRequisitionProgressAsync, type ProgressVisibility } from './RequisitionProgressReader'
 
 type RequisitionRow = typeof requisitions.$inferSelect
@@ -186,6 +188,22 @@ export class RequisitionWorkflowService implements IRequisitionWorkflowService {
       return failure(OperationErrorKind.Forbidden, 'Your account cannot view material requisitions.')
     }
 
+    return this.readByIdAsync(actor, requisitionId)
+  }
+
+  async getPaperworkAsync(actorUserId: number, requisitionId: number): Promise<OperationResult<PurchasePaperworkDto>> {
+    if (requisitionId <= 0) return failure(OperationErrorKind.Validation, 'The requisition ID must be greater than zero.')
+    const actor = await this.getActorAsync(actorUserId)
+    if (actor === null || !ReadRoles.has(actor.role)) {
+      return failure(OperationErrorKind.Forbidden, 'Your account cannot view material requisitions.')
+    }
+
+    const result = await this.readByIdAsync(actor, requisitionId)
+    if (!result.value) return failure(result.errorKind, result.error!)
+    return OperationResult.success(await loadPurchasePaperworkAsync(this.db, result.value, actor.role))
+  }
+
+  private async readByIdAsync(actor: ActorContext, requisitionId: number): Promise<OperationResult<RequisitionWorkflowResponseDto>> {
     const [requisition] = await loadRequisitionsAsync(
       this.db,
       and(...this.readScope(actor), eq(requisitions.id, requisitionId)),

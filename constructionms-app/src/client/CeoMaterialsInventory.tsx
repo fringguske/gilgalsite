@@ -18,6 +18,7 @@ import { AvailableProjectMaterials } from './AvailableProjectMaterials'
 import { EvidenceFiles } from './EvidenceReferenceField'
 import { HistoryStockSummary } from './HistoryStockSummary'
 import MaterialHistoryView from './MaterialHistoryView'
+import { PaperworkLink } from './PurchasePaperworkView'
 
 type InventoryTab = 'overview' | 'ledger' | 'movements' | 'stores' | 'history'
 
@@ -37,6 +38,7 @@ type MovementContext = {
   chainKey: string | null
   action: string
   route: string
+  delivery?: Pick<GoodsReceipt, 'id' | 'requisitionId'>
 }
 
 type Props = {
@@ -164,6 +166,7 @@ function movementContext(
   }
   if (receipt) return {
     entry,
+    delivery: receipt,
     chainKey: `REQ-${receipt.requisitionId}`,
     action: entry.movementType === 'TechnicalAcceptance'
       ? `Accepted by Engineer ${entry.actorName}`
@@ -578,6 +581,7 @@ function AuditHistoryModal({ movement, onClose }: { movement: MovementContext; o
         <div><span>{documentReference(movement.entry)}</span><h2 id="inventory-audit-title">Full audit history</h2><p>{movement.entry.materialName} · {movement.entry.projectName}</p></div>
         <div className="inventory-audit-heading-actions"><strong>{loading ? '…' : events.length}<small> events</small></strong><button type="button" onClick={onClose} aria-label="Close audit history">×</button></div>
       </header>
+      {movement.delivery && <div className="inventory-audit-loading"><PaperworkLink requisitionId={movement.delivery.requisitionId} kind="delivery" id={movement.delivery.id}/></div>}
       {loading && <div className="inventory-audit-loading" role="status"><span className="loading-spinner" aria-hidden="true"/><span>Loading audit history…</span></div>}
       {!loading && error && <p className="inventory-audit-error">{error}</p>}
       {!loading && !error && events.length > 0 && <div className="inventory-audit-timeline">

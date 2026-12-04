@@ -109,6 +109,18 @@
   font-size: .82rem;
 }
 
+.ops-receipt-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
+  align-items: end;
+  gap: .65rem;
+  margin-bottom: .9rem;
+}
+
+.ops-receipt-filters .ops-buttons {
+  flex-wrap: wrap;
+}
+
 .ops-receipt-table {
   width: 100%;
   min-width: 700px;

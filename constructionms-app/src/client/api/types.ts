@@ -823,6 +823,7 @@ export interface Payment {
   id: number; paymentNumber: string; displayNumber: string; paymentAuthorizationId: number; amount: number; method: string
   externalReference: string; evidenceReference: string | null; paidByName: string
   paidAt: IsoDateTime; receiptNumber: string
+  requisitionId: number | null
   invoiceNumber: string; projectName: string; supplierName: string; materialName: string | null
 }
 
@@ -947,6 +948,7 @@ export interface MyTask {
   openedAt: IsoDateTime
   dueAt: IsoDateTime
   isOverdue: boolean
+  isException: boolean
   priority: string
 }
 

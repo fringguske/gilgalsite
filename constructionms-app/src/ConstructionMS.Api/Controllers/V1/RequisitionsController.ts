@@ -29,6 +29,10 @@ export class RequisitionsControllerImpl extends ControllerBase {
     return this.toActionResult(result)
   }
 
+  async getPaperwork(): Promise<ActionResult> {
+    return this.toActionResult(await this.workflow.getPaperworkAsync(this.currentUserId(), this.routeInt('id')))
+  }
+
   /** Creates a contractor restock request or a foreman site-use request. */
   async create(): Promise<ActionResult> {
     const request = await this.fromBody(CreateRequisitionV1RequestDto)
@@ -88,6 +92,7 @@ export const RequisitionsController: ControllerMetadata<RequisitionsControllerIm
   actions: [
     { method: 'GET', template: '', handler: c => c.getAll() },
     { method: 'GET', template: '{id:int}', handler: c => c.getById() },
+    { method: 'GET', template: '{id:int}/paperwork', handler: c => c.getPaperwork() },
     { method: 'POST', template: '', handler: c => c.create() },
     { method: 'POST', template: 'stock-replenishment', roles: ['Storekeeper', 'Contractor'], handler: c => c.createStockReplenishment() },
     { method: 'PATCH', template: '{id:int}', handler: c => c.update() },

@@ -115,6 +115,7 @@ function RecordEvidence({ sourceType, sourceId, canUpload, kind = 'Other' }: { s
 
 export function MyTasksView({ currentUser }: { currentUser: CurrentUser }) {
   const [result, setResult] = useState<MyTasksResponse | null>(null)
+  const [exceptionsOnly, setExceptionsOnly] = useState(false)
   const [projectId, setProjectId] = useState('')
   const [overdueOnly, setOverdueOnly] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -132,18 +133,25 @@ export function MyTasksView({ currentUser }: { currentUser: CurrentUser }) {
 
   const simpleWorkRoles: CurrentUser['role'][] = ['Administrator', 'Finance Officer', 'Foreman', 'Engineer', 'Contractor', 'Storekeeper']
   const heading = currentUser.role === 'CEO' ? 'My decisions' : simpleWorkRoles.includes(currentUser.role) ? 'My work' : 'My tasks'
+  const tasks = result?.items ?? []
+  const exceptions = tasks.filter(task => task.isException)
+  const visibleTasks = exceptionsOnly ? exceptions : tasks
   return <div className="lav-view governance-view ceo-readable">
     <header className="lav-page-head"><div><span className="lav-kicker">{currentUser.role}</span><h1>{heading}</h1></div>{result && <span className={`lav-count-chip ${result.totalCount ? 'attention' : ''}`}>{result.totalCount} open</span>}</header>
     <div className="governance-toolbar"><label><span>Project</span><select value={projectId} onChange={event => setProjectId(event.currentTarget.value)}><option value="">All assigned projects</option>{currentUser.projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label><label className="governance-check"><input type="checkbox" checked={overdueOnly} onChange={event => setOverdueOnly(event.currentTarget.checked)}/><span>Overdue only</span></label></div>
+    {['Storekeeper', 'Finance Officer', 'CEO'].includes(currentUser.role) && <div className="work-views" role="group" aria-label="Work to show">
+      <button type="button" className={`lav-button ${exceptionsOnly ? 'secondary' : 'primary'}`} aria-pressed={!exceptionsOnly} onClick={() => setExceptionsOnly(false)}>All work</button>
+      <button type="button" className={`lav-button ${exceptionsOnly ? 'primary' : 'secondary'}`} aria-pressed={exceptionsOnly} onClick={() => setExceptionsOnly(true)}>Needs attention ({exceptions.length})</button>
+    </div>}
     {error && <Notice tone="error">{error} <button type="button" onClick={() => setRefresh(value => value + 1)}>Try again</button></Notice>}
     {loading ? (
       <Loading label="Loading tasks…"/>
-    ) : result?.items.length ? (
+    ) : visibleTasks.length ? (
       <section className="task-register" aria-label="Current tasks">
-        {result.items.map(task => <Link className={task.isOverdue ? 'attention' : ''} to={safeTarget(task, currentUser.role)} key={task.taskKey}><span><strong>{task.title}</strong><small>{taskDetail(task)}</small><small>{task.projectName ?? 'Company-wide'} · due {dateTime(task.dueAt)}</small></span><b>{task.isOverdue ? 'Overdue' : currentUser.role === 'CEO' ? 'Needs your decision' : task.priority}</b><i aria-hidden="true">→</i></Link>)}
+        {visibleTasks.map(task => <Link className={task.isOverdue || task.isException ? 'attention' : ''} to={safeTarget(task, currentUser.role)} key={task.taskKey}><span><strong>{task.title}</strong><small>{taskDetail(task)}</small><small>{task.projectName ?? 'Company-wide'} · due {dateTime(task.dueAt)}</small></span><b>{task.isOverdue ? 'Overdue' : task.isException ? 'Needs attention' : currentUser.role === 'CEO' ? 'Needs your decision' : task.priority}</b><i aria-hidden="true">→</i></Link>)}
       </section>
     ) : (
-      <Empty title={currentUser.role === 'CEO' ? 'No decisions waiting' : 'No work waiting'} detail={currentUser.role === 'Auditor' ? 'Auditor access is read-only.' : undefined}/>
+      <Empty title={exceptionsOnly ? 'No issues need attention' : currentUser.role === 'CEO' ? 'No decisions waiting' : 'No work waiting'} detail={currentUser.role === 'Auditor' ? 'Auditor access is read-only.' : undefined}/>
     )}
   </div>
 }
