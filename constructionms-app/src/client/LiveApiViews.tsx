@@ -339,14 +339,15 @@ export function PublicLandingView({ onSignIn, onRequestAccess }: PublicLandingVi
       <header className="lav-public-header">
         <div className="lav-public-brand">
           <div className="lav-login-mark" aria-hidden="true"><i /><i /><i /></div>
-          <strong>Construction Management System</strong>
+          <strong>Gilgal Site</strong>
         </div>
         <button className="lav-button secondary" type="button" onClick={onSignIn}>Staff sign in</button>
       </header>
 
       <section className="lav-public-hero">
         <div className="lav-public-copy">
-          <h1>Construction Management System</h1>
+          <h1>Gilgal Site</h1>
+          <p>Construction management for projects, procurement, inventory and finance.</p>
           <div className="lav-public-actions">
             <button className="lav-button primary" type="button" onClick={onSignIn}>Staff sign in</button>
             <button className="lav-button secondary" type="button" onClick={onRequestAccess}>Request access</button>

@@ -4,4 +4,4 @@ Disallow: /api/
 Disallow: /auth/
 Disallow: /login
 
-Sitemap: https://gilgal.duckdns.org/sitemap.xml
+Sitemap: https://gilgalsite.vercel.app/sitemap.xml

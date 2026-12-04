@@ -373,6 +373,13 @@
   line-height: 1;
 }
 
+.lav-public-copy p {
+  max-width: 440px;
+  margin-top: 16px;
+  color: var(--lav-muted);
+  line-height: 1.6;
+}
+
 .lav-public-actions {
   display: flex;
   flex-wrap: wrap;
