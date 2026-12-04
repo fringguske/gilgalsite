@@ -752,6 +752,8 @@ export const stockLedgerEntries = pgTable("StockLedgerEntries", {
 	actorUserId: integer("ActorUserId").notNull(),
 	notes: varchar("Notes", { length: 1000 }),
 	occurredAt: timestamp("OccurredAt", { withTimezone: true, mode: 'date' }).notNull(),
+	issueDate: date("IssueDate"),
+	issuedTo: varchar("IssuedTo", { length: 150 }),
 });
 
 export const goodsReceipts = pgTable("GoodsReceipts", {

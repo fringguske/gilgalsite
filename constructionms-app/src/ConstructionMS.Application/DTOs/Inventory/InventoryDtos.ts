@@ -26,6 +26,17 @@ export const IssueMaterialRequestDto = dto({
 })
 export type IssueMaterialRequestDto = InferDto<typeof IssueMaterialRequestDto>
 
+export const RecordDirectIssueRequestDto = dto({
+  projectId: f.int().range(1, INT_MAX),
+  materialId: f.int().range(1, INT_MAX),
+  quantity: f.decimal().range('0.001', QUANTITY_MAX).decimalPrecision(18, 3),
+  issueDate: f.dateOnly(),
+  issuedTo: f.string().required().stringLength(150),
+  notes: f.string().nullable().stringLength(1_000),
+  idempotencyKey: f.guid(),
+})
+export type RecordDirectIssueRequestDto = InferDto<typeof RecordDirectIssueRequestDto>
+
 export const ConfirmMaterialIssueRequestDto = dto({
   receivedQuantity: f.decimal().range('0', QUANTITY_MAX).decimalPrecision(18, 3),
   notes: f.string().nullable().stringLength(1_000),
@@ -168,6 +179,8 @@ export interface StockLedgerEntryResponseDto {
   actorName: string
   notes: string | null
   occurredAt: Date
+  issueDate: string | null
+  issuedTo: string | null
 }
 
 export interface MaterialUsageResponseDto {

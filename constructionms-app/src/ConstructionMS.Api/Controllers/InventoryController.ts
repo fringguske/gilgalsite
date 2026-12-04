@@ -4,6 +4,7 @@ import {
   CreateStockCountRequestDto,
   CreateStockTransferRequestDto,
   IssueMaterialRequestDto,
+  RecordDirectIssueRequestDto,
   ReceiveGoodsRequestDto,
   ReceiveStockTransferRequestDto,
   RecordMaterialUsageRequestDto,
@@ -88,6 +89,12 @@ export class InventoryControllerImpl extends ControllerBase {
     return this.created(`/api/v1/inventory/issues/${result.id}`, ApiResponse.ok(result))
   }
 
+  async recordDirectIssue(): Promise<ActionResult> {
+    const request = await this.fromBody(RecordDirectIssueRequestDto)
+    await this.inventory.recordDirectIssueAsync(request, this.currentUserId(), this.currentRole())
+    return this.noContent()
+  }
+
   async confirm(): Promise<ActionResult> {
     const id = this.routeInt('id')
     const request = await this.fromBody(ConfirmMaterialIssueRequestDto)
@@ -164,6 +171,7 @@ export const InventoryController: ControllerMetadata<InventoryControllerImpl> = 
     { method: 'GET', template: 'ledger', roles: ['Storekeeper', 'Finance Officer', 'CEO', 'Auditor'], handler: c => c.getLedger() },
     { method: 'GET', template: 'issues', roles: ['Storekeeper', 'Contractor', 'Foreman', 'Engineer', 'Finance Officer', 'CEO', 'Auditor'], handler: c => c.getIssues() },
     { method: 'POST', template: 'issues', roles: ['Storekeeper'], handler: c => c.issue() },
+    { method: 'POST', template: 'direct-issues', roles: ['Storekeeper'], handler: c => c.recordDirectIssue() },
     { method: 'POST', template: 'issues/{id:long}/confirm', roles: ['Contractor', 'Foreman'], handler: c => c.confirm() },
     { method: 'POST', template: 'issues/{id:long}/usage', roles: ['Contractor', 'Foreman'], handler: c => c.recordUsage() },
     { method: 'GET', template: 'transfers', roles: ['Storekeeper', 'Contractor', 'CEO', 'Auditor'], handler: c => c.getTransfers() },

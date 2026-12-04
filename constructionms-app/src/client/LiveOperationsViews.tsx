@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router'
+import { todayInKenya } from '@/ConstructionMS.Application/DTOs/Projects/MaterialHistory'
 import {
   ApiError,
   type CashAccount,
@@ -196,7 +197,7 @@ export function LiveInventoryView({ currentUser }: { currentUser: CurrentUser })
       <button type="button" className={inventorySection === 'movements' ? 'active' : ''} aria-current={inventorySection === 'movements' ? 'page' : undefined} onClick={() => setSearchParams({ section: 'movements' }, { replace: true })}>Movements</button>
       <button type="button" className={inventorySection === 'evidence' ? 'active' : ''} aria-current={inventorySection === 'evidence' ? 'page' : undefined} onClick={() => setSearchParams({ section: 'evidence' }, { replace: true })}>Evidence</button>
     </nav>}
-    {role === 'Storekeeper' && inventorySection === 'work' && <StorekeeperActions currentUser={currentUser} projectSummaries={projectSummaries} orders={orders} receipts={receipts} requisitions={requisitions} balances={balances} materials={materials} issues={issues} transfers={transfers} counts={counts} onChanged={changed}/>}
+    {role === 'Storekeeper' && inventorySection === 'work' && <StorekeeperActions currentUser={currentUser} projectSummaries={projectSummaries} orders={orders} receipts={receipts} requisitions={requisitions} balances={balances} ledger={ledger} materials={materials} issues={issues} transfers={transfers} counts={counts} onChanged={changed}/>}
     {role === 'Contractor' && <AvailableProjectMaterials projects={currentUser.projects} balances={balances}/>}
     {role === 'Contractor' && <SupervisorInventoryActions currentUser={currentUser} balances={balances} materials={materials} transfers={transfers} counts={counts} onChanged={changed} showCounts={false}/>}
     {role === 'CEO' && counts.some(count => count.status === 'AwaitingReview') && <SupervisorInventoryActions currentUser={currentUser} balances={balances} materials={materials} transfers={transfers} counts={counts} onChanged={changed} showTransfer={false}/>}
@@ -209,7 +210,7 @@ export function LiveInventoryView({ currentUser }: { currentUser: CurrentUser })
         {!['Foreman', 'Contractor', 'Finance Officer'].includes(role) && (!sectionedRole || inventorySection === 'stock') && <StockCards balances={balances}/>}
         {['Storekeeper', 'Auditor'].includes(role) && (!sectionedRole || inventorySection === 'stock') && <HistoryStockSummary currentUser={currentUser}/>}
         {!['Foreman', 'Contractor', 'Finance Officer'].includes(role) && (!sectionedRole || inventorySection === 'movements') && <section className="lav-panel ops-panel">
-          {ledger.length ? <div className="ops-table"><div className="ops-row head"><span>Material</span><span>Movement</span><span>Quantity</span><span>Balance</span><span>Recorded by</span></div>{ledger.slice(0, 12).map(item => <div className="ops-row movement" key={item.id}><span data-label="Material"><b>{item.materialName}</b><small>{item.projectName}</small></span><span data-label="Movement">{item.movementType === 'TechnicalAcceptance' ? 'Engineer accepted' : item.movementType}</span><span data-label="Quantity" className={item.quantityDelta < 0 ? 'negative' : 'positive'}>{item.quantityDelta > 0 ? '+' : ''}{item.quantityDelta} {item.unit}</span><span data-label="Balance">{item.balanceAfter} {item.unit}</span><span data-label="Recorded by"><b>{item.actorName}</b><small>{when(item.occurredAt)}</small></span></div>)}</div> : <Empty>No receipts, issues, transfers or count adjustments yet.</Empty>}
+          {ledger.length ? <div className="ops-table"><div className="ops-row head"><span>Material</span><span>Movement</span><span>Quantity</span><span>Balance</span><span>Recorded by</span></div>{ledger.slice(0, 12).map(item => <div className="ops-row movement" key={item.id}><span data-label="Material"><b>{item.materialName}</b><small>{item.projectName}</small></span><span data-label="Movement">{item.issueDate ? <>Issued to {item.issuedTo}<small>Issue date {item.issueDate}</small></> : item.movementType === 'TechnicalAcceptance' ? 'Engineer accepted' : item.movementType}</span><span data-label="Quantity" className={item.quantityDelta < 0 ? 'negative' : 'positive'}>{item.quantityDelta > 0 ? '+' : ''}{item.quantityDelta} {item.unit}</span><span data-label="Balance">{item.balanceAfter} {item.unit}</span><span data-label="Recorded by"><b>{item.actorName}</b><small>{when(item.occurredAt)}</small></span></div>)}</div> : <Empty>No receipts, issues, transfers or count adjustments yet.</Empty>}
         </section>}
         {sectionedRole && inventorySection === 'movements' && <MovementSummary issues={issues} transfers={transfers} counts={counts}/>}
       </>}
@@ -360,10 +361,10 @@ function StockCards({ balances }: { balances: StockBalance[] }) {
   </section>
 }
 
-function StorekeeperActions({ currentUser, projectSummaries, orders, receipts, requisitions, balances, materials, issues, transfers, counts, onChanged }: { currentUser: CurrentUser; projectSummaries: ProjectSummary[]; orders: PurchaseOrder[]; receipts: GoodsReceipt[]; requisitions: Requisition[]; balances: StockBalance[]; materials: Material[]; issues: MaterialIssue[]; transfers: StockTransfer[]; counts: StockCount[]; onChanged: (text: string) => void }) {
+function StorekeeperActions({ currentUser, projectSummaries, orders, receipts, requisitions, balances, ledger, materials, issues, transfers, counts, onChanged }: { currentUser: CurrentUser; projectSummaries: ProjectSummary[]; orders: PurchaseOrder[]; receipts: GoodsReceipt[]; requisitions: Requisition[]; balances: StockBalance[]; ledger: StockLedgerEntry[]; materials: Material[]; issues: MaterialIssue[]; transfers: StockTransfer[]; counts: StockCount[]; onChanged: (text: string) => void }) {
   const [searchParams, setSearchParams] = useSearchParams()
   const requestedAction = searchParams.get('action')
-  const activeAction: 'restock' | 'receive' | 'issue' | 'count' | 'transfers' = requestedAction === 'receive' || requestedAction === 'issue' || requestedAction === 'count' || requestedAction === 'transfers' ? requestedAction : 'restock'
+  const activeAction: 'restock' | 'receive' | 'issue' | 'count' | 'transfers' = requestedAction === 'receive' || requestedAction === 'restock' || requestedAction === 'count' || requestedAction === 'transfers' ? requestedAction : 'issue'
   const [receiving, setReceiving] = useState({ purchaseOrderId: '', delivered: '', accepted: '', evidence: '' })
   const [issuing, setIssuing] = useState({ requisitionId: '', quantity: '', notes: '' })
   const [count, setCount] = useState({ projectId: '', materialId: '', quantity: '', notes: '' })
@@ -401,7 +402,7 @@ function StorekeeperActions({ currentUser, projectSummaries, orders, receipts, r
   const selectAction = (action: 'restock' | 'receive' | 'issue' | 'count' | 'transfers') => {
     const next = new URLSearchParams(searchParams)
     next.delete('section')
-    if (action === 'restock') next.delete('action')
+    if (action === 'issue') next.delete('action')
     else next.set('action', action)
     setSearchParams(next, { replace: true })
     setReceiptTransferId(null)
@@ -411,7 +412,7 @@ function StorekeeperActions({ currentUser, projectSummaries, orders, receipts, r
     <nav className="ops-action-nav" aria-label="Storekeeper stock actions">
       <button type="button" className={activeAction === 'restock' ? 'active' : ''} aria-current={activeAction === 'restock' ? 'page' : undefined} onClick={() => selectAction('restock')}>Restock</button>
       <button type="button" className={activeAction === 'receive' ? 'active' : ''} aria-current={activeAction === 'receive' ? 'page' : undefined} onClick={() => selectAction('receive')}>Receive delivery</button>
-      <button type="button" className={activeAction === 'issue' ? 'active' : ''} aria-current={activeAction === 'issue' ? 'page' : undefined} onClick={() => selectAction('issue')}>Give to Contractor</button>
+      <button type="button" className={activeAction === 'issue' ? 'active' : ''} aria-current={activeAction === 'issue' ? 'page' : undefined} onClick={() => selectAction('issue')}>Record materials taken</button>
       <button type="button" className={activeAction === 'count' ? 'active' : ''} aria-current={activeAction === 'count' ? 'page' : undefined} onClick={() => selectAction('count')}>Submit count</button>
       <button type="button" className={activeAction === 'transfers' ? 'active' : ''} aria-current={activeAction === 'transfers' ? 'page' : undefined} onClick={() => selectAction('transfers')}>Transfers</button>
     </nav>
@@ -431,8 +432,9 @@ function StorekeeperActions({ currentUser, projectSummaries, orders, receipts, r
       <label><span>Evidence reference (optional)</span><input placeholder="Photo/file reference" value={receiving.evidence} onChange={e => setReceiving({ ...receiving, evidence: e.target.value })}/></label>
       <button className="lav-button primary" disabled={busy}>Save delivery</button>
     </form>}
-    {activeAction === 'issue' && <form className="lav-panel ops-form" onSubmit={event => { event.preventDefault(); void submit(() => inventoryApi.issue({ requisitionId: Number(issuing.requisitionId), quantity: Number(issuing.quantity), notes: issuing.notes || null }), selectedReq?.requestedByUserName ? `Given to ${selectedReq.requestedByUserName}. They confirm it on their side.` : 'Material given to the Contractor.').then(saved => { if (saved) setIssuing({ requisitionId: '', quantity: '', notes: '' }) }) }}>
-      <h2>Give to Contractor</h2>
+    {activeAction === 'issue' && <DirectIssueForm projects={currentUser.projects} balances={balances} ledger={ledger} busy={busy} onSubmit={submit}/>}
+    {activeAction === 'issue' && pendingIssueReqs.length > 0 && <form className="lav-panel ops-form" onSubmit={event => { event.preventDefault(); void submit(() => inventoryApi.issue({ requisitionId: Number(issuing.requisitionId), quantity: Number(issuing.quantity), notes: issuing.notes || null }), selectedReq?.requestedByUserName ? `Given to ${selectedReq.requestedByUserName}. They confirm it on their side.` : 'Material given to the Contractor.').then(saved => { if (saved) setIssuing({ requisitionId: '', quantity: '', notes: '' }) }) }}>
+      <h2>Fulfill an approved site-use request</h2>
       {waitingForStock > 0 && <Notice>{waitingForStock} approved {waitingForStock === 1 ? 'request is' : 'requests are'} waiting for enough store stock.</Notice>}
       <label><span>Approved request</span><select required value={issuing.requisitionId} onChange={e => { const req = requisitions.find(item => item.id === Number(e.target.value)); setIssuing({ ...issuing, requisitionId: e.target.value, quantity: req ? String(req.quantity) : '' }) }}><option value="">Choose request</option>{availableReqs.map(req => <option value={req.id} key={req.id}>{req.materialName} · {req.projectName} · {req.quantity} {req.materialUnit} · for {req.requestedByUserName ?? 'requester'}</option>)}</select></label>
       {selectedReq && <label><span>Receiving Contractor</span><input readOnly value={selectedReq.requestedByUserName ?? 'Requester not available'}/></label>}
@@ -450,6 +452,67 @@ function StorekeeperActions({ currentUser, projectSummaries, orders, receipts, r
     {activeAction === 'transfers' && <div className="lav-panel ops-form"><h2>Transfers awaiting Stores</h2>{actionableTransfers.map(item => <article className="ops-action-item" key={item.id}><b>{item.materialName}</b><span>{item.quantity} {item.materialUnit} · {item.fromProjectName} → {item.toProjectName}</span>{item.status === 'PendingDispatch' ? <button type="button" className="lav-button secondary" disabled={busy} onClick={() => void submit(() => inventoryApi.dispatchTransfer(item.id), 'Transfer dispatched.')}>Dispatch</button> : <button type="button" className="lav-button secondary" disabled={busy} onClick={() => { setReceiptTransferId(item.id); setTransferReceipt({ quantity: String(item.quantity), notes: '' }) }}>Confirm receipt</button>}</article>)}{actionableTransfers.length === 0 && <Empty>No transfer handoff requires action for this account.</Empty>}</div>}
     {receiptTransfer && <div className="ops-modal-wrap" role="presentation"><button type="button" className="ops-modal-backdrop" aria-label="Close transfer form" onClick={() => setReceiptTransferId(null)}/><form className="lav-panel ops-form ops-modal" onSubmit={event => { event.preventDefault(); void submit(() => inventoryApi.receiveTransfer(receiptTransfer.id, { receivedQuantity: Number(transferReceipt.quantity), notes: transferReceipt.notes.trim() || null }), 'Destination receipt recorded and the movement trail updated.').then(saved => { if (saved) setReceiptTransferId(null) }) }}><header><div><span className="lav-kicker">DESTINATION CHECK</span><h2>Confirm transfer receipt</h2><p>{receiptTransfer.fromProjectName} → {receiptTransfer.toProjectName}</p></div><button type="button" className="ops-modal-close" disabled={busy} onClick={() => setReceiptTransferId(null)}>×</button></header>{error && <Notice tone="error">{error}</Notice>}<label><span>Material</span><input value={receiptTransfer.materialName} disabled/></label><div className="ops-fields"><label><span>Quantity received</span><input type="number" min="0" step="0.001" required value={transferReceipt.quantity} onChange={event => setTransferReceipt({ ...transferReceipt, quantity: event.target.value })}/></label><label><span>Unit</span><select disabled value={receiptTransfer.materialUnit}><option>{receiptTransfer.materialUnit}</option></select></label></div><label><span>Receipt note {Number(transferReceipt.quantity) === receiptTransfer.quantity ? '(optional)' : '(explain the difference)'}</span><textarea required={Number(transferReceipt.quantity) !== receiptTransfer.quantity} minLength={3} rows={3} value={transferReceipt.notes} onChange={event => setTransferReceipt({ ...transferReceipt, notes: event.target.value })}/></label><div className="ops-buttons"><button type="button" className="lav-button secondary" disabled={busy} onClick={() => setReceiptTransferId(null)}>Cancel</button><button className="lav-button primary" disabled={busy}>Save destination receipt</button></div></form></div>}
   </section>
+}
+
+function DirectIssueForm({ projects, balances, ledger, busy, onSubmit }: {
+  projects: CurrentUser['projects']
+  balances: StockBalance[]
+  ledger: StockLedgerEntry[]
+  busy: boolean
+  onSubmit: (work: () => Promise<unknown>, success: string) => Promise<boolean>
+}) {
+  const today = todayInKenya()
+  const [form, setForm] = useState({ projectId: projects.length === 1 ? String(projects[0]?.id) : '', materialId: '', quantity: '', issueDate: today, issuedTo: '', notes: '' })
+  const submissionKey = useRef<string | null>(null)
+  const projectStock = balances.filter(item => item.projectId === Number(form.projectId) && item.quantityOnHand > 0)
+  const selectedStock = projectStock.find(item => item.materialId === Number(form.materialId))
+  const dailyIssues = ledger.filter(item => item.issueDate === form.issueDate && (!form.projectId || item.projectId === Number(form.projectId)))
+
+  return <>
+    <form className="lav-panel ops-form" onSubmit={async event => {
+      event.preventDefault()
+      if (!selectedStock) return
+      const idempotencyKey = submissionKey.current ??= crypto.randomUUID()
+      const saved = await onSubmit(() => inventoryApi.recordDirectIssue({
+        projectId: selectedStock.projectId,
+        materialId: selectedStock.materialId,
+        quantity: Number(form.quantity),
+        issueDate: form.issueDate,
+        issuedTo: form.issuedTo.trim(),
+        notes: form.notes.trim() || null,
+        idempotencyKey,
+      }), 'Material issue saved and stock updated.')
+      if (saved) {
+        submissionKey.current = null
+        setForm(current => ({ ...current, materialId: '', quantity: '', notes: '' }))
+      }
+    }}>
+      <h2>Record materials taken</h2>
+      <fieldset className="ops-fields" disabled={busy} style={{ border: 0, padding: 0, margin: 0 }}>
+        <label><span>Issue date</span><input type="date" required max={today} value={form.issueDate} onChange={event => setForm({ ...form, issueDate: event.target.value })}/></label>
+        <label><span>Project store</span><select required value={form.projectId} onChange={event => setForm({ ...form, projectId: event.target.value, materialId: '', quantity: '' })}>
+          <option value="">Choose project</option>
+          {projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
+        </select></label>
+        <label><span>Material</span><select required disabled={!projectStock.length} value={form.materialId} onChange={event => setForm({ ...form, materialId: event.target.value, quantity: '' })}>
+          <option value="">{form.projectId && !projectStock.length ? 'No stock available' : 'Choose material'}</option>
+          {projectStock.map(item => <option key={item.materialId} value={item.materialId}>{item.materialName} ({item.quantityOnHand} {item.unit} in stock)</option>)}
+        </select></label>
+        <label><span>Quantity {selectedStock && `(${selectedStock.unit})`}</span><input type="number" required disabled={!selectedStock} min="0.001" step="0.001" max={selectedStock?.quantityOnHand} value={form.quantity} onChange={event => setForm({ ...form, quantity: event.target.value })}/></label>
+        <label><span>Taken by</span><input required maxLength={150} value={form.issuedTo} onChange={event => setForm({ ...form, issuedTo: event.target.value })}/></label>
+        <label><span>Work area or notes (optional)</span><input maxLength={1000} value={form.notes} onChange={event => setForm({ ...form, notes: event.target.value })}/></label>
+      </fieldset>
+      <button className="lav-button primary" disabled={busy || !selectedStock}>{busy ? 'Saving…' : 'Save issue'}</button>
+    </form>
+    <section className="lav-panel ops-panel">
+      <header className="lav-panel-head"><h2>Materials taken for {form.issueDate || 'the selected date'}</h2></header>
+      {dailyIssues.length ? <div className="ops-issue-grid">{dailyIssues.map(item => <article key={item.id}>
+        <div><span>{item.projectName}</span><b>{item.materialName}</b><strong>{-item.quantityDelta} {item.unit}</strong></div>
+        <p>Taken by {item.issuedTo} · Recorded by {item.actorName}</p>
+        {item.notes && <p>{item.notes}</p>}
+      </article>)}</div> : <Empty>No direct issues for this date.</Empty>}
+    </section>
+  </>
 }
 
 function ForemanIssueActions({ currentUser, issues, onChanged }: { currentUser: CurrentUser; issues: MaterialIssue[]; onChanged: (text: string) => void }) {

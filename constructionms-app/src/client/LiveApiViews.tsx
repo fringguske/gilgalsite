@@ -245,7 +245,7 @@ function dashboardActions(role: CurrentUser['role']): DashboardAction[] {
       ]
     case 'Contractor':
       return [
-        { destination: 'requisitions', label: 'Material requests', detail: 'Create or revise a site request', count: 'pendingRequisitionCount', countLabel: 'requests in progress' },
+        { destination: 'requisitions', label: 'Restock requests', detail: 'Request materials to replenish the project store', count: 'pendingRequisitionCount', countLabel: 'requests in progress' },
         { destination: 'inventory', label: 'Materials with me', detail: 'Confirm, use and report wastage', count: 'pendingMaterialConfirmationCount', countLabel: 'issues to confirm' },
       ]
     case 'Engineer':
@@ -1637,6 +1637,7 @@ export function LiveRequisitionsView({ currentUser }: LiveRequisitionsViewProps)
         <>
           {requester && (
             <CreateRequisitionForm
+              restock={currentUser.role === 'Contractor'}
               projects={Object.values(projectSummaries)}
               materials={materials}
               openInitially={searchParams.get('new') === '1'}
@@ -1724,6 +1725,7 @@ export function LiveRequisitionsView({ currentUser }: LiveRequisitionsViewProps)
 }
 
 interface CreateRequisitionFormProps {
+  restock: boolean
   projects: ProjectSummary[]
   materials: Material[]
   openInitially?: boolean
@@ -1751,7 +1753,7 @@ const commonMaterialUnits = [
   'units',
 ]
 
-function CreateRequisitionForm({ projects, materials, openInitially = false, onCreated, onCatalogSubmitted }: CreateRequisitionFormProps) {
+function CreateRequisitionForm({ restock, projects, materials, openInitially = false, onCreated, onCatalogSubmitted }: CreateRequisitionFormProps) {
   const [open, setOpen] = useState(openInitially)
   const [projectId, setProjectId] = useState('')
   const [materialId, setMaterialId] = useState('')
@@ -1842,7 +1844,7 @@ function CreateRequisitionForm({ projects, materials, openInitially = false, onC
       setNeededByDate('')
       setPurpose('')
       setNotes('')
-      setMessage({ tone: 'success', text: 'Request submitted.' })
+      setMessage({ tone: 'success', text: restock ? 'Restock request submitted for approval.' : 'Request submitted.' })
     } catch (requestError) {
       setMessage({ tone: 'error', text: errorMessage(requestError) })
     } finally {
@@ -1861,8 +1863,8 @@ function CreateRequisitionForm({ projects, materials, openInitially = false, onC
       >
         <span aria-hidden="true">+</span>
         <span>
-          <strong>New material request</strong>
-          <small>State what the site needs and when it is needed.</small>
+          <strong>{restock ? 'New restock request' : 'New material request'}</strong>
+          <small>{restock ? 'Request materials that need to be replenished in the project store.' : 'State what the site needs and when it is needed.'}</small>
         </span>
         <b>{open ? 'Close' : 'Open form'}</b>
       </button>
@@ -2015,13 +2017,13 @@ function CreateRequisitionForm({ projects, materials, openInitially = false, onC
             </label>
             </>}
             <label className="lav-field compact span-two">
-              <span>{materialNotListed ? 'Purpose' : 'Work area or purpose (optional)'}</span>
+              <span>{materialNotListed ? 'Purpose' : restock ? 'Restock reason (optional)' : 'Work area or purpose (optional)'}</span>
               <input
                 value={purpose}
                 onChange={(event) => setPurpose(event.currentTarget.value)}
                 minLength={materialNotListed ? 3 : undefined}
                 maxLength={500}
-                placeholder="Example: Ground-floor columns"
+                placeholder={restock ? 'Example: Low stock for upcoming works' : 'Example: Ground-floor columns'}
                 required={materialNotListed}
               />
             </label>

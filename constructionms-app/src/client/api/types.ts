@@ -755,6 +755,7 @@ export interface StockLedgerEntry {
   unit: string; movementType: string; quantityDelta: number; balanceAfter: number
   referenceType: string; referenceId: number; referenceNumber: string
   actorName: string; notes: string | null; occurredAt: IsoDateTime
+  issueDate: IsoDate | null; issuedTo: string | null
 }
 
 export interface MaterialUsage {

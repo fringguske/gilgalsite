@@ -39,7 +39,7 @@ const ContractorRole = 'Contractor'
 const StorekeeperRole = 'Storekeeper'
 const EngineerRole = 'Engineer'
 const CeoRole = 'CEO'
-/** The Contractor raises site requests; a Foreman still can. */
+/** Both site roles can revise their existing site-use requests. */
 const RequesterRoles: readonly string[] = [ContractorRole, ForemanRole]
 const AuditorRole = 'Auditor'
 /** Store restock requests carry no reason of their own; this fills the required purpose. */
@@ -205,6 +205,10 @@ export class RequisitionWorkflowService implements IRequisitionWorkflowService {
       return failure(actorResult.errorKind, actorResult.error!)
     }
 
+    if (actorResult.value!.role === ContractorRole) {
+      return this.createStockReplenishmentAsync(actorUserId, request, request.purpose)
+    }
+
     const validation = validateRequestFields(
       request.projectId,
       request.materialId,
@@ -297,8 +301,9 @@ export class RequisitionWorkflowService implements IRequisitionWorkflowService {
   async createStockReplenishmentAsync(
     actorUserId: number,
     request: CreateStockReplenishmentRequestDto,
+    requestedPurpose?: string | null,
   ): Promise<OperationResult<RequisitionWorkflowResponseDto>> {
-    const actorResult = await this.requireActorAsync(actorUserId, StorekeeperRole)
+    const actorResult = await this.requireActorAsync(actorUserId, StorekeeperRole, ContractorRole)
     if (!actorResult.succeeded) {
       return failure(actorResult.errorKind, actorResult.error!)
     }
@@ -334,6 +339,7 @@ export class RequisitionWorkflowService implements IRequisitionWorkflowService {
     const now = new Date()
     const notes = InputNormalizer.optionalText(request.notes, 'Notes', 1_000)
     const actor = actorResult.value!
+    const purpose = InputNormalizer.optionalText(requestedPurpose ?? null, 'Purpose', 500) ?? StoreRestockPurpose
 
     const requisitionId = await this.db.transaction(async (tx) => {
       const [requisition] = await tx
@@ -345,7 +351,7 @@ export class RequisitionWorkflowService implements IRequisitionWorkflowService {
           requestType: RequisitionTypes.StockReplenishment,
           quantity: request.quantity,
           neededByDate: request.neededByDate,
-          purpose: StoreRestockPurpose,
+          purpose,
           notes,
           requestedByUserId: actorUserId,
           status: RequisitionWorkflowStates.AwaitingSupervisorDecision,
@@ -369,7 +375,7 @@ export class RequisitionWorkflowService implements IRequisitionWorkflowService {
           request.costCodeId,
           request.quantity,
           request.neededByDate,
-          StoreRestockPurpose,
+          purpose,
           notes,
           RequisitionTypes.StockReplenishment),
         now,

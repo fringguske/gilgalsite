@@ -5,6 +5,7 @@ import type {
   CreateStockTransferRequestDto,
   GoodsReceiptResponseDto,
   IssueMaterialRequestDto,
+  RecordDirectIssueRequestDto,
   MaterialIssueResponseDto,
   ReceiveGoodsRequestDto,
   ReceiveStockTransferRequestDto,
@@ -30,6 +31,7 @@ export interface IInventoryWorkflowService {
   getLedgerAsync(page: number, pageSize: number, actorUserId: number, actorRole: string, projectId?: number | null, materialId?: number | null): Promise<PaginatedResult<StockLedgerEntryResponseDto>>
   getIssuesAsync(page: number, pageSize: number, actorUserId: number, actorRole: string, projectId?: number | null): Promise<PaginatedResult<MaterialIssueResponseDto>>
   issueMaterialAsync(request: IssueMaterialRequestDto, actorUserId: number, actorRole: string): Promise<MaterialIssueResponseDto>
+  recordDirectIssueAsync(request: RecordDirectIssueRequestDto, actorUserId: number, actorRole: string): Promise<void>
   confirmIssueAsync(id: number, request: ConfirmMaterialIssueRequestDto, actorUserId: number, actorRole: string): Promise<MaterialIssueResponseDto>
   recordUsageAsync(id: number, request: RecordMaterialUsageRequestDto, actorUserId: number, actorRole: string): Promise<MaterialIssueResponseDto>
   getTransfersAsync(page: number, pageSize: number, actorUserId: number, actorRole: string): Promise<PaginatedResult<StockTransferResponseDto>>

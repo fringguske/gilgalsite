@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { todayInKenya } from '@/ConstructionMS.Application/DTOs/Projects/MaterialHistory'
 import { and, asc, count, desc, eq, exists, gt, inArray, ne, not, or, sql, type AnyColumn, type SQL } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import {
@@ -16,6 +17,7 @@ import type {
   CreateStockTransferRequestDto,
   GoodsReceiptResponseDto,
   IssueMaterialRequestDto,
+  RecordDirectIssueRequestDto,
   MaterialIssueResponseDto,
   ReceiveGoodsRequestDto,
   ReceiveStockTransferRequestDto,
@@ -505,6 +507,8 @@ export class InventoryWorkflowService implements IInventoryWorkflowService {
       actorName: names.actorName,
       notes: entry.notes,
       occurredAt: entry.occurredAt,
+      issueDate: entry.issueDate,
+      issuedTo: entry.issuedTo,
     })), total, pagination.page, pagination.pageSize)
   }
 
@@ -609,6 +613,45 @@ export class InventoryWorkflowService implements IInventoryWorkflowService {
       return issue!.id
     }, Serializable)
     return await this.loadIssueAsync(issueId)
+  }
+
+  async recordDirectIssueAsync(
+    request: RecordDirectIssueRequestDto,
+    actorUserId: number,
+    actorRole: string,
+  ): Promise<void> {
+    await this.requireRoleAsync(actorUserId, actorRole, 'Storekeeper')
+    const quantity = InputNormalizer.positive(request.quantity, 'Quantity', 18, 3)
+    const issuedTo = InputNormalizer.requiredText(request.issuedTo, 'Recipient', 1, 150)
+    const notes = InputNormalizer.optionalText(request.notes, 'Notes', 1_000)
+    const { projectId, materialId, issueDate } = request
+    if (issueDate <= '0001-01-01') throw new ArgumentError('An issue date is required.')
+    if (issueDate > todayInKenya()) throw new ArgumentError('Issue date cannot be in the future.')
+
+    const referenceType = 'DirectMaterialIssue'
+    const referenceNumber = request.idempotencyKey.replaceAll('-', '').toLowerCase()
+    if (referenceNumber === '0'.repeat(32)) throw new ArgumentError('A submission ID is required.')
+    await this.db.transaction(async (tx) => {
+      await this.requireProjectAccessAsync(tx, actorUserId, projectId)
+      const [previous] = await tx.select().from(stockLedgerEntries).where(and(
+        eq(stockLedgerEntries.referenceType, referenceType),
+        eq(stockLedgerEntries.actorUserId, actorUserId),
+        eq(stockLedgerEntries.referenceNumber, referenceNumber),
+      )).limit(1)
+      if (previous) {
+        if (previous.projectId === projectId && previous.materialId === materialId
+          && previous.issueDate === issueDate && previous.issuedTo === issuedTo
+          && previous.notes === notes && dec(previous.quantityDelta).eq(dec(quantity).negated())) return
+        throw new InvalidOperationError('This submission was already saved with different details.')
+      }
+
+      const balance = await getBalanceAsync(tx, projectId, materialId)
+      if (!balance || dec(balance.quantityOnHand).lt(quantity)) {
+        throw new InvalidOperationError('The project store does not have enough stock for this issue.')
+      }
+      await changeBalanceAsync(tx, projectId, materialId, dec(quantity).negated(), 'Issue', referenceType,
+        balance.id, referenceNumber, actorUserId, notes, new Date(), { issueDate, issuedTo })
+    }, Serializable)
   }
 
   async confirmIssueAsync(
@@ -1262,6 +1305,7 @@ async function changeBalanceAsync(
   actorUserId: number,
   notes: string | null,
   now: Date,
+  issueDetails?: { issueDate: string; issuedTo: string },
 ): Promise<void> {
   const balance = await getBalanceAsync(db, projectId, materialId)
   if (balance === null && delta.lt(0)) throw new InvalidOperationError('Stock cannot move below zero.')
@@ -1287,6 +1331,7 @@ async function changeBalanceAsync(
     actorUserId,
     notes,
     occurredAt: now,
+    ...issueDetails,
   })
 }
 

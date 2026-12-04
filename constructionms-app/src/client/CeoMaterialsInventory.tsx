@@ -150,6 +150,12 @@ function movementContext(
   const returnedIssue = materialReturn
     ? issues.find(item => item.id === materialReturn.materialIssueId)
     : undefined
+  if (entry.issueDate) return {
+    entry,
+    chainKey: entry.referenceNumber,
+    action: `Issued to ${entry.issuedTo} on ${entry.issueDate}`,
+    route: `${entry.projectName} Store → ${entry.issuedTo}`,
+  }
   if (issue) return {
     entry,
     chainKey: `REQ-${issue.requisitionId}`,

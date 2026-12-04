@@ -29,7 +29,7 @@ export class RequisitionsControllerImpl extends ControllerBase {
     return this.toActionResult(result)
   }
 
-  /** Creates a request as the authenticated foreman. */
+  /** Creates a contractor restock request or a foreman site-use request. */
   async create(): Promise<ActionResult> {
     const request = await this.fromBody(CreateRequisitionV1RequestDto)
     const result = await this.workflow.createAsync(this.currentUserId(), request)
@@ -89,7 +89,7 @@ export const RequisitionsController: ControllerMetadata<RequisitionsControllerIm
     { method: 'GET', template: '', handler: c => c.getAll() },
     { method: 'GET', template: '{id:int}', handler: c => c.getById() },
     { method: 'POST', template: '', handler: c => c.create() },
-    { method: 'POST', template: 'stock-replenishment', roles: ['Storekeeper'], handler: c => c.createStockReplenishment() },
+    { method: 'POST', template: 'stock-replenishment', roles: ['Storekeeper', 'Contractor'], handler: c => c.createStockReplenishment() },
     { method: 'PATCH', template: '{id:int}', handler: c => c.update() },
     { method: 'POST', template: '{id:int}/technical-check', handler: c => c.technicalCheck() },
     { method: 'POST', template: '{id:int}/decision', handler: c => c.decide() },

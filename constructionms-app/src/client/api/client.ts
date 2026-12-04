@@ -955,6 +955,8 @@ export const inventoryApi = {
   issues: (signal?: AbortSignal, query: PageQuery = {}) => request<PaginatedResult<MaterialIssue>>('/inventory/issues', { signal }, pageQuery({ page: 1, pageSize: 100, ...query })),
   issue: (body: { requisitionId: number; quantity: number; notes?: string | null }, signal?: AbortSignal) =>
     request<MaterialIssue>('/inventory/issues', { method: 'POST', body, signal }),
+  recordDirectIssue: (body: { projectId: number; materialId: number; quantity: number; issueDate: string; issuedTo: string; notes: string | null; idempotencyKey: string }, signal?: AbortSignal) =>
+    requestWithoutResponse('/inventory/direct-issues', { method: 'POST', body, signal }),
   confirmIssue: (id: number, body: { receivedQuantity: number; notes?: string | null }, signal?: AbortSignal) =>
     request<MaterialIssue>(`/inventory/issues/${id}/confirm`, { method: 'POST', body, signal }),
   recordUsage: (id: number, body: { usageType: 'Used' | 'Wastage'; quantity: number; purposeOrReason: string | null; evidenceReference?: string | null; idempotencyKey: string }, signal?: AbortSignal) =>

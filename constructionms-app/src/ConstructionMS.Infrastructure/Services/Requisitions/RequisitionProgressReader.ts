@@ -31,7 +31,7 @@ export interface ProgressSource {
   materialUnit: string | null
   requestedByUserName: string | null
   approvedByUserName: string | null
-  approvalEvents: { eventType: string; comments: string | null; occurredAt: Date }[]
+  approvalEvents: { eventType: string; actorRole: string; comments: string | null; occurredAt: Date }[]
 }
 
 export interface ProgressVisibility {
@@ -143,7 +143,8 @@ function buildProgress(source: ProgressSource, related: Related, visibility: Pro
 
   const journey = new Journey()
 
-  journey.add({ key: 'requested', label: siteUse ? 'Request raised' : 'Restock requested', role: siteUse ? 'Contractor' : 'Storekeeper' }, () => ({
+  const requestRole = source.approvalEvents[0]?.actorRole ?? (siteUse ? 'Contractor' : 'Storekeeper')
+  journey.add({ key: 'requested', label: siteUse ? 'Request raised' : 'Restock requested', role: requestRole }, () => ({
     kind: 'done',
     at: requisition.createdAt,
     actorName: visibility.names ? source.requestedByUserName : null,
