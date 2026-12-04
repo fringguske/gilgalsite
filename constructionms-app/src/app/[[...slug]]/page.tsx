@@ -4,7 +4,13 @@ import ClientApp from '@/client/ClientApp'
 const siteName = 'Gilgal Site'
 const siteUrl = 'https://gilgalsite.vercel.app/'
 const title = `${siteName} – Construction Management System`
-const description = 'Construction management for projects, procurement, inventory and finance.'
+const description = 'Track construction material requests, purchase orders, store inventory, supplier invoices and approvals by project with Gilgal Site.'
+const shareImage = {
+  url: new URL('opengraph-image', siteUrl),
+  width: 1200,
+  height: 630,
+  alt: 'Gilgal Site, construction management for site teams',
+}
 
 type AppPageProps = { params: Promise<{ slug?: string[] }> }
 
@@ -17,7 +23,8 @@ export async function generateMetadata({ params }: AppPageProps): Promise<Metada
     description,
     alternates: { canonical: siteUrl },
     robots: { index: true, follow: true },
-    openGraph: { type: 'website', siteName, url: siteUrl, title, description },
+    openGraph: { type: 'website', siteName, url: siteUrl, title, description, images: [shareImage] },
+    twitter: { card: 'summary_large_image', title, description, images: [shareImage] },
   }
 }
 

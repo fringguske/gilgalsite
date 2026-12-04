@@ -1,11 +1,18 @@
 'use client'
 
 import dynamic from 'next/dynamic'
+import { usePathname } from 'next/navigation'
 import { StrictMode } from 'react'
+import PublicLandingView from './PublicLandingView'
 
-// The single-page app (react-router BrowserRouter) runs only in the browser, exactly as it
-// did under Vite; Next.js serves the shell for every non-API path.
-const App = dynamic(() => import('./LiveApp'), { ssr: false })
+// BrowserRouter runs in the browser. Render the public homepage while its bundle loads.
+const App = dynamic(() => import('./LiveApp'), {
+  ssr: false,
+  loading: function AppLoading() {
+    const pathname = usePathname()
+    return pathname === '/' ? <PublicLandingView /> : null
+  },
+})
 
 export default function ClientApp() {
   return (

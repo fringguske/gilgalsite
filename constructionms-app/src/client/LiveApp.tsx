@@ -11,6 +11,7 @@ import {
   type VerificationCodeSent,
 } from './api'
 import type { LiveDestination } from './LiveApiViews'
+import PublicLandingView from './PublicLandingView'
 import { PendingVerification } from './pendingVerification'
 import './live-shell.css'
 import './live-shell-extras.css'
@@ -18,7 +19,6 @@ import './live-shell-extras.css'
 const MaterialHistoryView = lazy(() => import('./MaterialHistoryView'))
 const LiveDashboardView = lazy(() => import('./LiveApiViews').then(module => ({ default: module.LiveDashboardView })))
 const LiveLoginView = lazy(() => import('./LiveApiViews').then(module => ({ default: module.LiveLoginView })))
-const PublicLandingView = lazy(() => import('./LiveApiViews').then(module => ({ default: module.PublicLandingView })))
 const LiveProjectsView = lazy(() => import('./LiveApiViews').then(module => ({ default: module.LiveProjectsView })))
 const LiveRequisitionsView = lazy(() => import('./LiveApiViews').then(module => ({ default: module.LiveRequisitionsView })))
 const LiveProcurementView = lazy(() => import('./LivePurchaseViews').then(module => ({ default: module.LiveProcurementView })))
@@ -576,12 +576,12 @@ function LiveSession() {
     return () => window.removeEventListener(authenticationExpiredEvent, sessionExpired)
   }, [currentUser, navigate, opensAccessRequest])
 
-  if (currentUser === undefined) return <SessionLoading/>
+  if (currentUser === undefined) return location.pathname === '/' ? <PublicLandingView/> : <SessionLoading/>
   if (currentUser === null) {
     if (location.pathname !== '/' && location.pathname !== '/login' && !opensAccessRequest) return <Navigate to="/" replace/>
     const notices = <>{sessionError && <div className="lav-bootstrap-notice" role="alert">{sessionError}</div>}{sessionMessage && <div className="lav-bootstrap-notice success" role="status">{sessionMessage}</div>}</>
     if (location.pathname === '/') {
-      return <>{notices}<PublicLandingView onSignIn={() => navigate('/login')} onRequestAccess={() => navigate('/login?mode=request')}/></>
+      return <>{notices}<PublicLandingView/></>
     }
     const initialMode = !opensAccessRequest && searchParams.get('mode') === 'request' ? 'signup' : 'signin'
     return <>{notices}<LiveLoginView key={initialMode} initialMode={initialMode} onBack={() => navigate('/')} onAuthenticated={user => {
