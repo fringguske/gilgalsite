@@ -17,7 +17,7 @@ export default function PublicLandingView() {
           <p>Gilgal Site connects project teams, stores and finance. Follow materials from the first request through purchase, delivery and use on site.</p>
           <div className="lav-public-actions">
             <a className="lav-button primary" href="/login">Staff sign in</a>
-            <a className="lav-button secondary" href="/login?mode=request">Request access</a>
+            <a className="lav-button secondary" href="/login?mode=request">Create account</a>
           </div>
         </div>
 

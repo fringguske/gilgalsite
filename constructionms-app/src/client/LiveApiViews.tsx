@@ -438,15 +438,18 @@ export function LiveLoginView({ onAuthenticated, onBack, initialMode = 'signin' 
         <form className="lav-login-card" onSubmit={submit}>
           <div className="lav-login-tabs" role="tablist" aria-label="Account access">
             <button type="button" className={mode === 'signin' ? 'active' : ''} onClick={() => switchMode('signin')}>Sign in</button>
-            <button type="button" className={mode === 'signup' ? 'active' : ''} onClick={() => switchMode('signup')}>Request access</button>
+            <button type="button" className={mode === 'signup' ? 'active' : ''} onClick={() => switchMode('signup')}>Create account</button>
           </div>
           <header>
-            <span className="lav-kicker">{mode === 'signin' ? 'Staff access' : mode === 'signup' ? 'New account' : 'Forgot password'}</span>
-            <h2>{mode === 'signin' ? 'Sign in' : mode === 'signup' ? 'Request to join' : 'Reset your password'}</h2>
+            {mode !== 'signup' && <span className="lav-kicker">{mode === 'signin' ? 'Staff access' : 'Forgot password'}</span>}
+            <h2>{mode === 'signin' ? 'Sign in' : mode === 'signup' ? 'Create account' : 'Reset your password'}</h2>
           </header>
 
           {error && <Notice tone="error">{error}</Notice>}
           {message && <Notice tone="success">{message}</Notice>}
+          {mode === 'signup' && (
+            <p className="lav-login-note">An administrator will approve your role before you can sign in.</p>
+          )}
           {mode === 'reset' && resetCodeExpiresAt === null && (
             <p className="lav-login-note">Enter your username. A code will be emailed to the address you confirmed in your account.</p>
           )}
@@ -545,7 +548,7 @@ export function LiveLoginView({ onAuthenticated, onBack, initialMode = 'signin' 
           <button className="lav-button primary wide" type="submit" disabled={busy}>
             {busy
               ? (mode === 'signin' ? 'Signing in…' : mode === 'signup' ? 'Sending request…' : choosingNewPassword ? 'Resetting…' : 'Sending code…')
-              : (mode === 'signin' ? 'Sign in' : mode === 'signup' ? 'Send access request' : choosingNewPassword ? 'Reset password' : 'Send code')}
+              : (mode === 'signin' ? 'Sign in' : mode === 'signup' ? 'Create account' : choosingNewPassword ? 'Reset password' : 'Send code')}
           </button>
 
           {mode === 'signin' && (
