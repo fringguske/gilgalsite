@@ -188,6 +188,9 @@ export interface HistoryPaidRecord {
   date: string | null
   projectName: string
   material: string | null
+  received: string | null
+  ordered: string | null
+  unit: string | null
   supplier: string | null
   reference: string | null
   receiptType: ReceiptType | null

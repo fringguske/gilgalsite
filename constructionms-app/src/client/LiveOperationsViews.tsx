@@ -582,21 +582,29 @@ function CapturedReceipts() {
               <th scope="col">Date</th>
               <th scope="col">Receipt no. / ref.</th>
               <th scope="col">Material</th>
+              <th scope="col">Quantity</th>
               <th scope="col">Supplier</th>
               <th scope="col" className="ops-receipt-amount">Paid</th>
             </tr></thead>
-            <tbody>{result.items.map(receipt => <tr key={receipt.id}>
-              <td>{receipt.date ? <time dateTime={receipt.date}>{paymentDate.format(new Date(receipt.date))}</time> : '—'}</td>
-              <td>
-                <strong>{receipt.reference || '—'}</strong>
-                {receipt.receiptType && <small>{receipt.receiptType}</small>}
-                {receipt.hasReceiptFile && <EvidenceFiles sourceType="HistoricalMaterialEntry" sourceId={receipt.id}
-                  kind="Receipt" label="Receipt files" canUpload={false}/>}
-              </td>
-              <td>{receipt.material || '—'}<small>{receipt.projectName}</small></td>
-              <td>{receipt.supplier || '—'}</td>
-              <td className="ops-receipt-amount">KES {formatNumber(receipt.paid)}</td>
-            </tr>)}</tbody>
+            <tbody>{result.items.map(receipt => {
+              const quantity = receipt.received ?? receipt.ordered ?? null
+              return <tr key={receipt.id}>
+                <td>{receipt.date ? <time dateTime={receipt.date}>{paymentDate.format(new Date(receipt.date))}</time> : '—'}</td>
+                <td>
+                  <strong>{receipt.reference || '—'}</strong>
+                  {receipt.receiptType && <small>{receipt.receiptType}</small>}
+                  {receipt.hasReceiptFile && <EvidenceFiles sourceType="HistoricalMaterialEntry" sourceId={receipt.id}
+                    kind="Receipt" label="Receipt files" canUpload={false}/>}
+                </td>
+                <td>{receipt.material || '—'}<small>{receipt.projectName}</small></td>
+                <td>{quantity === null ? '—' : <>
+                  {formatNumber(quantity, 3).replace(/\.?0+$/, '')}{receipt.unit && ` ${receipt.unit}`}
+                  {receipt.received == null && <small>Ordered</small>}
+                </>}</td>
+                <td>{receipt.supplier || '—'}</td>
+                <td className="ops-receipt-amount">KES {formatNumber(receipt.paid)}</td>
+              </tr>
+            })}</tbody>
           </table>
         </div> : <p className="ops-payment-empty">No receipts with an amount paid.</p>}
     {result && (result.totalPages > 1 || page > 1) && <nav className="ops-receipt-pages" aria-label="Receipt pages">
