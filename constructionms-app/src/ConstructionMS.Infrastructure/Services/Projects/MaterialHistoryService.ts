@@ -1,18 +1,21 @@
 import { createHash, randomBytes } from 'node:crypto'
-import { and, count, desc, eq, gte, ilike, inArray, isNotNull, isNull, lte, or, sql, sum, type AnyColumn, type SQL } from 'drizzle-orm'
+import { and, count, desc, eq, exists, gt, gte, ilike, inArray, isNotNull, isNull, lte, or, sql, sum, type AnyColumn, type SQL } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import { ArgumentError, InvalidOperationError, KeyNotFoundError } from '@/ConstructionMS.Application/Common/Exceptions'
+import { Pagination } from '@/ConstructionMS.Application/Common/Pagination'
+import { createPaginatedResult, type PaginatedResult } from '@/ConstructionMS.Application/Common/PaginatedResult'
 import {
-  balanceKey, catalogMatchName, catalogMatchUnit, historyBalances, historyPageSize, historyWriters, withoutTranscriberPhrase,
+  balanceKey, catalogMatchName, catalogMatchUnit, historyBalances, historyPageSize, historyWriters, isUnnamedHistoryMaterial, withoutTranscriberPhrase,
   type BalanceInput, type BuildingHistoryBalances, type HistoryBalance, type HistoryBalanceWithStock, type HistoryEntry,
-  type HistoryImportRow, type HistoryLine, type ReceiptType, type HistoryRename, type HistoryRevision, type HistoryUpdate, type MaterialHistory,
+  type HistoryImportRow, type HistoryLine, type HistoryPaidRecord, type ReceiptType, type HistoryRename, type HistoryRevision, type HistoryUpdate, type MaterialHistory,
 } from '@/ConstructionMS.Application/DTOs/Projects/MaterialHistory'
 import type { IProjectService } from '@/ConstructionMS.Application/Services/Projects/IProjectService'
 import { OpeningPositionStatuses } from '@/ConstructionMS.Domain/Entities/ControlWorkspaceEntities'
+import { EvidenceKinds, EvidenceSourceTypes } from '@/ConstructionMS.Domain/Entities/EvidenceEntities'
 import { isUniqueViolation } from '../../Common/DatabaseErrors'
 import type { AppDbContext, DbExecutor } from '../../Data/AppDbContext'
 import {
-  historicalMaterialEntries as history, historicalMaterialEntryRevisions as revisions, materials,
+  evidenceAttachments, historicalMaterialEntries as history, historicalMaterialEntryRevisions as revisions, materials,
   openingInventoryLines, openingPositionBatches, projects, stockBalances, users,
 } from '../../Data/schema'
 
@@ -249,6 +252,45 @@ export class MaterialHistoryService {
             : reach.filter(row => row.batch === item.batch).map(row => visible.get(row.projectId) ?? 'another building'),
         })),
       }
+    }, { isolationLevel: 'repeatable read', accessMode: 'read only' })
+  }
+
+  async listPaidRecords(actorId: number, page: number): Promise<PaginatedResult<HistoryPaidRecord>> {
+    const visible = await this.visibleProjects(actorId)
+    const pagination = Pagination.normalize(page, historyPageSize)
+    const filter = and(inArray(history.projectId, [...visible.keys()]), isNull(history.voidedAt), gt(history.paid, '0'))
+
+    return this.db.transaction(async tx => {
+      const [{ totalCount }] = await tx.select({ totalCount: count() }).from(history).where(filter)
+      const rows = await tx.select({
+        id: history.id,
+        date: history.date,
+        projectName: projects.name,
+        material: history.material,
+        supplier: history.supplier,
+        reference: history.reference,
+        receiptType: history.receiptType,
+        paid: sql<string>`${history.paid}`,
+        hasReceiptFile: exists(tx.select({ id: evidenceAttachments.id }).from(evidenceAttachments)
+          .where(and(
+            eq(evidenceAttachments.sourceType, EvidenceSourceTypes.HistoricalMaterialEntry),
+            eq(evidenceAttachments.evidenceKind, EvidenceKinds.Receipt),
+            eq(evidenceAttachments.sourceId, history.id),
+          ))).mapWith(Boolean),
+      }).from(history)
+        .innerJoin(projects, eq(history.projectId, projects.id))
+        .where(filter)
+        .orderBy(sql`${history.date} desc nulls last`, desc(history.id))
+        .limit(pagination.pageSize).offset(pagination.offset)
+      return createPaginatedResult({
+        items: rows.map(row => ({
+          ...row,
+          material: isUnnamedHistoryMaterial(row.material) ? null : row.material,
+          receiptType: row.receiptType as ReceiptType | null,
+        })),
+        totalCount,
+        ...pagination,
+      })
     }, { isolationLevel: 'repeatable read', accessMode: 'read only' })
   }
 

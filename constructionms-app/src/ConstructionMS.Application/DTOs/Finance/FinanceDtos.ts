@@ -108,6 +108,10 @@ export interface PaymentResponseDto {
   paidByName: string
   paidAt: Date
   receiptNumber: string
+  invoiceNumber: string
+  projectName: string
+  supplierName: string
+  materialName: string | null
 }
 
 export interface CashBookResponseDto {

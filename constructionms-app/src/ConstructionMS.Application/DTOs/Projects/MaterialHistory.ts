@@ -4,11 +4,16 @@ import { dec } from '../../Common/Money'
 export const historyBatchLimit = 500
 export const historyImportLimit = 3000
 export const historyPageSize = 25
+export const unnamedHistoryMaterial = '(material not written)'
 export const historyWriters = ['CEO', 'Finance Officer', 'Storekeeper'] as const
 export const historyReaders = [...historyWriters, 'Contractor', 'Auditor'] as const
 export const historyQuantityKeys = ['ordered', 'received', 'used', 'transferredIn', 'transferredOut'] as const
 export const receiptTypes = ['Sales receipt', 'Invoice receipt', 'Delivery note'] as const
 export type ReceiptType = (typeof receiptTypes)[number]
+
+export function isUnnamedHistoryMaterial(value: string | null) {
+  return value?.trim().toLowerCase() === unnamedHistoryMaterial
+}
 
 const kenyaDate = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Africa/Nairobi', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -178,6 +183,18 @@ export interface HistoryEntry extends HistoryLine {
   canEdit: boolean
 }
 
+export interface HistoryPaidRecord {
+  id: number
+  date: string | null
+  projectName: string
+  material: string | null
+  supplier: string | null
+  reference: string | null
+  receiptType: ReceiptType | null
+  paid: string
+  hasReceiptFile: boolean
+}
+
 export interface HistoryBalance {
   key: string
   material: string
@@ -338,7 +355,7 @@ export function historyBalances(rows: readonly BalanceInput[], projectId: number
     records: number; flagged: number; lastDate: string | null
   }>()
   for (const row of rows) {
-    if (!row.material || !row.unit) continue
+    if (!row.material || !row.unit || isUnnamedHistoryMaterial(row.material)) continue
     if (asOf && row.date && row.date > asOf) continue
     const own = row.projectId === projectId
     const incoming = !own && row.counterpartProjectId === projectId && row.transferredOut !== null

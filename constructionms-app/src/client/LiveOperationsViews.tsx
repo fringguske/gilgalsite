@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router'
-import { todayInKenya } from '@/ConstructionMS.Application/DTOs/Projects/MaterialHistory'
+import { formatNumber } from '@/ConstructionMS.Application/Common/Money'
+import { todayInKenya, type HistoryPaidRecord } from '@/ConstructionMS.Application/DTOs/Projects/MaterialHistory'
 import {
   ApiError,
   type CashAccount,
@@ -9,6 +10,7 @@ import {
   custodyControlsApi,
   financeApi,
   inventoryApi,
+  materialHistoryApi,
   materialsApi,
   pettyCashApi,
   projectsApi,
@@ -20,6 +22,7 @@ import {
   type Material,
   type MaterialIssue,
   type MaterialReturn,
+  type PaginatedResult,
   type Payment,
   type PaymentAuthorization,
   type PettyCashRequest,
@@ -549,6 +552,61 @@ function MovementSummary({ issues, transfers, counts }: { issues: MaterialIssue[
 
 type FinanceDeskSection = 'summary' | 'invoices' | 'authorized' | 'executed'
 
+const paymentDate = new Intl.DateTimeFormat('en-KE', {
+  day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Africa/Nairobi',
+})
+
+function CapturedReceipts() {
+  const [page, setPage] = useState(1)
+  const [retry, setRetry] = useState(0)
+  const [result, setResult] = useState<PaginatedResult<HistoryPaidRecord> | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    setResult(null)
+    setError(null)
+    materialHistoryApi.paidRecords(page, controller.signal)
+      .then(data => { if (!controller.signal.aborted) setResult(data) })
+      .catch(cause => { if (!controller.signal.aborted) setError(messageOf(cause)) })
+    return () => controller.abort()
+  }, [page, retry])
+
+  return <section className="ops-payment-register" aria-label="Captured receipts">
+    <h3>Captured receipts</h3>
+    {error ? <Notice tone="error">{error} <button type="button" onClick={() => setRetry(value => value + 1)}>Try again</button></Notice>
+      : !result ? <Loading>Loading receipts…</Loading>
+        : result.items.length ? <div className="ops-payment-table" role="region" aria-label="Captured receipts table" tabIndex={0}>
+          <table className="ops-receipt-table">
+            <thead><tr>
+              <th scope="col">Date</th>
+              <th scope="col">Receipt no. / ref.</th>
+              <th scope="col">Material</th>
+              <th scope="col">Supplier</th>
+              <th scope="col" className="ops-receipt-amount">Paid</th>
+            </tr></thead>
+            <tbody>{result.items.map(receipt => <tr key={receipt.id}>
+              <td>{receipt.date ? <time dateTime={receipt.date}>{paymentDate.format(new Date(receipt.date))}</time> : '—'}</td>
+              <td>
+                <strong>{receipt.reference || '—'}</strong>
+                {receipt.receiptType && <small>{receipt.receiptType}</small>}
+                {receipt.hasReceiptFile && <EvidenceFiles sourceType="HistoricalMaterialEntry" sourceId={receipt.id}
+                  kind="Receipt" label="Receipt files" canUpload={false}/>}
+              </td>
+              <td>{receipt.material || '—'}<small>{receipt.projectName}</small></td>
+              <td>{receipt.supplier || '—'}</td>
+              <td className="ops-receipt-amount">KES {formatNumber(receipt.paid)}</td>
+            </tr>)}</tbody>
+          </table>
+        </div> : <p className="ops-payment-empty">No receipts with an amount paid.</p>}
+    {result && (result.totalPages > 1 || page > 1) && <nav className="ops-receipt-pages" aria-label="Receipt pages">
+      <button type="button" className="lav-button secondary" disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</button>
+      <span>Page {page} of {Math.max(page, result.totalPages)}</span>
+      <button type="button" className="lav-button secondary" disabled={page >= result.totalPages} onClick={() => setPage(page + 1)}>Next</button>
+    </nav>}
+  </section>
+}
+
 export function LiveFinanceView({ currentUser }: { currentUser: CurrentUser }) {
   const [searchParams, setSearchParams] = useSearchParams()
   const [invoices, setInvoices] = useState<SupplierInvoice[]>([])
@@ -700,17 +758,32 @@ export function LiveFinanceView({ currentUser }: { currentUser: CurrentUser }) {
     {role === 'CEO' && financeSection === 'summary' && cashBook && <CashBookPanel cashBook={cashBook}/>}
     {(role === 'Finance Officer' || role === 'CEO') && financeSection === 'authorized' && <FinancePaymentActions authorizations={authorizations} run={run}/>}
     {showExecutedPayments && <section className="lav-panel ops-panel">
-      <header className="lav-panel-head"><div><span className="lav-kicker">PAYMENT PROOF</span><h2>Executed payments</h2></div></header>
-      {payments.length ? <div className="ops-table ops-payment-table" role="region" aria-label="Executed payments table" tabIndex={0}>
-        <div className="ops-row payment head"><span>Payment</span><span>Amount</span><span>Method</span><span>External proof</span><span>Files</span></div>
-        {payments.map(payment => <div className="ops-row payment" key={payment.id}>
-          <span data-label="Payment"><b>{payment.displayNumber}</b><small>{when(payment.paidAt)}</small></span>
-          <span data-label="Amount">{money(payment.amount)}</span>
-          <span data-label="Method">{payment.method}</span>
-          <span data-label="External proof"><b>{payment.externalReference === payment.paymentNumber.toUpperCase() ? 'Not given' : payment.externalReference}</b><small>Recorded by {payment.paidByName}</small></span>
-          <EvidenceFiles sourceType="Payment" sourceId={payment.id} kind="PaymentProof" label="Files" canUpload={role === 'Finance Officer' && payment.paidByName === currentUser.fullName}/>
-        </div>)}
-      </div> : <Empty>No payment has been executed.</Empty>}
+      <header className="lav-panel-head"><h2>Executed payments</h2></header>
+      <CapturedReceipts key={`${currentUser.id}-${role}`}/>
+      <section className="ops-payment-register" aria-label="Payments recorded in Gilgal Site">
+        <h3>Payments recorded in Gilgal Site</h3>
+        {payments.length ? <div className="ops-table ops-payment-table" role="region" aria-label="Executed payments table" tabIndex={0}>
+          <div className="ops-row payment head"><span>Payment</span><span>Material and supplier</span><span>Paid</span><span>Payment reference</span><span>Files</span></div>
+          {payments.map(payment => <div className="ops-row payment" key={payment.id}>
+            <span data-label="Payment">
+              <b>{payment.displayNumber}</b>
+              {payment.receiptNumber && <small>Receipt {payment.receiptNumber}</small>}
+              <time dateTime={payment.paidAt}>{paymentDate.format(new Date(payment.paidAt))}</time>
+            </span>
+            <span data-label="Material and supplier">
+              <b>{payment.materialName || payment.supplierName}</b>
+              <small>{[payment.materialName ? payment.supplierName : null, payment.projectName].filter(Boolean).join(' · ')}</small>
+              {payment.invoiceNumber && <small>Invoice {payment.invoiceNumber}</small>}
+            </span>
+            <span data-label="Paid">KES {formatNumber(payment.amount)}<small>{payment.method}</small></span>
+            <span data-label="Payment reference">
+              <b>{payment.externalReference === payment.paymentNumber.toUpperCase() ? '—' : payment.externalReference}</b>
+              <small>Recorded by {payment.paidByName}</small>
+            </span>
+            <EvidenceFiles sourceType="Payment" sourceId={payment.id} kind="PaymentProof" label="Files" canUpload={role === 'Finance Officer' && payment.paidByName === currentUser.fullName}/>
+          </div>)}
+        </div> : <p className="ops-payment-empty">No payments recorded here yet.</p>}
+      </section>
     </section>}
     </>}
   </div>

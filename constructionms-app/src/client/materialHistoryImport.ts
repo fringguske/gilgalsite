@@ -1,5 +1,6 @@
 import {
-  historyImportRowSchema, historyIssue, historyQuantityKeys, todayInKenya, withoutTranscriberPhrase, type HistoryImportRow, type ReceiptType,
+  historyImportRowSchema, historyIssue, historyQuantityKeys, todayInKenya, unnamedHistoryMaterial, withoutTranscriberPhrase,
+  type HistoryImportRow, type ReceiptType,
 } from '@/ConstructionMS.Application/DTOs/Projects/MaterialHistory'
 import { readXlsx, type Sheet, type SheetCell } from './xlsxReader'
 
@@ -476,8 +477,6 @@ export function suggestStore(parsed: ParsedSheet, mapping: Record<string, PlaceT
   return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null
 }
 
-const noMaterial = '(material not written)'
-
 /**
  * Decides the building for every row. Register transfers name the receiving
  * building; they leave the store building chosen for the import.
@@ -505,7 +504,7 @@ export function planImport(
       continue
     }
     let material = row.material
-    if (!material && (row.quantity || Object.keys(row.direct).length)) { material = noMaterial; review.push('Material not written') }
+    if (!material && (row.quantity || Object.keys(row.direct).length)) { material = unnamedHistoryMaterial; review.push('Material not written') }
     const quantities: Partial<Record<(typeof historyQuantityKeys)[number], string>> = { ...row.direct }
     let projectId: number
     let counterpartProjectId: number | null = null

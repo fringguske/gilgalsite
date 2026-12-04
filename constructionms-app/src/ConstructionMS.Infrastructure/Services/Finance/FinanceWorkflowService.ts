@@ -66,7 +66,6 @@ import { ControlEventWriter } from '../ControlEventWriter'
 
 type SupplierInvoiceRow = typeof supplierInvoices.$inferSelect
 type PaymentAuthorizationRow = typeof paymentAuthorizations.$inferSelect
-type PaymentRow = typeof payments.$inferSelect
 type CashAccountRow = typeof cashAccounts.$inferSelect
 
 const Serializable = { isolationLevel: IsolationLevel.Serializable } as const
@@ -553,7 +552,7 @@ export class FinanceWorkflowService implements IFinanceWorkflowService {
       .innerJoin(supplierInvoices, eq(paymentAuthorizations.supplierInvoiceId, supplierInvoices.id))
       .where(filter))
     const items = await loadPaymentsAsync(this.db, filter, {
-      orderBy: [desc(payments.paidAt)],
+      orderBy: [desc(payments.paidAt), desc(payments.id)],
       offset: pagination.offset,
       limit: pagination.pageSize,
     })
@@ -1319,23 +1318,28 @@ async function loadPaymentsAsync(db: DbExecutor, filter: SQL | undefined, page: 
       payment: payments,
       paidByName: users.fullName,
       receiptNumber: paymentReceipts.receiptNumber,
+      invoiceNumber: supplierInvoices.invoiceNumber,
+      projectName: projects.name,
+      supplierName: suppliers.name,
+      materialName: materials.name,
     })
     .from(payments)
     .innerJoin(paymentAuthorizations, eq(payments.paymentAuthorizationId, paymentAuthorizations.id))
     .innerJoin(supplierInvoices, eq(paymentAuthorizations.supplierInvoiceId, supplierInvoices.id))
+    .innerJoin(projects, eq(supplierInvoices.projectId, projects.id))
+    .innerJoin(suppliers, eq(supplierInvoices.supplierId, suppliers.id))
     .innerJoin(users, eq(payments.paidByUserId, users.id))
     .leftJoin(paymentReceipts, eq(paymentReceipts.paymentId, payments.id))
+    .leftJoin(purchaseOrderLines, eq(supplierInvoices.purchaseOrderId, purchaseOrderLines.purchaseOrderId))
+    .leftJoin(materials, eq(purchaseOrderLines.materialId, materials.id))
     .where(filter)
     .$dynamic()
   if (page.orderBy) query = query.orderBy(...page.orderBy)
   if (page.offset !== undefined) query = query.offset(page.offset)
   if (page.limit !== undefined) query = query.limit(page.limit)
   const rows = await query
-  return rows.map(row => toPaymentDto(row.payment, row.paidByName, row.receiptNumber))
-}
-
-function toPaymentDto(item: PaymentRow, paidByName: string, receiptNumber: string | null): PaymentResponseDto {
-  return {
+  return rows.map(({ payment: item, receiptNumber, ...details }) => ({
+    ...details,
     id: item.id,
     paymentNumber: item.paymentNumber,
     displayNumber: `PAY-${item.paidAt.getUTCFullYear()}-${String(item.id).padStart(4, '0')}`,
@@ -1344,10 +1348,9 @@ function toPaymentDto(item: PaymentRow, paidByName: string, receiptNumber: strin
     method: item.method,
     externalReference: item.externalReference,
     evidenceReference: item.evidenceReference,
-    paidByName,
     paidAt: item.paidAt,
     receiptNumber: receiptNumber ?? '',
-  }
+  }))
 }
 
 function toInvoiceDto(

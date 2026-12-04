@@ -68,6 +68,11 @@ class MaterialHistoryControllerImpl extends HistoryControllerBase {
 class HistoryRecordsControllerImpl extends HistoryControllerBase {
   async balances() { return this.ok(ApiResponse.ok(await this.history.balancesForAll(this.actor()))) }
 
+  async paidRecords() {
+    const page = this.queryInt('page', { defaultValue: 1, range: [1, 2147483647] })
+    return this.ok(ApiResponse.ok(await this.history.listPaidRecords(this.currentUserId(), page)))
+  }
+
   async records() {
     const options = this.listOptions()
     if (!options) return this.badRequest(ApiResponse.fail('Choose active, review, voided or all records.'))
@@ -130,6 +135,7 @@ export const HistoryRecordsController: ControllerMetadata<HistoryRecordsControll
   actions: [
     { method: 'GET', template: 'balances', handler: c => c.balances() },
     { method: 'GET', template: 'records', handler: c => c.records() },
+    { method: 'GET', template: 'paid-records', roles: ['Finance Officer', 'CEO', 'Auditor'], handler: c => c.paidRecords() },
     { method: 'POST', template: 'import', roles: historyWriters, handler: c => c.import() },
     { method: 'POST', template: 'rename', roles: historyWriters, handler: c => c.rename() },
     { method: 'POST', template: 'batches/void', roles: historyWriters, handler: c => c.voidBatch() },
