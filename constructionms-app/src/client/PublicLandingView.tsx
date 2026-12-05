@@ -13,8 +13,8 @@ export default function PublicLandingView() {
 
       <section className="lav-public-hero" aria-labelledby="public-home-heading">
         <div className="lav-public-copy">
-          <h1 id="public-home-heading">Construction management for site teams</h1>
-          <p>Gilgal Site connects project teams, stores and finance. Follow materials from the first request through purchase, delivery and use on site.</p>
+          <h1 id="public-home-heading">Gilgal Site for construction teams</h1>
+          <p>Manage material requests, purchasing, store inventory and approvals across your projects.</p>
           <div className="lav-public-actions">
             <a className="lav-button primary" href="/login">Staff sign in</a>
             <a className="lav-button secondary" href="/login?mode=request">Create account</a>
