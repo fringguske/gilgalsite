@@ -3,6 +3,7 @@ import { dec, formatNumber } from '@/ConstructionMS.Application/Common/Money'
 import type { HistoricalOpeningStockLineDto } from '@/ConstructionMS.Application/DTOs/Controls/ControlWorkspaceDtos'
 import { openingPositionsApi, type CurrentUser } from './api'
 import { EvidenceReferenceField } from './EvidenceReferenceField'
+import { ScrollableTable } from './ScrollableTable'
 
 interface DraftLine extends HistoricalOpeningStockLineDto {
   include: boolean
@@ -112,7 +113,7 @@ export function HistoricalOpeningStockForm({ projects, today, saving, onSaving, 
     }}>Retry</button>}</div>}
     {!loading && lines?.length === 0 && <p>There are no historical receipts or usage by this date.</p>}
     {!!lines?.length && <>
-      <div className="opening-history-table" tabIndex={0} aria-label="Opening stock estimates">
+      <ScrollableTable className="opening-history-table" label="Opening stock estimates">
         <table>
           <thead><tr>{['Include', 'Material', 'Received and in', 'Used and out', 'Balance by records', 'Quantity to submit', 'Review']
             .map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
@@ -135,7 +136,7 @@ export function HistoricalOpeningStockForm({ projects, today, saving, onSaving, 
             </tr>
           })}</tbody>
         </table>
-      </div>
+      </ScrollableTable>
       {selected.length > 0 && <>
         <EvidenceReferenceField label="Supporting reference (optional)" value={evidence} onChange={setEvidence}/>
         <label><span>Notes (optional)</span><textarea rows={2} maxLength={900} disabled={saving} value={notes} onChange={event => setNotes(event.currentTarget.value)}/></label>

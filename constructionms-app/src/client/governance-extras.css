@@ -37,7 +37,6 @@
 }
 
 .opening-history-table {
-  overflow: auto;
   max-height: 32rem;
   border: 1px solid #dce3e6;
 }

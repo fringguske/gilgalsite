@@ -44,6 +44,7 @@ import { CeoMaterialsInventory } from './CeoMaterialsInventory'
 import { HistoryStockSummary } from './HistoryStockSummary'
 import { EvidenceFiles } from './EvidenceReferenceField'
 import { PaperworkLink } from './PurchasePaperworkView'
+import { ScrollableTable } from './ScrollableTable'
 import { statusText } from './statusLabels'
 
 function messageOf(error: unknown) {
@@ -643,7 +644,7 @@ function CapturedReceipts({ projects }: { projects: CurrentUser['projects'] }) {
     </form>
     {error ? <Notice tone="error">{error} <button type="button" onClick={() => setRetry(value => value + 1)}>Try again</button></Notice>
       : !result ? <Loading>Loading receipts…</Loading>
-        : result.items.length ? <div className="ops-payment-table" role="region" aria-label="Captured receipts table" tabIndex={0}>
+        : result.items.length ? <ScrollableTable className="ops-payment-table" label="Captured receipts table">
           <table className="ops-receipt-table">
             <thead><tr>
               <th scope="col">Date</th>
@@ -673,7 +674,7 @@ function CapturedReceipts({ projects }: { projects: CurrentUser['projects'] }) {
               </tr>
             })}</tbody>
           </table>
-        </div> : <p className="ops-payment-empty">{activeFilters ? 'No receipts match those filters.' : 'No receipts with an amount paid.'}</p>}
+        </ScrollableTable> : <p className="ops-payment-empty">{activeFilters ? 'No receipts match those filters.' : 'No receipts with an amount paid.'}</p>}
     {result && (result.totalPages > 1 || page > 1) && <nav className="ops-receipt-pages" aria-label="Receipt pages">
       <button type="button" className="lav-button secondary" disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</button>
       <span>Page {page} of {Math.max(page, result.totalPages)}</span>
@@ -847,7 +848,7 @@ export function LiveFinanceView({ currentUser }: { currentUser: CurrentUser }) {
       {paymentId === null && <CapturedReceipts key={`${currentUser.id}-${role}`} projects={currentUser.projects}/>}
       <section className="ops-payment-register" aria-label="Payments recorded in Gilgal Site">
         <h3>Payments recorded in Gilgal Site</h3>
-        {visiblePayments.length ? <div className="ops-table ops-payment-table" role="region" aria-label="Executed payments table" tabIndex={0}>
+        {visiblePayments.length ? <ScrollableTable className="ops-table ops-payment-table" label="Executed payments table">
           <div className="ops-row payment head"><span>Payment</span><span>Material and supplier</span><span>Paid</span><span>Payment reference</span><span>Files</span></div>
           {visiblePayments.map(payment => <div className="ops-row payment" key={payment.id}>
             <span data-label="Payment">
@@ -868,7 +869,7 @@ export function LiveFinanceView({ currentUser }: { currentUser: CurrentUser }) {
             </span>
             <EvidenceFiles sourceType="Payment" sourceId={payment.id} kind="PaymentProof" label="Files" canUpload={role === 'Finance Officer' && payment.paidByName === currentUser.fullName}/>
           </div>)}
-        </div> : <p className="ops-payment-empty">No payments recorded here yet.</p>}
+        </ScrollableTable> : <p className="ops-payment-empty">No payments recorded here yet.</p>}
       </section>
     </section>}
     </>}
@@ -915,7 +916,7 @@ function CashBookPanel({ cashBook, title = 'Cash book' }: { cashBook: CashBook; 
 
   return <section className="lav-panel ops-panel cashbook-panel">
     <header className="lav-panel-head"><div><h2>{title}</h2></div><strong>{cashBook.projects.length} projects</strong></header>
-    <div className="cashbook-table">
+    <ScrollableTable className="cashbook-table" label={title}>
       <div className="cashbook-row head"><span>Project</span><span>Allocated budget</span><span>Used</span><span>Committed</span><span>Waiting</span><span>Available</span></div>
       {cashBook.projects.map(project => {
         const isOpen = project.projectId === openProjectId
@@ -930,7 +931,7 @@ function CashBookPanel({ cashBook, title = 'Cash book' }: { cashBook: CashBook; 
           </button>
         </article>
       })}
-    </div>
+    </ScrollableTable>
     {openProject && <div className="ops-modal-wrap cashbook-modal-wrap" role="presentation">
       <button type="button" className="ops-modal-backdrop" aria-label="Close money use" onClick={() => setOpenProjectId(null)}/>
       <div className="cashbook-sheet cashbook-floating-card" role="dialog" aria-modal="true" aria-labelledby="cashbook-money-use-title">
@@ -1365,18 +1366,20 @@ export function LiveAuditView() {
       <div className="audit-record-toolbar">
         <label><span>Project</span><select value={projectFilter} onChange={event => setProjectFilter(event.currentTarget.value)}><option value="">All projects</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label>
       </div>
-      <section className="lav-panel audit-chain-register" aria-label="Control records">
-        <div className="audit-chain-row head" aria-hidden="true"><span>Record</span><span>Project</span><span>Current stage</span><span>Last activity</span></div>
-        {chains.map(chain => {
-          const material = chain.ordered.map(controlEventMaterial).find(Boolean)
-          return <button className="audit-chain-row" type="button" key={chain.key} onClick={() => setSelectedChainKey(chain.key)}>
-            <span data-label="Record"><strong>{controlRecordTitle(chain.first)}</strong><small>{material ?? `${chain.ordered.length} recorded events`}</small></span>
-            <span data-label="Project"><strong>{chain.first.projectName}</strong></span>
-            <span data-label="Current stage"><strong>{controlEventLabel(chain.latest)}</strong></span>
-            <span data-label="Last activity"><time>{when(chain.latest.occurredAt)}</time><i aria-hidden="true">Open →</i></span>
-          </button>
-        })}
-        {!chains.length && !error && <Empty>No records found.</Empty>}
+      <section className="lav-panel audit-chain-register">
+        <ScrollableTable label="Control records">
+          <div className="audit-chain-row head" aria-hidden="true"><span>Record</span><span>Project</span><span>Current stage</span><span>Last activity</span></div>
+          {chains.map(chain => {
+            const material = chain.ordered.map(controlEventMaterial).find(Boolean)
+            return <button className="audit-chain-row" type="button" key={chain.key} onClick={() => setSelectedChainKey(chain.key)}>
+              <span data-label="Record"><strong>{controlRecordTitle(chain.first)}</strong><small>{material ?? `${chain.ordered.length} recorded events`}</small></span>
+              <span data-label="Project"><strong>{chain.first.projectName}</strong></span>
+              <span data-label="Current stage"><strong>{controlEventLabel(chain.latest)}</strong></span>
+              <span data-label="Last activity"><time>{when(chain.latest.occurredAt)}</time><i aria-hidden="true">Open →</i></span>
+            </button>
+          })}
+          {!chains.length && !error && <Empty>No records found.</Empty>}
+        </ScrollableTable>
       </section>
     </>}
 

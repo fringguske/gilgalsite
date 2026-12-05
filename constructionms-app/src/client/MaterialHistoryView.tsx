@@ -8,6 +8,7 @@ import {
 import { dec, formatNumber } from '@/ConstructionMS.Application/Common/Money'
 import { documentsApi, materialHistoryApi, materialsApi, projectsApi, type CurrentUser } from './api'
 import { EvidenceFiles, EvidenceReferenceField } from './EvidenceReferenceField'
+import { ScrollableTable } from './ScrollableTable'
 import {
   parseRegister, planImport, readDelimited, readSpreadsheetFile, skippedCsv, suggestStore, suggestTarget,
   type ImportPlan, type ParsedSheet, type PlaceTarget,
@@ -175,10 +176,10 @@ function BalancesPanel({ data, site, user, writer, onReview, onChanged }: {
   </section>
 }
 
-function BalanceTable({ balances, writer, onRename }: {
-  balances: HistoryBalanceWithStock[]; writer: boolean; onRename: (line: HistoryBalanceWithStock) => void
+function BalanceTable({ balances, writer, onRename, label = 'Balances by material and unit' }: {
+  balances: HistoryBalanceWithStock[]; writer: boolean; onRename: (line: HistoryBalanceWithStock) => void; label?: string
 }) {
-  return <div className="mh-scroll" tabIndex={0} aria-label="Balances by material and unit">
+  return <ScrollableTable className="mh-scroll" label={label}>
     <table><thead><tr>{['Material', 'Unit', 'Received', 'Transferred in', 'Used', 'Transferred out', 'Balance by records', 'In current stock', ...(writer ? [''] : [])]
       .map((label, index) => <th scope="col" key={index}>{label}</th>)}</tr></thead>
       <tbody>{balances.map(line => <tr key={line.key} className={dec(line.balance).lt(0) ? 'mh-short' : undefined}>
@@ -193,7 +194,7 @@ function BalanceTable({ balances, writer, onRename }: {
               : <small>Not in the material catalog</small>}</td>
         {writer && <td><button type="button" className="mh-link" onClick={() => onRename(line)}>Rename or convert</button></td>}
       </tr>)}</tbody></table>
-  </div>
+  </ScrollableTable>
 }
 
 /** Balances for every building, one table each. */
@@ -234,7 +235,7 @@ function AllBalancesPanel({ user, writer, revision, onBuilding, onChanged }: {
                 && <Link to={`/opening-positions?history=1&projectId=${item.projectId}`}>Send balances as opening stock</Link>}
             </div>
           </header>
-          {item.balances.length ? <BalanceTable balances={item.balances} writer={writer} onRename={setRenaming}/> : <p>Payments only.</p>}
+          {item.balances.length ? <BalanceTable balances={item.balances} writer={writer} onRename={setRenaming} label={`Balances for ${item.projectName}`}/> : <p>Payments only.</p>}
         </section>
       })}
     </>}
@@ -285,7 +286,7 @@ function RecordsPanel(props: {
     {(dates.from || dates.to) && <p className="mh-hint">Showing records dated {dates.from ? `from ${day(dates.from)}` : ''}{dates.from && dates.to ? ' ' : ''}{dates.to ? `to ${day(dates.to)}` : ''}.
       Records without a date are hidden while dates are set. <button type="button" className="mh-link" onClick={() => props.onDates({ from: '', to: '' })}>Clear dates</button></p>}
     {loading && <p role="status">Updating…</p>}
-    {data.total === 0 ? <p>No records match.</p> : <div className="mh-scroll" tabIndex={0} aria-label="Records">
+    {data.total === 0 ? <p>No records match.</p> : <ScrollableTable className="mh-scroll" label="Material history records">
       <table><thead><tr>{['Date', ...(site ? [] : ['Building']), 'Material and movement', 'Supplier, receipt, vehicle', 'Notes', ''].map((label, index) => <th scope="col" key={index}>{label}</th>)}</tr></thead>
         <tbody>{data.entries.map(row => ({ ...row, canEdit: writer && row.canEdit })).map(entry => <tr key={entry.id} className={entry.voidedAt ? 'mh-voided' : undefined}>
           <td>{entry.date ? day(entry.date) : <span className="mh-flag">No date</span>}</td>
@@ -311,7 +312,7 @@ function RecordsPanel(props: {
               {entry.voidedAt ? 'Restore' : 'Void'}</button>}
           </td>
         </tr>)}</tbody></table>
-    </div>}
+    </ScrollableTable>}
     {data.total > historyPageSize && <div className="mh-actions"><button className="lav-button secondary" disabled={page === 1} onClick={() => props.onPage(page - 1)}>Previous</button>
       <span>Page {page} of {pages}</span>
       <button className="lav-button secondary" disabled={page >= pages} onClick={() => props.onPage(page + 1)}>Next</button></div>}
@@ -646,16 +647,16 @@ function ImportPanel({ site, sites, onBusy, onImported }: {
           <small>Receipts with no building written are recorded here, and transfers in the register leave from here.</small>
         </label>
       </div>
-      {parsed.places.length > 0 && <div className="mh-scroll" tabIndex={0}><table><thead><tr><th scope="col">Written in the register</th><th scope="col">Rows</th><th scope="col">Goes to</th></tr></thead>
+      {parsed.places.length > 0 && <ScrollableTable className="mh-scroll" label="Building mapping"><table><thead><tr><th scope="col">Written in the register</th><th scope="col">Rows</th><th scope="col">Goes to</th></tr></thead>
         <tbody>{parsed.places.map(place => <tr key={place.key}><td>{place.label}</td><td>{place.rows}</td><td>
           <select aria-label={`Building for ${place.label}`} value={String(mapping[place.key] ?? 'outside')}
             onChange={event => setMapping({ ...mapping, [place.key]: event.target.value === 'outside' ? 'outside' : Number(event.target.value) })}>
             {sites.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
             <option value="outside">Not one of our buildings</option>
-          </select></td></tr>)}</tbody></table></div>}
+          </select></td></tr>)}</tbody></table></ScrollableTable>}
       <h3 className="mh-subhead">2. Review what will be saved</h3>
-      <div className="mh-scroll" tabIndex={0}><table><thead><tr>{['Building', 'Records', 'Transfers arriving from the store', 'To check', 'Paid (KES)'].map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead>
-        <tbody>{perBuilding.map(item => <tr key={item.site.id}><td>{item.site.name}</td><td>{item.rows}</td><td>{item.incoming}</td><td>{item.review}</td><td>{shillings(item.paid)}</td></tr>)}</tbody></table></div>
+      <ScrollableTable className="mh-scroll" label="Import summary by building"><table><thead><tr>{['Building', 'Records', 'Transfers arriving from the store', 'To check', 'Paid (KES)'].map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead>
+        <tbody>{perBuilding.map(item => <tr key={item.site.id}><td>{item.site.name}</td><td>{item.rows}</td><td>{item.incoming}</td><td>{item.review}</td><td>{shillings(item.paid)}</td></tr>)}</tbody></table></ScrollableTable>
       {plan.skipped.length > 0 && <details className="mh-totals"><summary>{plan.skipped.length} rows will not be imported</summary>
         <a href={'data:text/csv;charset=utf-8,' + encodeURIComponent(skippedCsv(plan.skipped))} download="rows-not-imported.csv">Download this list</a>
         <ul className="mh-plain">{plan.skipped.map(item => <li key={`${item.sheetRow}-${item.reason}`}>Row {item.sheetRow}: {item.reason}<small>{item.summary}</small></li>)}</ul>
@@ -673,7 +674,7 @@ function ImportPanel({ site, sites, onBusy, onImported }: {
 
 function PlanTable({ rows, sites }: { rows: ImportPlan['rows']; sites: Site[] }) {
   const name = (id: number | null) => sites.find(site => site.id === id)?.name ?? ''
-  return <div className="mh-scroll" tabIndex={0}><table><thead><tr>{['Row', 'Building', 'Date', 'Material', 'Movement', 'Notes'].map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead>
+  return <ScrollableTable className="mh-scroll" label="Import records preview"><table><thead><tr>{['Row', 'Building', 'Date', 'Material', 'Movement', 'Notes'].map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead>
     <tbody>{rows.map((row, index) => <tr key={index}>
       <td>{row.sheetRow}</td><td>{name(row.projectId)}</td><td>{row.date ? day(row.date) : ''}</td><td>{row.material ?? 'Payment'}</td>
       <td>{[row.received && `Received ${row.received} ${row.unit}`, row.used && `Used ${row.used} ${row.unit}`,
@@ -681,7 +682,7 @@ function PlanTable({ rows, sites }: { rows: ImportPlan['rows']; sites: Site[] })
         row.transferredIn && `Came in ${row.transferredIn} ${row.unit} from ${row.counterpart}`, row.ordered && `Ordered ${row.ordered} ${row.unit}`, row.paid && `Paid KES ${row.paid}`]
         .filter(Boolean).map(text => <small key={String(text)}>{text}</small>)}</td>
       <td>{row.notes}{row.needsReview && <span className="mh-flag mh-tag" title={row.reviewNote ?? undefined}>To check</span>}</td>
-    </tr>)}</tbody></table></div>
+    </tr>)}</tbody></table></ScrollableTable>
 }
 
 function EntryForm({ site, sites, materials, onSaved, onBusy }: {

@@ -11,7 +11,7 @@
 .mh-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; margin: .85rem 0; }
 .mh-modes { margin-top: 0; }
 /* Each table scrolls in its own box so the column headings can stay in view. */
-.mh-scroll { max-width: 100%; max-height: min(70vh, 40rem); overflow: auto; }
+.mh-scroll { max-height: min(70vh, 40rem); }
 .mh-panel table { border-collapse: collapse; width: 100%; font-size: .9rem; font-variant-numeric: tabular-nums; }
 .mh-panel th, .mh-panel td { padding: .55rem .7rem; text-align: left; vertical-align: top; border-bottom: 1px solid #d7e0db; }
 .mh-panel th { white-space: nowrap; background: #edf3ef; color: #223b30; }

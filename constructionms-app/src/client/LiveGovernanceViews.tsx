@@ -21,6 +21,7 @@ import {
 } from './api'
 import { EvidenceFiles, EvidenceReferenceField } from './EvidenceReferenceField'
 import { HistoricalOpeningStockForm } from './HistoricalOpeningStockForm'
+import { ScrollableTable } from './ScrollableTable'
 import { periodStatusText, statusText } from './statusLabels'
 import './live-api.css'
 import './live-governance.css'
@@ -310,8 +311,8 @@ export function OpeningPositionsView({ currentUser }: { currentUser: CurrentUser
               </b>
             </header>
             {showMaterialTable ? (
-              <div className="opening-history-table opening-position-materials" role="region" tabIndex={0}
-                aria-label={`Materials in opening stock batch ${item.batchNumber}`}>
+              <ScrollableTable className="opening-history-table opening-position-materials"
+                label={`Materials in opening stock batch ${item.batchNumber}`}>
                 <table>
                   <thead><tr><th scope="col">Material</th><th scope="col">Quantity</th>{showUnitCost && <th scope="col">Unit cost</th>}</tr></thead>
                   <tbody>
@@ -322,7 +323,7 @@ export function OpeningPositionsView({ currentUser }: { currentUser: CurrentUser
                     </tr>)}
                   </tbody>
                 </table>
-              </div>
+              </ScrollableTable>
             ) : <div className="position-lines">
               {item.inventoryLines.map(line => <div key={line.materialId}>
                 <strong>{number(line.quantity)} {line.unit}</strong>

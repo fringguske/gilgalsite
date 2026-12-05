@@ -1,0 +1,118 @@
+.scrollable-table {
+  min-width: 0;
+}
+
+.scrollable-table-controls {
+  padding: 4px 0;
+}
+
+.scrollable-table-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 4px;
+  color: var(--lav-muted, var(--muted));
+  font-size: .8rem;
+}
+
+.scrollable-table-arrows {
+  display: flex;
+  gap: 4px;
+}
+
+.scrollable-table-arrows button {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid #c9d5cf;
+  border-radius: 0;
+  background: var(--lav-paper, var(--paper));
+  color: var(--lav-forest, #1e4c43);
+}
+
+.scrollable-table-arrows button:hover:not(:disabled) {
+  background: var(--lav-green-soft, #e8f2ee);
+}
+
+.scrollable-table-arrows button:disabled {
+  opacity: .45;
+  cursor: default;
+}
+
+.scrollable-table-chevron {
+  width: 7px;
+  height: 7px;
+  border-top: 2px solid;
+  border-right: 2px solid;
+}
+
+.scrollable-table-chevron.left {
+  transform: translateX(1px) rotate(-135deg);
+}
+
+.scrollable-table-chevron.right {
+  transform: translateX(-1px) rotate(45deg);
+}
+
+.scrollable-table-track {
+  position: relative;
+  height: 3px;
+  margin-top: 4px;
+  background: #edf1f0;
+}
+
+.scrollable-table-track span {
+  position: absolute;
+  height: 100%;
+  background: #81938e;
+}
+
+.scrollable-table-frame {
+  position: relative;
+  isolation: isolate;
+}
+
+.scrollable-table-frame::before,
+.scrollable-table-frame::after {
+  position: absolute;
+  z-index: 4;
+  inset-block: 0;
+  width: 14px;
+  pointer-events: none;
+}
+
+.scrollable-table-frame[data-scroll-left="true"]::before {
+  content: "";
+  left: 0;
+  background: linear-gradient(to right, rgba(29, 42, 39, .16), transparent);
+}
+
+.scrollable-table-frame[data-scroll-right="true"]::after {
+  content: "";
+  right: 0;
+  background: linear-gradient(to left, rgba(29, 42, 39, .16), transparent);
+}
+
+.scrollable-table-viewport {
+  min-width: 0;
+  max-width: 100%;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #81938e #edf1f0;
+  overscroll-behavior-x: contain;
+}
+
+.scrollable-table-viewport:focus-visible {
+  outline: 3px solid #c59a52;
+  outline-offset: -3px;
+}
+
+@media (pointer: coarse) {
+  .scrollable-table-arrows button {
+    width: 44px;
+    height: 44px;
+  }
+}

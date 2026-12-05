@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router'
+import { ScrollableTable } from './ScrollableTable'
 import {
   ApiError,
   financeApi,
@@ -243,7 +244,7 @@ export function CeoOverview({ currentUser }: { currentUser: CurrentUser }) {
       {projectError ? <div className="ceo-overview-state error"><span>{projectError}</span><button onClick={() => { setProjectError(null); setProjects(null); setProjectRefresh(value => value + 1) }}>Try again</button></div>
         : !projects ? <div className="ceo-overview-state">Loading projects…</div>
           : projects.length ? <>{projectWarning && <div className="ceo-overview-warning"><span>{projectWarning}</span><button onClick={() => { setProjectWarning(null); setProjectRefresh(value => value + 1) }}>Retry</button></div>}
-          <div className="ceo-project-table" role="region" aria-label="Project position" tabIndex={0}>
+          <ScrollableTable label="Project position">
             <div className="ceo-project-row head"><span>Project</span><span>Progress</span><span>Paid / used</span><span>Committed</span><span>Materials</span><span>Decisions</span><span>CEO action</span></div>
             {projects.map(({ project, summary }) => {
               const projectTasks = orderedTasks.filter(task => task.projectId === project.id)
@@ -269,7 +270,7 @@ export function CeoOverview({ currentUser }: { currentUser: CurrentUser }) {
                 <span><b className={`ceo-project-state ${state.tone}`}>{state.label}</b></span>
               </div>
             })}
-          </div></> : <div className="ceo-overview-state clear"><strong>No projects recorded</strong></div>}
+          </ScrollableTable></> : <div className="ceo-overview-state clear"><strong>No projects recorded</strong></div>}
     </section>
 
     <div className="ceo-overview-pair">

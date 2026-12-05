@@ -19,6 +19,7 @@ import { EvidenceFiles } from './EvidenceReferenceField'
 import { HistoryStockSummary } from './HistoryStockSummary'
 import MaterialHistoryView from './MaterialHistoryView'
 import { PaperworkLink } from './PurchasePaperworkView'
+import { ScrollableTable } from './ScrollableTable'
 
 type InventoryTab = 'overview' | 'ledger' | 'movements' | 'stores' | 'history'
 
@@ -311,7 +312,7 @@ export function CeoMaterialsInventory(props: Props) {
 
       <section className="ceo-inventory-panel">
         <header><h2>Current material position</h2></header>
-        {positions.length ? <div className="ceo-inventory-table position-table">
+        {positions.length ? <ScrollableTable className="ceo-inventory-table position-table" label="Current material position">
           <div className="ceo-inventory-row table-head"><span>Material</span><span>In store</span><span>Site custody</span><span>In transit</span></div>
           {positions.map(item => <button type="button" className="ceo-inventory-row" key={item.materialId} onClick={() => setSelectedMaterialId(item.materialId)}>
             <span data-label="Material"><strong>{item.materialName}</strong><small>{item.category}</small></span>
@@ -319,7 +320,7 @@ export function CeoMaterialsInventory(props: Props) {
             <span data-label="Site custody">{quantity(item.siteCustody, item.unit)}</span>
             <span data-label="In transit">{quantity(item.inTransit, item.unit)}</span>
           </button>)}
-        </div> : <InventoryEmpty>No materials have entered a project store.</InventoryEmpty>}
+        </ScrollableTable> : <InventoryEmpty>No materials have entered a project store.</InventoryEmpty>}
       </section>
 
       <HistoryStockSummary currentUser={currentUser}/>
@@ -342,7 +343,7 @@ export function CeoMaterialsInventory(props: Props) {
         <label><span>Project</span><select value={projectId} onChange={event => setProjectId(event.target.value)}><option value="all">All projects</option>{currentUser.projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label>
         <label><span>Category</span><select value={category} onChange={event => setCategory(event.target.value)}><option value="all">All categories</option>{categories.map(item => <option key={item}>{item}</option>)}</select></label>
       </div>
-      <div className={`ceo-inventory-table ledger-table${showOther ? ' show-other' : ''}${showUsage ? ' show-usage' : ''}`}>
+      <ScrollableTable className={`ceo-inventory-table ledger-table${showOther ? ' show-other' : ''}${showUsage ? ' show-usage' : ''}`} label="Materials ledger">
         <div className="ceo-inventory-row table-head"><span>Material</span><span>Opening</span><span>Received</span><span>Issued</span><span>Returned</span>{showOther && <span>Other changes</span>}{showUsage && <><span>Consumed</span><span>Wasted</span></>}<span>Closing</span></div>
         {ledgerRows.map(item => <button type="button" className="ceo-inventory-row" key={item.materialId} onClick={() => setSelectedMaterialId(item.materialId)}>
           <span data-label="Material"><strong>{item.materialName}</strong><small>{item.unit}</small></span>
@@ -354,7 +355,7 @@ export function CeoMaterialsInventory(props: Props) {
           {showUsage && <><span data-label="Consumed">{number(item.consumed)}</span><span data-label="Wasted">{number(item.wasted)}</span></>}
           <span data-label="Closing"><strong>{quantity(item.closing, item.unit)}</strong></span>
         </button>)}
-      </div>
+      </ScrollableTable>
       {!ledgerRows.length && <InventoryEmpty>No materials match these filters.</InventoryEmpty>}
     </section>}
 
@@ -458,7 +459,7 @@ function MovementHistory({ movements, onMovementClick }: {
   onMovementClick: (movement: MovementContext) => void
 }) {
   if (!movements.length) return <InventoryEmpty>No movement has been recorded.</InventoryEmpty>
-  return <div className="movement-history">
+  return <ScrollableTable className="movement-history" label="Material movements">
     <div className="movement-history-row table-head"><span>Date</span><span>Reference</span><span>Material</span><span>Movement</span><span>From → To</span><span>Quantity</span><span>Balance</span></div>
     {movements.map(item => <div className="movement-history-item" key={item.entry.id}>
       <button type="button" className="movement-history-row" aria-label={`Open full audit history for ${item.entry.materialName}`} onClick={() => onMovementClick(item)}>
@@ -471,7 +472,7 @@ function MovementHistory({ movements, onMovementClick }: {
         <span data-label="Balance">{quantity(item.entry.balanceAfter, item.entry.unit)}</span>
       </button>
     </div>)}
-  </div>
+  </ScrollableTable>
 }
 
 function auditEventLabel(item: ControlEvent) {
