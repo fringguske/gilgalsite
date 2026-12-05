@@ -304,11 +304,20 @@ export function CeoMaterialsInventory(props: Props) {
     {tab === 'history' && <MaterialHistoryView currentUser={currentUser} embedded/>}
 
     {tab === 'overview' && <>
-      <div className="ceo-inventory-summary">
-        <article><strong>{positions.length}</strong><span>tracked in stock ledger</span></article>
-        <article className={pendingHandovers.length ? 'attention' : ''}><strong>{pendingHandovers.length}</strong><span>handovers waiting for the Contractor</span></article>
-        <article className={countDifferences.length ? 'attention' : ''}><strong>{countDifferences.length}</strong><span>count differences</span></article>
-      </div>
+      <dl className="ceo-inventory-summary">
+        <div>
+          <dt>Materials in stock ledger</dt>
+          <dd>{positions.length}</dd>
+        </div>
+        <div className={pendingHandovers.length ? 'attention' : undefined}>
+          <dt>Handovers awaiting the Contractor</dt>
+          <dd>{pendingHandovers.length}</dd>
+        </div>
+        <div className={countDifferences.length ? 'attention' : undefined}>
+          <dt>Count differences</dt>
+          <dd>{countDifferences.length}</dd>
+        </div>
+      </dl>
 
       <section className="ceo-inventory-panel">
         <header><h2>Current material position</h2></header>
