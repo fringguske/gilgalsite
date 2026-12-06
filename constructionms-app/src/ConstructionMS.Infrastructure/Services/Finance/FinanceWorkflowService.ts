@@ -10,6 +10,7 @@ import {
 import { dec, formatNumber, roundAwayFromZero, sum, toNumber, type Decimal } from '@/ConstructionMS.Application/Common/Money'
 import { INT_MAX, Pagination } from '@/ConstructionMS.Application/Common/Pagination'
 import { createPaginatedResult, type PaginatedResult } from '@/ConstructionMS.Application/Common/PaginatedResult'
+import type { CashBookStatementDto, CashBookStatementFilters } from '@/ConstructionMS.Application/DTOs/Finance/CashBookStatementDto'
 import type {
   AuthorizePaymentRequestDto,
   CashBookEntryResponseDto,
@@ -64,6 +65,7 @@ import {
   users,
 } from '../../Data/schema'
 import { ControlEventWriter } from '../ControlEventWriter'
+import { readCashBookStatement } from './CashBookStatementReader'
 
 type SupplierInvoiceRow = typeof supplierInvoices.$inferSelect
 type PaymentAuthorizationRow = typeof paymentAuthorizations.$inferSelect
@@ -553,6 +555,11 @@ export class FinanceWorkflowService implements IFinanceWorkflowService {
       limit: pagination.pageSize,
     })
     return pageOf(items, total, pagination.page, pagination.pageSize)
+  }
+
+  async getCashBookStatementAsync(filters: CashBookStatementFilters, actorUserId: number, actorRole: string): Promise<CashBookStatementDto> {
+    await this.requireAnyRoleAsync(actorUserId, actorRole, 'CEO', 'Auditor', 'Finance Officer')
+    return readCashBookStatement(this.db, filters, await this.projectScope(actorUserId, actorRole, projects.id))
   }
 
   async getCashBookAsync(actorUserId: number, actorRole: string): Promise<CashBookResponseDto> {

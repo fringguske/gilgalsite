@@ -1,4 +1,5 @@
 import type { PaginatedResult } from '@/ConstructionMS.Application/Common/PaginatedResult'
+import type { CashBookStatementDto, CashBookStatementFilters } from '@/ConstructionMS.Application/DTOs/Finance/CashBookStatementDto'
 import type {
   AuthorizePaymentRequestDto,
   CashBookResponseDto,
@@ -22,6 +23,7 @@ export interface IFinanceWorkflowService {
   executePaymentAsync(authorizationId: number, request: ExecutePaymentRequestDto, actorUserId: number, actorRole: string): Promise<PaymentResponseDto>
   getPaymentsAsync(page: number, pageSize: number, actorUserId: number, actorRole: string): Promise<PaginatedResult<PaymentResponseDto>>
   getCashBookAsync(actorUserId: number, actorRole: string): Promise<CashBookResponseDto>
+  getCashBookStatementAsync(filters: CashBookStatementFilters, actorUserId: number, actorRole: string): Promise<CashBookStatementDto>
   getControlEventsAsync(
     page: number,
     pageSize: number,

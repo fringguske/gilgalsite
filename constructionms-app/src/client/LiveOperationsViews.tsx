@@ -710,24 +710,24 @@ export function LiveFinanceView({ currentUser }: { currentUser: CurrentUser }) {
   const financeSection: FinanceDeskSection = role === 'CEO'
     ? requestedSection === 'invoices' || requestedSection === 'authorized' || requestedSection === 'executed' ? requestedSection : 'summary'
     : role === 'Finance Officer'
-      ? requestedSection === 'authorized' || requestedSection === 'executed' ? requestedSection : 'invoices'
+      ? requestedSection === 'summary' || requestedSection === 'authorized' || requestedSection === 'executed' ? requestedSection : 'invoices'
       : role === 'Auditor'
-        ? requestedSection === 'executed' ? 'executed' : 'invoices'
+        ? requestedSection === 'summary' || requestedSection === 'executed' ? requestedSection : 'invoices'
         : 'invoices'
   const dataSection: FinanceDeskSection | 'all' = role === 'CEO' || role === 'Finance Officer' || role === 'Auditor' ? financeSection : 'all'
   const showInvoices = role === 'Finance Officer' || role === 'CEO' || role === 'Auditor' ? financeSection === 'invoices' : true
   const showExecutedPayments = role === 'Finance Officer' || role === 'CEO' || role === 'Auditor' ? financeSection === 'executed' : true
   const loading = loadedRequest?.role !== role || loadedRequest.refresh !== refresh || loadedRequest.section !== dataSection
   const cashBookRequestIsCurrent = cashBookRequest?.role === role && cashBookRequest.refresh === refresh
-  const cashBookLoading = role === 'CEO' && financeSection === 'summary' && !cashBookRequestIsCurrent
+  const cashBookLoading = financeSection === 'summary' && !cashBookRequestIsCurrent
   const cashBook = cashBookRequestIsCurrent ? cashBookRequest.data : null
   const cashBookError = cashBookRequestIsCurrent ? cashBookRequest.error : null
   const showAllInvoiceRecords = showAllInvoices || (role === 'Finance Officer' && searchParams.get('view') === 'all')
   useEffect(() => {
     const controller = new AbortController()
     async function loadSection() {
+      if (financeSection === 'summary') return null
       if (role === 'CEO') {
-        if (financeSection === 'summary') return null
         if (financeSection === 'invoices') {
           const invoiceItems = await everyPage<SupplierInvoice>(page => financeApi.invoices(controller.signal, { page, pageSize: 100 }))
           setInvoices(invoiceItems)
@@ -811,7 +811,7 @@ export function LiveFinanceView({ currentUser }: { currentUser: CurrentUser }) {
       })
       .finally(() => { if (!controller.signal.aborted) setLoadedRequest({ role, refresh, section: dataSection }) })
 
-    if (role === 'CEO' && financeSection === 'summary') financeApi.cashBook(controller.signal)
+    if (financeSection === 'summary') financeApi.cashBook(controller.signal)
       .then(data => { if (!controller.signal.aborted) setCashBookRequest({ role, refresh, data, error: null }) })
       .catch(error => { if (!(error instanceof DOMException && error.name === 'AbortError')) setCashBookRequest({ role, refresh, data: null, error: messageOf(error) }) })
     return () => controller.abort()
@@ -825,21 +825,12 @@ export function LiveFinanceView({ currentUser }: { currentUser: CurrentUser }) {
   const run = async (action: () => Promise<unknown>, text: string) => { try { await action(); setNotice(text); setError(null); setRefresh(v => v + 1); return true } catch (error) { setError(messageOf(error)); return false } }
   return <div className="lav-view ops-view"><header className="lav-page-head"><div><h1>{role === 'CEO' ? 'Money' : role === 'Auditor' ? 'Money records' : 'Invoices and payments'}</h1></div></header>{loadError && <Notice tone="error">{loadError} <button type="button" onClick={() => { setLoadError(null); setRefresh(value => value + 1) }}>Try again</button></Notice>}{error && <Notice tone="error">{error}</Notice>}{notice && <Notice tone="success">{notice}</Notice>}{!loading && loadWarning && <Notice>{loadWarning}</Notice>}
     {loading ? <Loading>Loading finance records…</Loading> : loadError ? null : <>
-    {role === 'Finance Officer' && <nav className="ops-action-nav finance-section-nav" aria-label="Invoices and payments sections">
-      <button type="button" className={financeSection === 'invoices' ? 'active' : ''} aria-current={financeSection === 'invoices' ? 'page' : undefined} onClick={() => setSearchParams({}, { replace: true })}>Supplier invoices</button>
-      <button type="button" className={financeSection === 'authorized' ? 'active' : ''} aria-current={financeSection === 'authorized' ? 'page' : undefined} onClick={() => setSearchParams({ section: 'authorized' }, { replace: true })}>Authorized payments</button>
-      <button type="button" className={financeSection === 'executed' ? 'active' : ''} aria-current={financeSection === 'executed' ? 'page' : undefined} onClick={() => setSearchParams({ section: 'executed' }, { replace: true })}>Executed payments</button>
-    </nav>}
-    {role === 'Auditor' && <nav className="ops-action-nav finance-section-nav supervisor-finance-nav" aria-label="Money record sections">
-      <button type="button" className={financeSection === 'invoices' ? 'active' : ''} aria-current={financeSection === 'invoices' ? 'page' : undefined} onClick={() => setSearchParams({}, { replace: true })}>Supplier invoices</button>
-      <button type="button" className={financeSection === 'executed' ? 'active' : ''} aria-current={financeSection === 'executed' ? 'page' : undefined} onClick={() => setSearchParams({ section: 'executed' }, { replace: true })}>Executed payments</button>
-    </nav>}
     {role === 'Finance Officer' && financeSection === 'invoices' && <InvoiceCapture key={preferredOrderId ?? 'blank'} orders={orders} receipts={receipts} invoices={invoices} preferredOrderId={preferredOrderId} onRun={run}/>}
     {invoiceId !== null && showInvoices && <button type="button" className="ops-text-action" onClick={() => setSearchParams({ section: 'invoices', view: 'all' }, { replace: true })}>Show all invoice records</button>}
     {showInvoices && <section className="lav-panel ops-panel"><header className="lav-panel-head"><div><h2>{role === 'Finance Officer' && !showAllInvoiceRecords ? 'Invoices to match' : 'Supplier invoices'}</h2></div>{role === 'Finance Officer' && invoiceId === null ? <button type="button" className="ops-text-action" onClick={() => { if (showAllInvoiceRecords) { const next = new URLSearchParams(searchParams); next.delete('view'); setSearchParams(next, { replace: true }); setShowAllInvoices(false) } else setShowAllInvoices(true) }}>{showAllInvoiceRecords ? 'Show invoices to match' : 'View all invoices'}</button> : <strong>{invoiceRecords.length} records</strong>}</header>{invoiceRecords.length ? <div className="ops-invoice-grid">{invoiceRecords.map(invoice => <InvoiceCard key={invoice.id} invoice={invoice} technicalAcceptances={technicalAcceptances.filter(item => item.purchaseOrderId === invoice.purchaseOrderId && item.technicalAcceptanceId !== null)} currentUser={currentUser} run={run}/>)}</div> : <Empty>{role === 'CEO' ? 'No supplier invoice is recorded.' : role === 'Finance Officer' && !showAllInvoiceRecords ? 'No invoice needs matching.' : 'No supplier invoice recorded.'}</Empty>}</section>}
-    {role === 'CEO' && financeSection === 'summary' && cashBookLoading && <section className="lav-panel ops-panel"><Loading>Loading cash book…</Loading></section>}
-    {role === 'CEO' && financeSection === 'summary' && cashBookError && <section className="lav-panel ops-panel"><Notice tone="error">{cashBookError}</Notice></section>}
-    {role === 'CEO' && financeSection === 'summary' && cashBook && <CashBookPanel cashBook={cashBook}/>}
+    {financeSection === 'summary' && cashBookLoading && <section className="lav-panel ops-panel"><Loading>Loading project budgets…</Loading></section>}
+    {financeSection === 'summary' && cashBookError && <section className="lav-panel ops-panel"><Notice tone="error">{cashBookError} <button type="button" onClick={() => setRefresh(value => value + 1)}>Try again</button></Notice></section>}
+    {financeSection === 'summary' && cashBook && <CashBookPanel cashBook={cashBook}/>}
     {(role === 'Finance Officer' || role === 'CEO') && financeSection === 'authorized' && <FinancePaymentActions authorizations={authorizationId === null ? authorizations : authorizations.filter(item => item.id === authorizationId)} run={run}/>}
     {showExecutedPayments && <section className="lav-panel ops-panel">
       <header className="lav-panel-head"><h2>Executed payments</h2>
@@ -876,30 +867,8 @@ export function LiveFinanceView({ currentUser }: { currentUser: CurrentUser }) {
   </div>
 }
 
-export function LiveCashBookView() {
-  const [cashBook, setCashBook] = useState<CashBook | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [refresh, setRefresh] = useState(0)
-
-  useEffect(() => {
-    const controller = new AbortController()
-    financeApi.cashBook(controller.signal)
-      .then(data => { if (!controller.signal.aborted) { setCashBook(data); setError(null) } })
-      .catch(requestError => { if (!(requestError instanceof DOMException && requestError.name === 'AbortError')) setError(messageOf(requestError)) })
-    return () => controller.abort()
-  }, [refresh])
-
-  return <div className="lav-view ops-view">
-    <header className="lav-page-head"><div><h1>Cash book</h1></div></header>
-    {error && <Notice tone="error">{error} <button type="button" onClick={() => { setError(null); setCashBook(null); setRefresh(value => value + 1) }}>Try again</button></Notice>}
-    {!cashBook && !error && <section className="lav-panel ops-panel"><Loading>Loading cash book…</Loading></section>}
-    {cashBook && (cashBook.projects.length
-      ? <CashBookPanel cashBook={cashBook} title="Assigned projects"/>
-      : <section className="lav-panel ops-panel"><Empty>No project is assigned to you.</Empty></section>)}
-  </div>
-}
-
-function CashBookPanel({ cashBook, title = 'Cash book' }: { cashBook: CashBook; title?: string }) {
+function CashBookPanel({ cashBook }: { cashBook: CashBook }) {
+  const title = 'Project budgets and spending'
   const [openProjectId, setOpenProjectId] = useState<number | null>(null)
   const openProject = cashBook.projects.find(project => project.projectId === openProjectId)
   useEffect(() => {

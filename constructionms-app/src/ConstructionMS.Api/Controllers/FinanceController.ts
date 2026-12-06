@@ -1,5 +1,6 @@
-import { INT_MAX, Pagination } from '@/ConstructionMS.Application/Common/Pagination'
+import { INT_MAX, LONG_MAX, Pagination } from '@/ConstructionMS.Application/Common/Pagination'
 import { ModelValidationError } from '@/ConstructionMS.Application/Common/Validation'
+import { cashBookMonthPattern, currentCashBookMonth } from '@/ConstructionMS.Application/DTOs/Finance/CashBookStatementDto'
 import {
   AuthorizePaymentRequestDto,
   CeoInvoiceDecisionRequestDto,
@@ -82,6 +83,17 @@ export class FinanceControllerImpl extends ControllerBase {
     return this.ok(ApiResponse.ok(await this.finance.getCashBookAsync(this.currentUserId(), this.currentRole())))
   }
 
+  async getCashBookStatement(): Promise<ActionResult> {
+    const month = this.queryString('month', { stringLength: [7, 7] }) ?? currentCashBookMonth()
+    if (!cashBookMonthPattern.test(month)) {
+      throw new ModelValidationError({ month: ['Enter a month in the form YYYY-MM.'] })
+    }
+    const projectId = this.queryInt('projectId', { defaultValue: null, range: [1, INT_MAX] })
+    const cashAccountId = this.queryLong('cashAccountId', { defaultValue: null, range: [1, LONG_MAX] })
+    return this.ok(ApiResponse.ok(await this.finance.getCashBookStatementAsync(
+      { month, projectId, cashAccountId }, this.currentUserId(), this.currentRole())))
+  }
+
   async getControlEvents(): Promise<ActionResult> {
     const page = this.page()
     const pageSize = this.pageSize()
@@ -119,6 +131,7 @@ export const FinanceController: ControllerMetadata<FinanceControllerImpl> = {
     { method: 'POST', template: 'authorizations/{id:long}/pay', roles: ['Finance Officer', 'CEO'], handler: c => c.pay() },
     { method: 'GET', template: 'payments', roles: ['Finance Officer', 'CEO', 'Auditor'], handler: c => c.getPayments() },
     { method: 'GET', template: 'cash-book', roles: ['CEO', 'Auditor', 'Finance Officer'], handler: c => c.getCashBook() },
+    { method: 'GET', template: 'cash-book/statement', handler: c => c.getCashBookStatement() },
     { method: 'GET', template: 'control-events', roles: ['CEO', 'Auditor'], handler: c => c.getControlEvents() },
   ],
 }

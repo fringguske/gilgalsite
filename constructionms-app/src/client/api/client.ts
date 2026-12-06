@@ -1,3 +1,4 @@
+import type { CashBookStatementDto, CashBookStatementFilters } from '@/ConstructionMS.Application/DTOs/Finance/CashBookStatementDto'
 import type { PurchasePaperworkDto } from '@/ConstructionMS.Application/DTOs/PurchaseOrders/PurchasePaperworkDto'
 import type {
   BuildingHistoryBalances, HistoryImportRow, HistoryLine, HistoryPaidRecord, HistoryPaidRecordFilters, HistoryRename, HistoryRevision, HistoryUpdate, MaterialHistory,
@@ -998,6 +999,8 @@ export const financeApi = {
     request<Payment>(`/finance/authorizations/${id}/pay`, { method: 'POST', body, signal }),
   payments: (signal?: AbortSignal, query: PageQuery = {}) => request<PaginatedResult<Payment>>('/finance/payments', { signal }, pageQuery({ page: 1, pageSize: 100, ...query })),
   cashBook: (signal?: AbortSignal) => request<CashBook>('/finance/cash-book', { signal }),
+  cashBookStatement: (filters: CashBookStatementFilters, signal?: AbortSignal) =>
+    request<CashBookStatementDto>('/finance/cash-book/statement', { signal }, { ...filters }),
   controlEvents: (
     query: PageQuery & { projectId?: number; requisitionId?: number; chainKey?: string } = {},
     signal?: AbortSignal,

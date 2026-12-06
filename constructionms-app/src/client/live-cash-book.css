@@ -1,0 +1,139 @@
+.cash-statement {
+  --cash-surface: #242725;
+  --cash-border: #454b47;
+  --cash-ink: #f1f4f1;
+  --cash-muted: #c0c9c2;
+  --cash-income: #65df92;
+  --lav-muted: var(--cash-muted);
+  --lav-paper: var(--cash-surface);
+  --lav-forest: var(--cash-ink);
+  min-width: 0;
+  padding: clamp(1rem, 2.5vw, 1.6rem);
+  border: 1px solid var(--cash-border);
+  background: var(--cash-surface);
+  color: var(--cash-ink);
+  color-scheme: dark;
+}
+
+.cash-statement-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: .7rem 1rem;
+  background: #203d36;
+}
+
+.cash-statement-header h1 {
+  margin: 0;
+  color: var(--cash-ink);
+  font-size: clamp(1.3rem, 2vw, 1.65rem);
+  font-weight: 700;
+}
+
+.cash-statement-header button, .cash-statement-filters select, .cash-statement-filters input {
+  min-height: 44px;
+  max-width: 100%;
+  min-width: 0;
+  padding: .55rem .7rem;
+  border: 1px solid var(--cash-border);
+  background: var(--cash-surface);
+  color: var(--cash-ink);
+  font: inherit;
+}
+
+.cash-statement-header button { background: #203d36; border-color: #77958c; cursor: pointer; }
+.cash-statement-header button:hover { background: #2d5148; }
+.cash-statement :is(button, select, input, a, [tabindex]):focus-visible { outline: 2px solid #efb971; outline-offset: 2px; }
+
+.cash-statement-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: .75rem;
+  margin-block: 1.05rem;
+}
+
+.cash-statement-filters label {
+  display: grid;
+  gap: .32rem;
+  min-width: min(9rem, 100%);
+  max-width: 100%;
+  color: var(--cash-muted);
+  font-size: .84rem;
+}
+
+.cash-statement-filters select { max-width: min(20rem, 100%); }
+
+.cash-statement-totals {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: .65rem;
+  margin-bottom: 1rem;
+}
+
+.cash-statement-total {
+  display: grid;
+  gap: .55rem;
+  align-content: start;
+  padding: clamp(.7rem, 1.5vw, 1rem);
+  border: 1px solid var(--cash-border);
+  color: var(--cash-muted);
+  font-size: .85rem;
+}
+
+.cash-statement-total strong {
+  color: var(--cash-ink);
+  font-size: clamp(1.05rem, 2vw, 1.5rem);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.cash-statement .cash-statement-in { color: var(--cash-income); }
+
+.cash-statement-table {
+  width: 100%;
+  min-width: 610px;
+  border-collapse: collapse;
+  font-size: .89rem;
+}
+
+.cash-statement-table :is(th, td) {
+  padding: .65rem .55rem;
+  border-bottom: 1px solid #3b413d;
+  text-align: left;
+  vertical-align: top;
+}
+
+.cash-statement-table thead th {
+  border-bottom-color: var(--cash-border);
+  color: var(--cash-muted);
+  font-size: .76rem;
+  font-weight: 650;
+  text-transform: uppercase;
+}
+
+.cash-statement-table :is(th, td):first-child { padding-left: .15rem; white-space: nowrap; }
+.cash-statement-table :is(th, td):last-child { padding-right: .15rem; }
+.cash-statement-table tbody th { min-width: 11rem; font-weight: 600; overflow-wrap: anywhere; }
+.cash-statement-table small { display: block; margin-top: .18rem; color: var(--cash-muted); font-size: .78rem; }
+.cash-statement-table .cash-statement-amount { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cash-statement-table .cash-statement-opening { background: #2b302d; }
+.cash-statement-table .cash-statement-empty, .cash-statement-message { color: var(--cash-muted); }
+.cash-statement-message.error { color: #ffc0b2; }
+
+.cash-statement .scrollable-table-arrows button { border-color: #77958c; }
+.cash-statement .scrollable-table-arrows button:hover:not(:disabled) { background: #2d5148; }
+.cash-statement .scrollable-table-track { background: #3b413d; }
+
+.cash-statement-unassigned { margin-top: 1.4rem; }
+.cash-statement-unassigned h2 { margin: 0; font-size: 1rem; color: var(--cash-ink); }
+.cash-statement-unassigned p { margin: .25rem 0 .6rem; color: var(--cash-muted); font-size: .85rem; }
+.cash-statement-footer { margin-top: 1rem; }
+.cash-statement-footer a { color: #b9dfd2; font-size: .88rem; text-decoration: underline; text-underline-offset: .18em; }
+
+@media (max-width: 720px) {
+  .cash-statement-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cash-statement-filters label { flex: 1 1 9rem; }
+  .cash-statement-filters select { max-width: 100%; }
+}

@@ -31,7 +31,7 @@ const LiveTechnicalAcceptanceView = lazy(() => import('./LiveOperationsViews').t
 const LiveFinanceView = lazy(() => import('./LiveOperationsViews').then(module => ({ default: module.LiveFinanceView })))
 const LivePettyCashView = lazy(() => import('./LiveOperationsViews').then(module => ({ default: module.LivePettyCashView })))
 const LiveAuditView = lazy(() => import('./LiveOperationsViews').then(module => ({ default: module.LiveAuditView })))
-const LiveCashBookView = lazy(() => import('./LiveOperationsViews').then(module => ({ default: module.LiveCashBookView })))
+const LiveCashBookView = lazy(() => import('./LiveCashBookView'))
 const MyTasksView = lazy(() => import('./LiveGovernanceViews').then(module => ({ default: module.MyTasksView })))
 const OpeningPositionsView = lazy(() => import('./LiveGovernanceViews').then(module => ({ default: module.OpeningPositionsView })))
 const HandoverDifferencesView = lazy(() => import('./LiveGovernanceViews').then(module => ({ default: module.HandoverDifferencesView })))
@@ -52,7 +52,7 @@ const roleNavigation: Record<ConstructionRole, readonly NavItem[]> = {
     { to: '/', label: 'Overview', glyph: 'OV' },
     { to: '/projects', label: 'Projects', glyph: 'PR' },
     { to: '/inventory', label: 'Materials', glyph: 'MI', activePaths: ['/requisitions', '/sourcing', '/suppliers', '/purchase-orders'] },
-    { to: '/finance', label: 'Money', glyph: 'MO', activePaths: ['/petty-cash'] },
+    { to: '/finance', label: 'Money', glyph: 'MO', activePaths: ['/cash-book', '/petty-cash'] },
     { to: '/tasks', label: 'My decisions', glyph: 'TK', activePaths: ['/opening-positions', '/period-close'] },
     materialHistoryNav,
     { to: '/audit', label: 'Records & audit', glyph: 'AU' },
@@ -89,14 +89,14 @@ const roleNavigation: Record<ConstructionRole, readonly NavItem[]> = {
     { to: '/finance', label: 'Supplier payments', glyph: 'IN', activePaths: ['/inventory'] },
     { to: '/petty-cash', label: 'Petty cash', glyph: 'PC' },
     materialHistoryNav,
-    { to: '/cash-book', label: 'Cash book', glyph: 'CB' },
+    { to: '/cash-book', label: 'Cashbook', glyph: 'CB' },
     { to: '/projects', label: 'Finance controls', glyph: 'PR', activePaths: ['/opening-positions'] },
   ],
   Auditor: [
     { to: '/', label: 'Overview', glyph: 'OV' },
     { to: '/projects', label: 'Projects', glyph: 'PR' },
     { to: '/inventory', label: 'Materials', glyph: 'MI', activePaths: ['/requisitions', '/sourcing', '/suppliers', '/purchase-orders'] },
-    { to: '/finance', label: 'Money', glyph: 'MO', activePaths: ['/petty-cash'] },
+    { to: '/finance', label: 'Money', glyph: 'MO', activePaths: ['/cash-book', '/petty-cash'] },
     materialHistoryNav,
     { to: '/audit', label: 'Records', glyph: 'AU', activePaths: ['/opening-positions'] },
   ],
@@ -110,6 +110,7 @@ const additionalRoleRoutes: Partial<Record<ConstructionRole, readonly string[]>>
     '/purchase-orders',
     '/opening-positions',
     '/custody-close-out',
+    '/cash-book',
     '/petty-cash',
     '/period-close',
   ],
@@ -122,6 +123,7 @@ const additionalRoleRoutes: Partial<Record<ConstructionRole, readonly string[]>>
     '/suppliers',
     '/purchase-orders',
     '/opening-positions',
+    '/cash-book',
     '/petty-cash',
   ],
 }
@@ -140,10 +142,11 @@ const roleContextSections: Partial<Record<ConstructionRole, readonly ContextSect
       { to: '/purchase-orders', label: 'Orders' },
     ],
   }, {
-    paths: ['/finance', '/petty-cash'],
+    paths: ['/finance', '/cash-book', '/petty-cash'],
     label: 'Money',
     links: [
       { to: '/finance', label: 'Summary' },
+      { to: '/cash-book', label: 'Cashbook' },
       { to: '/finance?section=invoices', label: 'Supplier invoices' },
       { to: '/finance?section=authorized', label: 'Ready to pay' },
       { to: '/finance?section=executed', label: 'Executed payments' },
@@ -182,13 +185,16 @@ const roleContextSections: Partial<Record<ConstructionRole, readonly ContextSect
       { to: '/requisitions', label: 'Request tracker' },
     ],
   }, {
-    paths: ['/finance', '/inventory'],
-    label: 'Supplier payments',
+    paths: ['/finance', '/cash-book', '/petty-cash', '/inventory'],
+    label: 'Finance',
     links: [
-      { to: '/inventory', label: 'Delivery records' },
+      { to: '/finance?section=summary', label: 'Summary' },
+      { to: '/cash-book', label: 'Cashbook' },
       { to: '/finance', label: 'Supplier invoices' },
-      { to: '/finance?section=authorized', label: 'Payments ready' },
-      { to: '/finance?section=executed', label: 'Payments paid' },
+      { to: '/finance?section=authorized', label: 'Ready to pay' },
+      { to: '/finance?section=executed', label: 'Executed payments' },
+      { to: '/petty-cash', label: 'Petty cash' },
+      { to: '/inventory', label: 'Delivery records' },
     ],
   }, {
     paths: ['/projects', '/opening-positions'],
@@ -208,10 +214,12 @@ const roleContextSections: Partial<Record<ConstructionRole, readonly ContextSect
       { to: '/purchase-orders', label: 'Orders' },
     ],
   }, {
-    paths: ['/finance', '/petty-cash'],
+    paths: ['/finance', '/cash-book', '/petty-cash'],
     label: 'Money',
     links: [
-      { to: '/finance', label: 'Supplier payments' },
+      { to: '/finance?section=summary', label: 'Summary' },
+      { to: '/cash-book', label: 'Cashbook' },
+      { to: '/finance', label: 'Supplier invoices' },
       { to: '/finance?section=executed', label: 'Executed payments' },
       { to: '/petty-cash', label: 'Petty cash' },
     ],
@@ -533,7 +541,7 @@ function Shell({ currentUser, onLogout, onRoleChanged, onUserChanged, onCredenti
         <Route path="/finance" element={canAccess('/finance') ? <LiveFinanceView currentUser={currentUser}/> : <AccessRestricted role={currentUser.role}/>}/>
         <Route path="/petty-cash" element={canAccess('/petty-cash') ? <LivePettyCashView currentUser={currentUser}/> : <AccessRestricted role={currentUser.role}/>}/>
         <Route path="/material-history" element={canAccess('/material-history') ? <MaterialHistoryView key={currentUser.id + currentUser.role} currentUser={currentUser}/> : <AccessRestricted role={currentUser.role}/>}/>
-        <Route path="/cash-book" element={canAccess('/cash-book') ? <LiveCashBookView/> : <AccessRestricted role={currentUser.role}/>}/>
+        <Route path="/cash-book" element={canAccess('/cash-book') ? <LiveCashBookView key={`${currentUser.id}-${currentUser.role}`}/> : <AccessRestricted role={currentUser.role}/>}/>
         <Route path="/opening-positions" element={canAccess('/opening-positions') ? <OpeningPositionsView currentUser={currentUser}/> : <AccessRestricted role={currentUser.role}/>}/>
         <Route path="/custody-close-out" element={canAccess('/custody-close-out') ? <HandoverDifferencesView currentUser={currentUser}/> : <AccessRestricted role={currentUser.role}/>}/>
         <Route path="/period-close" element={canAccess('/period-close') ? <PeriodClosingView currentUser={currentUser}/> : <AccessRestricted role={currentUser.role}/>}/>
