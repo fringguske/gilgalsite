@@ -924,6 +924,45 @@ export interface AppNotification {
   createdAt: IsoDateTime
   isRead: boolean
   readAt: IsoDateTime | null
+  kind: 'Task' | 'Overdue' | 'Escalation' | 'Event' | 'Test' | string
+  priority: 'Informational' | 'ActionRequired' | 'Urgent' | string
+  category: string
+  isResolved: boolean
+  resolvedAt: IsoDateTime | null
+  isActionRequired: boolean
+  openedAt: IsoDateTime | null
+}
+
+export interface PushConfig {
+  enabled: boolean
+  publicKey: string | null
+  message: string | null
+}
+
+export interface PushDevice {
+  id: number
+  deviceLabel: string
+  endpointHash: string
+  createdAt: IsoDateTime
+  lastSeenAt: IsoDateTime
+  lastSuccessAt: IsoDateTime | null
+  lastFailureAt: IsoDateTime | null
+  failureCount: number
+}
+
+export interface PushDeviceSync {
+  state: 'active' | 'released' | 'unknown'
+  deviceId: number | null
+}
+
+export interface NotificationPreferences {
+  disabledCategories: string[]
+  availableCategories: string[]
+}
+
+export interface PushTestResult {
+  devices: number
+  delivery: { attempted: number; accepted: number; retrying: number; failed: number; expired: number; skipped: number }
 }
 
 export interface NotificationCount {

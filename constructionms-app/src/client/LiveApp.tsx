@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router'
 import {
   ApiError,
@@ -13,10 +13,19 @@ import {
 import type { LiveDestination } from './LiveApiViews'
 import PublicLandingView from './PublicLandingView'
 import { PendingVerification } from './pendingVerification'
+import { exactDestination, isSafeAppPath } from '@/ConstructionMS.Application/Notifications/NotificationRules'
+import { disablePush, listenToServiceWorker, registerServiceWorker, syncPushOnSignIn, type ForegroundPush } from './notifications/pushClient'
+import { playNotificationSound, unlockAudioOnFirstGesture } from './notifications/notificationSound'
+import { captureInstallPrompt } from './notifications/installPrompt'
+import { categoryLabel, formatNoticeTime, priorityLabel } from './notifications/notificationLabels'
 import './live-shell.css'
 import './live-shell-extras.css'
+import './notifications/notifications.css'
+
+captureInstallPrompt()
 
 const MaterialHistoryView = lazy(() => import('./MaterialHistoryView'))
+const NotificationsView = lazy(() => import('./notifications/NotificationsView').then(module => ({ default: module.NotificationsView })))
 const LiveDashboardView = lazy(() => import('./LiveApiViews').then(module => ({ default: module.LiveDashboardView })))
 const LiveLoginView = lazy(() => import('./LiveApiViews').then(module => ({ default: module.LiveLoginView })))
 const LiveProjectsView = lazy(() => import('./LiveApiViews').then(module => ({ default: module.LiveProjectsView })))
@@ -377,34 +386,15 @@ function notificationMessage(item: AppNotification) {
   return item.message
 }
 
+/** The exact page the person acts from (shared with phone notifications, so both open the same page). */
 function notificationTarget(item: AppNotification, role: ConstructionRole) {
-  const path = item.targetPath && item.targetPath.startsWith('/') && !item.targetPath.startsWith('//')
-    ? item.targetPath
-    : null
-  if (!path) return null
-  if (role === 'CEO' && path === '/finance') return '/finance?section=invoices'
-  if (role === 'Finance Officer' && item.taskType === 'PaymentExecution' && path === '/finance') {
-    return '/finance?section=authorized'
-  }
-  if (role === 'Finance Officer' && item.taskType === 'InvoiceMatch' && path === '/finance') {
-    return '/finance?view=all'
-  }
-  if ((role === 'Foreman' || role === 'Contractor') && item.taskType === 'RequisitionRevision' && path === '/requisitions') {
-    return '/requisitions?view=action'
-  }
-  if (role === 'Finance Officer') {
-    if (item.taskType === 'MaterialCatalogReview') return '/sourcing?section=catalog'
-    if (item.taskType === 'OpenSourcing' && path === '/sourcing') return '/sourcing'
-    if ((item.taskType === 'SubmitPurchaseOrder' || item.taskType === 'IssuePurchaseOrder') && path === '/purchase-orders') {
-      return '/purchase-orders?section=unfinished'
-    }
-  }
-  if (role === 'Storekeeper' && path === '/inventory') {
-    if (item.taskType.includes('GoodsReceipt') || item.taskType.includes('Delivery')) return '/inventory?action=receive'
-    if (item.taskType.includes('MaterialIssue')) return '/inventory?action=issue'
-    if (item.taskType === 'StockTransferDispatch' || item.taskType === 'StockTransferReceipt') return '/inventory?action=transfers'
-  }
-  return path
+  return exactDestination(item.targetPath, item.taskType, role)
+}
+
+function noticeTag(item: AppNotification) {
+  if (item.isResolved) return <em className="notice-state done">Done</em>
+  if (item.isActionRequired) return <em className={`notice-state ${item.priority === 'Urgent' ? 'urgent' : 'action'}`}>{priorityLabel(item)}</em>
+  return <em className="notice-state info">{priorityLabel(item)}</em>
 }
 
 function NotificationMenu({ role, onNavigate }: { role: ConstructionRole; onNavigate: (path: string) => void }) {
@@ -414,33 +404,63 @@ function NotificationMenu({ role, onNavigate }: { role: ConstructionRole; onNavi
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [refresh, setRefresh] = useState(0)
+  const [toast, setToast] = useState<ForegroundPush | null>(null)
+  const newestSeen = useRef<number | null>(null)
 
   useEffect(() => {
     const controller = new AbortController()
-    Promise.all([notificationsApi.list(controller.signal), notificationsApi.unreadCount(controller.signal)])
-      .then(([result, count]) => { setItems(result.items); setUnreadCount(count.unreadCount); setError(null) })
+    Promise.all([notificationsApi.list(controller.signal, { includeResolved: true }), notificationsApi.unreadCount(controller.signal)])
+      .then(([result, count]) => {
+        setItems(result.items); setUnreadCount(count.unreadCount); setError(null)
+        // A new notice found by the regular check (for example on a device without push): one in-app sound.
+        const newest = result.items.find(item => !item.isRead && !item.isResolved)
+        if (newestSeen.current !== null && newest && newest.id > newestSeen.current) playNotificationSound(newest.priority, newest.id)
+        newestSeen.current = Math.max(newestSeen.current ?? 0, ...result.items.map(item => item.id))
+      })
       .catch(cause => { if (!(cause instanceof DOMException && cause.name === 'AbortError')) setError(errorMessage(cause)) })
       .finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
   }, [refresh])
 
+  // Check every minute while the app is on screen, and straight away when it comes back to the front.
   useEffect(() => {
-    const timer = window.setInterval(() => setRefresh(value => value + 1), 60_000)
-    return () => window.clearInterval(timer)
+    const check = () => { if (document.visibilityState === 'visible') setRefresh(value => value + 1) }
+    const timer = window.setInterval(check, 60_000)
+    document.addEventListener('visibilitychange', check)
+    return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', check) }
   }, [])
 
+  // A push arrived while the app is open: refresh the bell; the tab in front shows a banner and plays the sound.
+  useEffect(() => listenToServiceWorker({
+    onPush: (push, info) => {
+      if (push.id !== null) newestSeen.current = Math.max(newestSeen.current ?? 0, push.id)
+      setRefresh(value => value + 1)
+      if (!info.focused) return
+      playNotificationSound(push.priority, push.id, { systemShown: info.systemShown })
+      if (!info.systemShown) setToast(push)
+    },
+    onNavigate: () => undefined,
+  }), [])
+
+  useEffect(() => {
+    if (!toast || toast.priority === 'Urgent') return
+    const timer = window.setTimeout(() => setToast(null), 8_000)
+    return () => window.clearTimeout(timer)
+  }, [toast])
+
   async function openItem(item: AppNotification) {
-    if (!item.isRead) {
-      try {
-        await notificationsApi.markRead(item.id)
+    try {
+      await notificationsApi.opened(item.id, 'Bell')
+      if (!item.isRead) {
         const readAt = new Date().toISOString()
-        setUnreadCount(current => Math.max(0, current - 1))
+        setUnreadCount(current => Math.max(0, current - (item.isResolved ? 0 : 1)))
         setItems(current => current.map(entry => entry.id === item.id ? { ...entry, isRead: true, readAt } : entry))
-      } catch (cause) { setError(errorMessage(cause)); return }
+      }
+    } catch (cause) {
+      if (!item.isRead) { setError(errorMessage(cause)); return }
     }
-    const target = notificationTarget(item, role)
     setOpen(false)
-    if (target) onNavigate(target)
+    onNavigate(notificationTarget(item, role))
   }
 
   async function readAll() {
@@ -452,9 +472,16 @@ function NotificationMenu({ role, onNavigate }: { role: ConstructionRole; onNavi
     } catch (cause) { setError(errorMessage(cause)) }
   }
 
+  function openToast() {
+    const url = toast?.url
+    setToast(null)
+    if (url && isSafeAppPath(url)) onNavigate(url)
+  }
+
   return <div className="notification-menu">
-    <button className="notification-trigger" aria-label="Notifications" aria-expanded={open} onClick={() => { if (!open) setRefresh(value => value + 1); setOpen(value => !value) }}><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 20h4"/></svg>{Boolean(unreadCount) && <b>{unreadCount > 99 ? '99+' : unreadCount}</b>}</button>
-    {open && <section className="notification-popover" role="dialog" aria-modal="false" aria-label="Notifications"><header><h2>Notifications</h2>{Boolean(unreadCount) && <button onClick={() => void readAll()}>Mark all read</button>}</header>{loading ? <div className="notification-state">Loading…</div> : error ? <div className="notification-state error"><span>{error}</span><button onClick={() => { setLoading(true); setRefresh(value => value + 1) }}>Try again</button></div> : items.length ? <div className="notification-list">{items.map(item => <button className={item.isRead ? '' : 'unread'} key={item.id} onClick={() => void openItem(item)}><span><b>{item.title}</b>{item.projectName && <small>{item.projectName}</small>}</span><p>{notificationMessage(item)}</p><time>{new Intl.DateTimeFormat('en-KE', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(item.createdAt))}</time></button>)}</div> : <div className="notification-state">No notifications</div>}</section>}
+    <button className="notification-trigger" aria-label={unreadCount ? `Notifications, ${unreadCount} unread` : 'Notifications'} aria-expanded={open} onClick={() => { if (!open) setRefresh(value => value + 1); setOpen(value => !value) }}><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 20h4"/></svg>{Boolean(unreadCount) && <b>{unreadCount > 99 ? '99+' : unreadCount}</b>}</button>
+    {open && <section className="notification-popover" role="dialog" aria-modal="false" aria-label="Notifications"><header><h2>Notifications</h2>{Boolean(unreadCount) && <button onClick={() => void readAll()}>Mark all read</button>}</header>{loading ? <div className="notification-state">Loading…</div> : error ? <div className="notification-state error"><span>{error}</span><button onClick={() => { setLoading(true); setRefresh(value => value + 1) }}>Try again</button></div> : items.length ? <div className="notification-list">{items.map(item => <button className={`${item.isRead ? '' : 'unread'}${item.isResolved ? ' resolved' : ''}`} key={item.id} onClick={() => void openItem(item)}><span><b>{item.title}</b>{item.projectName && <small>{item.projectName}</small>}</span><span className="notice-tags">{noticeTag(item)}<small>{categoryLabel(item.category)}</small></span><p>{notificationMessage(item)}</p><time dateTime={item.createdAt}>{formatNoticeTime(item.createdAt)}</time></button>)}</div> : <div className="notification-state">No notifications</div>}<footer><button onClick={() => { setOpen(false); onNavigate('/notifications') }}>All notifications and settings</button></footer></section>}
+    {toast && <div className={`notice-toast${toast.priority === 'Urgent' ? ' urgent' : ''}`} role="status" aria-live="polite"><strong>{toast.title}</strong><p>{toast.body}</p><div><button onClick={openToast}>Open</button><button onClick={() => setToast(null)}>Dismiss</button></div></div>}
   </div>
 }
 
@@ -509,7 +536,33 @@ function Shell({ currentUser, onLogout, onRoleChanged, onUserChanged, onCredenti
     finally { setSwitchingRole(null) }
   }
 
-  const canAccess = (path: string) => path === '/' || path === '/tasks' || allowed.has(path)
+  const canAccess = (path: string) => path === '/' || path === '/tasks' || path === '/notifications' || allowed.has(path)
+
+  // A notification tapped while the app is open: the service worker asks the app to show that page.
+  useEffect(() => listenToServiceWorker({
+    onPush: () => undefined,
+    onNavigate: url => { if (isSafeAppPath(url)) navigate(url) },
+  }), [navigate])
+
+  // Pages opened from a notification carry ?n=<id>: record that it was opened, then tidy the address.
+  useEffect(() => {
+    const params = new URLSearchParams(location.search)
+    if (!params.has('n')) return
+    const marker = Number(params.get('n'))
+    params.delete('n')
+    const query = params.toString()
+    navigate(`${location.pathname}${query ? `?${query}` : ''}`, { replace: true })
+    if (Number.isSafeInteger(marker) && marker > 0) void notificationsApi.opened(marker, 'Push').catch(() => undefined)
+  }, [location.pathname, location.search, navigate])
+
+  // Start the service worker, release this browser if it was set up for someone else, and allow in-app sound.
+  useEffect(() => {
+    void registerServiceWorker()
+    void notificationsApi.pushConfig()
+      .then(config => syncPushOnSignIn(currentUser.id, config.publicKey))
+      .catch(() => undefined)
+    return unlockAudioOnFirstGesture()
+  }, [currentUser.id])
 
   const readableOperationalRole = ['Administrator', 'Finance Officer', 'Foreman', 'Engineer', 'Contractor', 'Storekeeper', 'Auditor'].includes(currentUser.role)
 
@@ -529,6 +582,7 @@ function Shell({ currentUser, onLogout, onRoleChanged, onUserChanged, onCredenti
       <div className="live-content"><Routes>
         <Route path="/" element={<LiveDashboardView currentUser={currentUser} onNavigate={destination => navigate(destinationPaths[destination])}/>}/>
         <Route path="/tasks" element={<MyTasksView currentUser={currentUser}/>}/>
+        <Route path="/notifications" element={<NotificationsView currentUser={currentUser}/>}/>
         <Route path="/projects" element={canAccess('/projects') ? <LiveProjectsView currentUser={currentUser}/> : <AccessRestricted role={currentUser.role}/>}/>
         <Route path="/requisitions" element={canAccess('/requisitions') ? <LiveRequisitionsView currentUser={currentUser}/> : <AccessRestricted role={currentUser.role}/>}/>
         <Route path="/requisitions/:id/paperwork" element={canAccess('/requisitions') ? <PurchasePaperworkView/> : <AccessRestricted role={currentUser.role}/>}/>
@@ -546,6 +600,7 @@ function Shell({ currentUser, onLogout, onRoleChanged, onUserChanged, onCredenti
         <Route path="/custody-close-out" element={canAccess('/custody-close-out') ? <HandoverDifferencesView currentUser={currentUser}/> : <AccessRestricted role={currentUser.role}/>}/>
         <Route path="/period-close" element={canAccess('/period-close') ? <PeriodClosingView currentUser={currentUser}/> : <AccessRestricted role={currentUser.role}/>}/>
         <Route path="/audit" element={canAccess('/audit') ? <LiveAuditView/> : <AccessRestricted role={currentUser.role}/>}/>
+        <Route path="/login" element={<SignedInLoginRedirect/>}/>
         <Route path="*" element={<Navigate to="/" replace/>}/>
       </Routes></div>
     </main>
@@ -553,6 +608,25 @@ function Shell({ currentUser, onLogout, onRoleChanged, onUserChanged, onCredenti
     {passwordOpen && <PasswordDialog currentUser={currentUser} onClose={() => setPasswordOpen(false)} onChanged={() => onCredentialsChanged('Password changed. Sign in with your new password.')}/>}
     {emailOpen && <EmailDialog currentUser={currentUser} onClose={() => setEmailOpen(false)} onVerified={onUserChanged}/>}
   </div>
+}
+
+/** After signing in on /login?next=..., go to that page (only if it is one of the app's own pages). */
+function SignedInLoginRedirect() {
+  const location = useLocation()
+  const next = new URLSearchParams(location.search).get('next')
+  return <Navigate to={next && next !== '/login' && isSafeAppPath(next) ? next : '/'} replace/>
+}
+
+/** Sign-in page that returns to `destination` afterwards, if it is one of the app's own pages. */
+function loginPathFor(destination: string) {
+  return destination !== '/' && isSafeAppPath(destination) ? `/login?next=${encodeURIComponent(destination)}` : '/login'
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = window.setTimeout(() => reject(new Error('Timed out')), ms)
+    promise.then(value => { window.clearTimeout(timer); resolve(value) }, error => { window.clearTimeout(timer); reject(error) })
+  })
 }
 
 function LiveSession() {
@@ -579,7 +653,7 @@ function LiveSession() {
     const sessionExpired = () => {
       setSessionError('Session expired. Sign in again.')
       setSessionMessage(null)
-      if (!opensAccessRequest) navigate('/login', { replace: true })
+      if (!opensAccessRequest) navigate(loginPathFor(`${window.location.pathname}${window.location.search}`), { replace: true })
       setCurrentUser(null)
     }
     window.addEventListener(authenticationExpiredEvent, sessionExpired)
@@ -588,7 +662,11 @@ function LiveSession() {
 
   if (currentUser === undefined) return location.pathname === '/' ? <PublicLandingView/> : <SessionLoading/>
   if (currentUser === null) {
-    if (location.pathname !== '/' && location.pathname !== '/login' && !opensAccessRequest) return <Navigate to="/" replace/>
+    // A signed-out visit to an app page (for example from a notification) goes to sign-in and comes back after.
+    if (location.pathname !== '/' && location.pathname !== '/login' && !opensAccessRequest) {
+      const destination = `${location.pathname}${location.search}`
+      return <Navigate to={isSafeAppPath(destination) ? loginPathFor(destination) : '/'} replace/>
+    }
     const notices = <>{sessionError && <div className="lav-bootstrap-notice" role="alert">{sessionError}</div>}{sessionMessage && <div className="lav-bootstrap-notice success" role="status">{sessionMessage}</div>}</>
     if (location.pathname === '/') {
       return <>{notices}<PublicLandingView/></>
@@ -598,12 +676,15 @@ function LiveSession() {
       setCurrentUser(user)
       setSessionError(null)
       setSessionMessage(null)
-      if (!opensAccessRequest || user.role !== 'Administrator') navigate('/')
+      // From /login the signed-in shell forwards to ?next= (see SignedInLoginRedirect).
+      if (opensAccessRequest && user.role !== 'Administrator') navigate('/', { replace: true })
     }}/></>
   }
 
   async function logout() {
     PendingVerification.clear()
+    // Signing out turns notifications off on this device, so the next person using it does not receive them.
+    try { await withTimeout(disablePush(true), 4_000) } catch { /* sign out anyway */ }
     try { await authApi.logout() } finally { setCurrentUser(null) }
   }
   function credentialsChanged(message: string) { setCurrentUser(null); setSessionError(null); setSessionMessage(message) }

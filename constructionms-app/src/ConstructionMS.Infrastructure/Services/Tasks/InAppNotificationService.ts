@@ -1,37 +1,45 @@
-import { and, asc, count, desc, eq, isNull, sql } from 'drizzle-orm'
+import { and, count, desc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { ArgumentError, UnauthorizedAccessError } from '@/ConstructionMS.Application/Common/Exceptions'
 import { Pagination } from '@/ConstructionMS.Application/Common/Pagination'
 import { createPaginatedResult, type PaginatedResult } from '@/ConstructionMS.Application/Common/PaginatedResult'
 import type { InAppNotificationResponseDto } from '@/ConstructionMS.Application/DTOs/Tasks/TaskDtos'
-import type { IInAppNotificationService } from '@/ConstructionMS.Application/Services/Tasks/IInAppNotificationService'
-import type { IMyTasksService } from '@/ConstructionMS.Application/Services/Tasks/IMyTasksService'
+import type {
+  IInAppNotificationService,
+  NotificationListFilter,
+  NotificationOpenSource,
+} from '@/ConstructionMS.Application/Services/Tasks/IInAppNotificationService'
 import type { AppDbContext } from '../../Data/AppDbContext'
 import {
+  inAppNotificationInteractions,
   inAppNotificationReadReceipts,
   inAppNotificationResolutionReceipts,
   inAppNotifications,
   projects,
   users,
 } from '../../Data/schema'
-import { ticks } from './MyTasksService'
+import type { NotificationDispatcher } from '../Notifications/NotificationDispatcher'
+
+/** Notices about work the person still has to do. */
+const ActionKinds = ['Task', 'Overdue', 'Escalation'] as const
 
 export class InAppNotificationService implements IInAppNotificationService {
   constructor(
     private readonly db: AppDbContext,
-    private readonly myTasks: IMyTasksService,
+    private readonly dispatcher: () => NotificationDispatcher,
   ) {}
 
   async getAsync(
     userId: number,
     page: number,
     pageSize: number,
-    unreadOnly: boolean,
+    filter: NotificationListFilter,
   ): Promise<PaginatedResult<InAppNotificationResponseDto>> {
     await this.requireActiveUserAsync(userId)
-    const filter = and(
+    const where = and(
       eq(inAppNotifications.recipientUserId, userId),
-      isNull(inAppNotificationResolutionReceipts.id),
-      unreadOnly ? isNull(inAppNotificationReadReceipts.id) : undefined)
+      filter.includeResolved && !filter.actionOnly ? undefined : isNull(inAppNotificationResolutionReceipts.id),
+      filter.unreadOnly ? isNull(inAppNotificationReadReceipts.id) : undefined,
+      filter.actionOnly ? inArray(inAppNotifications.kind, ActionKinds) : undefined)
 
     const pagination = Pagination.normalize(page, pageSize)
     const [{ value: total } = { value: 0 }] = await this.db
@@ -40,39 +48,55 @@ export class InAppNotificationService implements IInAppNotificationService {
       .leftJoin(inAppNotificationResolutionReceipts,
         eq(inAppNotificationResolutionReceipts.inAppNotificationId, inAppNotifications.id))
       .leftJoin(inAppNotificationReadReceipts, eq(inAppNotificationReadReceipts.inAppNotificationId, inAppNotifications.id))
-      .where(filter)
+      .where(where)
     const rows = await this.db
       .select({
         notification: inAppNotifications,
         projectName: projects.name,
         readReceiptId: inAppNotificationReadReceipts.id,
         readAt: inAppNotificationReadReceipts.readAt,
+        resolutionId: inAppNotificationResolutionReceipts.id,
+        resolvedAt: inAppNotificationResolutionReceipts.resolvedAt,
+        openedAt: inAppNotificationInteractions.occurredAt,
       })
       .from(inAppNotifications)
       .leftJoin(inAppNotificationResolutionReceipts,
         eq(inAppNotificationResolutionReceipts.inAppNotificationId, inAppNotifications.id))
       .leftJoin(inAppNotificationReadReceipts, eq(inAppNotificationReadReceipts.inAppNotificationId, inAppNotifications.id))
+      .leftJoin(inAppNotificationInteractions, and(
+        eq(inAppNotificationInteractions.inAppNotificationId, inAppNotifications.id),
+        eq(inAppNotificationInteractions.interactionType, 'Opened')))
       .leftJoin(projects, eq(inAppNotifications.projectId, projects.id))
-      .where(filter)
+      .where(where)
       .orderBy(desc(inAppNotifications.createdAt), desc(inAppNotifications.id))
       .offset(pagination.offset)
       .limit(pagination.pageSize)
 
     return createPaginatedResult({
-      items: rows.map(({ notification: item, projectName, readReceiptId, readAt }) => ({
-        id: item.id,
-        taskKey: item.taskKey,
-        taskType: item.taskType,
-        title: item.title,
-        message: item.message,
-        projectId: item.projectId,
-        projectName: item.projectId === null ? null : projectName,
-        targetPath: item.targetPath,
-        taskDueAt: item.taskDueAt,
-        createdAt: item.createdAt,
-        isRead: readReceiptId !== null,
-        readAt: readReceiptId === null ? null : readAt,
-      })),
+      items: rows.map(({ notification: item, projectName, readReceiptId, readAt, resolutionId, resolvedAt, openedAt }) => {
+        const isResolved = resolutionId !== null
+        return {
+          id: item.id,
+          taskKey: item.taskKey,
+          taskType: item.taskType,
+          title: item.title,
+          message: item.message,
+          projectId: item.projectId,
+          projectName: item.projectId === null ? null : projectName,
+          targetPath: item.targetPath,
+          taskDueAt: item.taskDueAt,
+          createdAt: item.createdAt,
+          isRead: readReceiptId !== null,
+          readAt: readReceiptId === null ? null : readAt,
+          kind: item.kind,
+          priority: item.priority,
+          category: item.category,
+          isResolved,
+          resolvedAt: isResolved ? resolvedAt : null,
+          isActionRequired: !isResolved && (ActionKinds as readonly string[]).includes(item.kind),
+          openedAt: openedAt ?? null,
+        }
+      }),
       totalCount: total,
       page: pagination.page,
       pageSize: pagination.pageSize,
@@ -139,59 +163,34 @@ export class InAppNotificationService implements IInAppNotificationService {
     return inserted.length
   }
 
+  async recordOpenedAsync(notificationId: number, userId: number, source: NotificationOpenSource): Promise<boolean> {
+    if (notificationId <= 0) throw new ArgumentError('Notification ID must be positive.', 'notificationId')
+    await this.requireActiveUserAsync(userId)
+    const now = new Date().toISOString()
+    return await this.db.transaction(async tx => {
+      const owned = await tx.execute(sql`
+        SELECT 1 FROM "InAppNotifications" WHERE "Id" = ${notificationId} AND "RecipientUserId" = ${userId}`)
+      if (owned.length === 0) return false
+      await tx.execute(sql`
+        INSERT INTO "InAppNotificationInteractions"
+            ("InAppNotificationId", "RecipientUserId", "InteractionType", "Source", "OccurredAt")
+        VALUES (${notificationId}, ${userId}, 'Opened', ${source}, ${now}::timestamptz)
+        ON CONFLICT ("InAppNotificationId", "InteractionType") DO NOTHING`)
+      await tx.execute(sql`
+        INSERT INTO "InAppNotificationReadReceipts" ("InAppNotificationId", "RecipientUserId", "ReadAt")
+        VALUES (${notificationId}, ${userId}, ${now}::timestamptz)
+        ON CONFLICT ("InAppNotificationId") DO NOTHING`)
+      return true
+    })
+  }
+
+  /**
+   * The scheduled sweep. It used to add overdue reminders only; it now runs the whole notification pass, which
+   * still creates the same overdue reminders (same keys) and also new-work notices, outcome notices and pushes.
+   */
   async generateOverdueAsync(): Promise<number> {
-    const userIds = (await this.db
-      .select({ id: users.id })
-      .from(users)
-      .where(eq(users.isActive, true))
-      .orderBy(asc(users.id))).map(user => user.id)
-
-    let inserted = 0
-    for (const userId of userIds) {
-      const result = await this.myTasks.getMyTasksAsync(userId, null, null, true)
-      const overdueTaskStates = new Set(result.items.map(task =>
-        stateKey(task.taskKey, task.openedAt, task.dueAt)))
-      for (const task of result.items) {
-        const idempotencyKey = `overdue:${userId}:${task.taskKey}:${ticks(task.openedAt)}:${ticks(task.dueAt)}`
-        const message = task.projectName === null || task.projectName.trim() === ''
-          ? task.detail
-          : `${task.projectName}: ${task.detail}`
-        const createdAt = new Date()
-        const rows = await this.db.execute(sql`
-          INSERT INTO "InAppNotifications"
-              ("IdempotencyKey", "RecipientUserId", "ProjectId", "TaskKey", "TaskType",
-               "Title", "Message", "TargetPath", "TaskOpenedAt", "TaskDueAt", "CreatedAt")
-          VALUES
-              (${idempotencyKey}, ${userId}, ${task.projectId}, ${task.taskKey}, ${task.taskType},
-               ${task.title}, ${message}, ${task.targetPath}, ${task.openedAt.toISOString()}::timestamptz, ${task.dueAt.toISOString()}::timestamptz, ${createdAt.toISOString()}::timestamptz)
-          ON CONFLICT ("IdempotencyKey") DO NOTHING
-          RETURNING "Id"`)
-        inserted += rows.length
-      }
-
-      const activeNotifications = await this.db
-        .select({
-          id: inAppNotifications.id,
-          taskKey: inAppNotifications.taskKey,
-          taskOpenedAt: inAppNotifications.taskOpenedAt,
-          taskDueAt: inAppNotifications.taskDueAt,
-        })
-        .from(inAppNotifications)
-        .leftJoin(inAppNotificationResolutionReceipts,
-          eq(inAppNotificationResolutionReceipts.inAppNotificationId, inAppNotifications.id))
-        .where(and(eq(inAppNotifications.recipientUserId, userId), isNull(inAppNotificationResolutionReceipts.id)))
-      const resolvedAt = new Date()
-      for (const stale of activeNotifications.filter(item =>
-        !overdueTaskStates.has(stateKey(item.taskKey, item.taskOpenedAt, item.taskDueAt)))) {
-        await this.db.execute(sql`
-          INSERT INTO "InAppNotificationResolutionReceipts"
-              ("InAppNotificationId", "Reason", "ResolvedAt")
-          VALUES
-              (${stale.id}, ${'TaskNoLongerOverdue'}, ${resolvedAt.toISOString()}::timestamptz)
-          ON CONFLICT ("InAppNotificationId") DO NOTHING`)
-      }
-    }
-    return inserted
+    const summary = await this.dispatcher().runAsync('scheduled')
+    return summary.tasks.created + summary.events.created
   }
 
   private async requireActiveUserAsync(userId: number): Promise<void> {
@@ -203,9 +202,4 @@ export class InAppNotificationService implements IInAppNotificationService {
       .limit(1)
     if (!user) throw new UnauthorizedAccessError('The active account could not be verified.')
   }
-}
-
-/** The tuple (TaskKey, OpenedAt ticks, DueAt ticks). */
-function stateKey(taskKey: string, openedAt: Date, dueAt: Date): string {
-  return `${taskKey}\u0000${ticks(openedAt)}\u0000${ticks(dueAt)}`
 }

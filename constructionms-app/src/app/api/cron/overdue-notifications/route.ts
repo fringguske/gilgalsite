@@ -20,10 +20,15 @@ async function handle(request: Request): Promise<Response> {
   }
 
   try {
-    const inserted = await OverdueNotificationWorker.runSweepAsync()
-    return Response.json({ inserted }, { headers: { 'Cache-Control': 'no-store' } })
+    const summary = await OverdueNotificationWorker.runSweepAsync()
+    return Response.json({
+      inserted: summary.tasks.created + summary.events.created,
+      ran: summary.ran,
+      resolved: summary.tasks.resolved,
+      pushes: summary.deliveries,
+    }, { headers: { 'Cache-Control': 'no-store' } })
   } catch {
-    return Response.json({ error: 'Overdue in-app notification generation failed.' }, { status: 500 })
+    return Response.json({ error: 'The scheduled notification run failed.' }, { status: 500 })
   }
 }
 

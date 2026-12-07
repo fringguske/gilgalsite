@@ -2,6 +2,7 @@ import { ItVerificationOptions } from '@/ConstructionMS.Application/Configuratio
 import { TaskInboxOptions } from '@/ConstructionMS.Application/Configuration/TaskInboxOptions'
 import { EvidenceStorageOptions } from '@/ConstructionMS.Application/Configuration/EvidenceStorageOptions'
 import { EmailVerificationOptions } from '@/ConstructionMS.Application/Configuration/EmailVerificationOptions'
+import { PushNotificationOptions } from '@/ConstructionMS.Application/Configuration/PushNotificationOptions'
 import { createLogger } from '@/ConstructionMS.Application/Common/Logger'
 import { getAppDbContext, type AppDbContext } from '@/ConstructionMS.Infrastructure/Data/AppDbContext'
 import { ActorRoleResolver } from '@/ConstructionMS.Infrastructure/Services/Auth/ActorRoleResolver'
@@ -27,6 +28,13 @@ import { PettyCashService } from '@/ConstructionMS.Infrastructure/Services/Finan
 import { ControlWorkspaceService } from '@/ConstructionMS.Infrastructure/Services/Controls/ControlWorkspaceService'
 import { MyTasksService } from '@/ConstructionMS.Infrastructure/Services/Tasks/MyTasksService'
 import { InAppNotificationService } from '@/ConstructionMS.Infrastructure/Services/Tasks/InAppNotificationService'
+import { NotificationDispatcher } from '@/ConstructionMS.Infrastructure/Services/Notifications/NotificationDispatcher'
+import { NotificationWriter } from '@/ConstructionMS.Infrastructure/Services/Notifications/NotificationWriter'
+import { PushDeliveryProcessor } from '@/ConstructionMS.Infrastructure/Services/Notifications/PushDeliveryProcessor'
+import { WebPushSender } from '@/ConstructionMS.Infrastructure/Services/Notifications/PushSender'
+import { PushSubscriptionService } from '@/ConstructionMS.Infrastructure/Services/Notifications/PushSubscriptionService'
+import { TaskNotificationReconciler } from '@/ConstructionMS.Infrastructure/Services/Notifications/TaskNotificationReconciler'
+import { WorkflowEventNotifier } from '@/ConstructionMS.Infrastructure/Services/Notifications/WorkflowEventNotifier'
 import { SupabasePrivateEvidenceStorage } from '@/ConstructionMS.Infrastructure/Services/Evidence/SupabasePrivateEvidenceStorage'
 import { EvidenceService } from '@/ConstructionMS.Infrastructure/Services/Evidence/EvidenceService'
 import { SmtpEmailSender } from '@/ConstructionMS.Infrastructure/Services/Email/SmtpEmailSender'
@@ -38,6 +46,7 @@ const itVerificationOptions = lazy(() => ItVerificationOptions.fromEnvironment()
 const taskInboxOptions = lazy(() => TaskInboxOptions.fromEnvironment())
 const evidenceStorageOptions = lazy(() => EvidenceStorageOptions.fromEnvironment())
 const emailVerificationOptions = lazy(() => EmailVerificationOptions.fromEnvironment())
+const pushNotificationOptions = lazy(() => PushNotificationOptions.fromEnvironment())
 
 function lazy<T>(factory: () => T): () => T {
   let value: T | undefined
@@ -53,6 +62,9 @@ function lazy<T>(factory: () => T): () => T {
 
 /** Evidence storage is a singleton, like AddSingleton<IEvidenceStorage>. */
 const evidenceStorage = lazy(() => new SupabasePrivateEvidenceStorage(evidenceStorageOptions()))
+
+/** Web Push sender. Does nothing (and the bell works as before) until the VAPID keys are set. */
+const pushSender = lazy(() => new WebPushSender(pushNotificationOptions()))
 
 /** Null while SMTP is not configured, which turns emailed verification codes off. */
 const emailSender = lazy(() => emailVerificationOptions().enabled
@@ -108,7 +120,22 @@ export class ServiceScope {
   get pettyCashService() { return this.once('pettyCash', () => new PettyCashService(this.db, this.actorRoleResolver)) }
   get controlWorkspaceService() { return this.once('controls', () => new ControlWorkspaceService(this.db, this.actorRoleResolver)) }
   get myTasksService() { return this.once('tasks', () => new MyTasksService(this.db, this.actorRoleResolver, taskInboxOptions())) }
-  get inAppNotificationService() { return this.once('notifications', () => new InAppNotificationService(this.db, this.myTasksService)) }
+  get inAppNotificationService() {
+    return this.once('notifications', () => new InAppNotificationService(this.db, () => this.notificationDispatcher))
+  }
+  get notificationWriter() { return this.once('notificationWriter', () => new NotificationWriter(this.db, pushNotificationOptions())) }
+  get notificationDispatcher() {
+    return this.once('notificationDispatcher', () => new NotificationDispatcher(
+      this.db,
+      new TaskNotificationReconciler(this.db, this.myTasksService, this.notificationWriter, pushNotificationOptions()),
+      new WorkflowEventNotifier(this.db, this.notificationWriter),
+      new PushDeliveryProcessor(this.db, pushSender(), pushNotificationOptions()),
+      pushNotificationOptions()))
+  }
+  get pushSubscriptionService() {
+    return this.once('pushSubscriptions', () => new PushSubscriptionService(
+      this.db, pushNotificationOptions(), this.notificationWriter, () => this.notificationDispatcher))
+  }
   get evidenceStorage() { return evidenceStorage() }
   get evidenceService() { return this.once('evidence', () => new EvidenceService(this.db, this.actorRoleResolver, this.evidenceStorage)) }
 }

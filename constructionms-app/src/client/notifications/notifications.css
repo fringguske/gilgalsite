@@ -1,0 +1,84 @@
+/* Notifications page, bell additions and the in-app banner. Same square, flat look as the app shell. */
+
+.notices-page { display: grid; gap: 1rem; max-width: 1180px; }
+.notices-title h1 { margin: 0; font-size: 1.35rem; color: #183a34; }
+.notices-title p { margin: .25rem 0 0; color: #5f6f77; font-size: .85rem; }
+.notices-grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
+.notices-panel { border: 1px solid #d6ddda; background: #fff; }
+.notices-panel > header { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; justify-content: space-between; padding: .75rem .9rem; border-bottom: 1px solid #dce3e0; }
+.notices-panel h2 { margin: 0; font-size: 1rem; color: #1d2d36; }
+.notices-filters { display: flex; border: 1px solid #cbd4d1; }
+.notices-filters button { border: 0; border-right: 1px solid #cbd4d1; background: #fff; padding: .4rem .7rem; font-size: .75rem; font-weight: 700; color: #356158; }
+.notices-filters button:last-child { border-right: 0; }
+.notices-filters button.active { background: #214e44; color: #fff; }
+.notices-link { border: 0; background: transparent; color: #356158; font-size: .75rem; font-weight: 800; padding: .25rem; }
+.notices-error, .notices-ok { margin: .75rem .9rem 0; padding: .55rem .7rem; font-size: .78rem; }
+.notices-error { border: 1px solid #dfc4be; background: #faece9; color: #8d4036; }
+.notices-ok { border: 1px solid #c5dbd4; background: #eaf4f0; color: #29604f; }
+.notices-empty { margin: 0; padding: 1.5rem .9rem; color: #687780; font-size: .8rem; text-align: center; }
+.notices-list { margin: 0; padding: 0; list-style: none; }
+.notices-list > li { display: grid; gap: .3rem; padding: .8rem .9rem; border-bottom: 1px solid #e3e8e6; border-left: 4px solid transparent; }
+.notices-list > li.unread { background: #f4f8f6; border-left-color: #bd743f; }
+.notices-list > li.resolved { opacity: .72; }
+.notices-list strong { font-size: .86rem; color: #1d2d36; }
+.notices-list p { margin: 0; color: #455761; font-size: .79rem; line-height: 1.45; overflow-wrap: anywhere; }
+.notice-head { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; font-size: .7rem; color: #6c7980; }
+.notice-head time { margin-left: auto; }
+.notice-state { font-style: normal; font-weight: 800; font-size: .64rem; letter-spacing: .03em; text-transform: uppercase; padding: .12rem .4rem; border: 1px solid currentColor; }
+.notice-state.action { color: #9a5a22; }
+.notice-state.urgent { color: #fff; background: #a7483c; border-color: #a7483c; }
+.notice-state.info { color: #4d6670; }
+.notice-state.done { color: #2c6a55; }
+.notice-actions { display: flex; align-items: center; gap: .6rem; margin-top: .15rem; }
+.notice-actions > button:first-child { min-height: 32px; border: 1px solid #214e44; background: #214e44; color: #fff; padding: 0 .75rem; font-size: .74rem; font-weight: 750; }
+.notices-more { display: block; width: 100%; min-height: 40px; border: 0; border-top: 1px solid #e3e8e6; background: #f7f9f8; color: #356158; font-weight: 800; font-size: .78rem; }
+
+.notices-block { display: grid; gap: .55rem; padding: .85rem .9rem; border-bottom: 1px solid #e3e8e6; }
+.notices-block:last-child { border-bottom: 0; }
+.notices-block h3 { margin: 0; font-size: .84rem; color: #1d2d36; }
+.notices-status { display: flex; align-items: flex-start; gap: .5rem; margin: 0; font-size: .8rem; color: #2f424b; line-height: 1.45; }
+.notices-status b { flex: none; width: 10px; height: 10px; margin-top: .3rem; background: #b9c4c0; }
+.notices-status b.on { background: #2f8a5b; }
+.notices-note { margin: 0; color: #5f6f77; font-size: .74rem; line-height: 1.45; }
+.notices-buttons { display: flex; flex-wrap: wrap; gap: .5rem; }
+.notices-buttons button, .notices-install > button, .notices-devices button { min-height: 36px; border: 1px solid #aabbb5; background: #fff; padding: 0 .75rem; font-size: .76rem; font-weight: 750; color: #1d2d36; }
+.notices-buttons button.primary, .notices-install > button { border-color: #214e44; background: #214e44; color: #fff; }
+.notices-buttons button:disabled, .notices-devices button:disabled { opacity: .55; }
+.notices-install { display: grid; gap: .5rem; justify-items: start; }
+.notices-install details { font-size: .76rem; color: #2f424b; }
+.notices-install summary { cursor: pointer; font-weight: 800; color: #356158; }
+.notices-install dl { margin: .5rem 0 0; display: grid; gap: .35rem; }
+.notices-install dt { font-weight: 800; }
+.notices-install dd { margin: 0 0 .3rem; line-height: 1.45; }
+.notices-devices, .notices-categories { margin: 0; padding: 0; list-style: none; display: grid; gap: .45rem; }
+.notices-devices li { display: flex; align-items: center; justify-content: space-between; gap: .6rem; padding: .5rem .6rem; border: 1px solid #e0e6e3; }
+.notices-devices div { display: grid; gap: .15rem; min-width: 0; }
+.notices-devices strong { font-size: .78rem; }
+.notices-devices small, .notices-categories small { color: #6c7980; font-size: .7rem; }
+.notices-categories label, .notices-toggle { display: flex; align-items: center; gap: .45rem; font-size: .8rem; color: #2f424b; }
+.notices-volume { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .6rem; font-size: .78rem; color: #2f424b; }
+.notices-volume input { width: 100%; accent-color: #214e44; }
+.notices-categories input, .notices-toggle input { accent-color: #214e44; width: 16px; height: 16px; }
+
+/* Bell additions */
+.notification-list > button.resolved { opacity: .7; }
+.notification-list .notice-tags { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; justify-content: flex-start; }
+.notification-popover > footer { display: flex; align-items: center; justify-content: space-between; gap: .6rem; padding: .55rem .8rem; border-top: 1px solid #dce3e0; }
+.notification-popover > footer button { border: 0; background: transparent; color: #356158; font-size: .74rem; font-weight: 800; padding: .2rem 0; }
+.notification-popover > footer small { color: #6c7980; font-size: .7rem; }
+
+/* Banner shown when a notice arrives while the app is open */
+.notice-toast { position: fixed; z-index: 1200; top: 76px; right: 1rem; width: min(360px, calc(100vw - 2rem)); display: grid; gap: .35rem; padding: .8rem .9rem; border: 1px solid #b8c7c2; border-left: 5px solid #bd743f; background: #fff; }
+.notice-toast.urgent { border-left-color: #a7483c; }
+.notice-toast strong { font-size: .86rem; color: #1d2d36; padding-right: 1.5rem; }
+.notice-toast p { margin: 0; font-size: .78rem; color: #455761; line-height: 1.4; }
+.notice-toast > div { display: flex; gap: .6rem; align-items: center; margin-top: .2rem; }
+.notice-toast > div button:first-child { min-height: 32px; border: 1px solid #214e44; background: #214e44; color: #fff; padding: 0 .75rem; font-size: .74rem; font-weight: 750; }
+.notice-toast > div button:last-child { border: 0; background: transparent; color: #356158; font-size: .74rem; font-weight: 800; }
+
+@media (max-width: 980px) { .notices-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 560px) {
+  .notices-panel > header { padding: .65rem .7rem; }
+  .notices-list > li, .notices-block { padding-left: .7rem; padding-right: .7rem; }
+  .notice-toast { top: 72px; right: .5rem; left: .5rem; width: auto; }
+}

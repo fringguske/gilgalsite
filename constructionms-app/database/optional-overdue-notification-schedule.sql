@@ -2,6 +2,10 @@
 -- OPTIONAL: run the overdue-notification sweep every 5 minutes using
 -- Supabase's pg_cron + pg_net extensions.
 --
+-- The same run sends overdue reminders, retries phone notifications that
+-- failed, and catches up any notice a missed after-change run left. New work
+-- and decisions are announced right after each change without this file.
+--
 -- Why: Vercel's Hobby plan only allows cron jobs that run once per day, so
 -- vercel.json schedules the sweep daily. If you want the original 5-minute
 -- cadence on any Vercel plan, run this file once in the Supabase SQL Editor

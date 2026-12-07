@@ -458,6 +458,63 @@ export const inAppNotifications = pgTable("InAppNotifications", {
 	taskOpenedAt: timestamp("TaskOpenedAt", { withTimezone: true, mode: 'date' }).notNull(),
 	taskDueAt: timestamp("TaskDueAt", { withTimezone: true, mode: 'date' }).notNull(),
 	createdAt: timestamp("CreatedAt", { withTimezone: true, mode: 'date' }).notNull(),
+	kind: varchar("Kind", { length: 20 }).notNull().default('Overdue'),
+	priority: varchar("Priority", { length: 20 }).notNull().default('ActionRequired'),
+	category: varchar("Category", { length: 30 }).notNull().default('Work'),
+	recipientReason: varchar("RecipientReason", { length: 40 }).notNull().default('TaskAssignee'),
+	pushTitle: varchar("PushTitle", { length: 120 }),
+	pushBody: varchar("PushBody", { length: 200 }),
+});
+
+export const pushSubscriptions = pgTable("PushSubscriptions", {
+	id: bigint("Id", { mode: "number" }).primaryKey().generatedByDefaultAsIdentity(),
+	userId: integer("UserId").notNull(),
+	endpoint: varchar("Endpoint", { length: 2048 }).notNull(),
+	endpointHash: varchar("EndpointHash", { length: 64 }).notNull(),
+	p256dh: varchar("P256dh", { length: 200 }).notNull(),
+	auth: varchar("Auth", { length: 100 }).notNull(),
+	deviceLabel: varchar("DeviceLabel", { length: 120 }).notNull(),
+	expirationTime: timestamp("ExpirationTime", { withTimezone: true, mode: 'date' }),
+	createdAt: timestamp("CreatedAt", { withTimezone: true, mode: 'date' }).notNull(),
+	updatedAt: timestamp("UpdatedAt", { withTimezone: true, mode: 'date' }).notNull(),
+	lastSeenAt: timestamp("LastSeenAt", { withTimezone: true, mode: 'date' }).notNull(),
+	lastSuccessAt: timestamp("LastSuccessAt", { withTimezone: true, mode: 'date' }),
+	lastFailureAt: timestamp("LastFailureAt", { withTimezone: true, mode: 'date' }),
+	failureCount: integer("FailureCount").notNull().default(0),
+	isActive: boolean("IsActive").notNull().default(true),
+	deactivatedAt: timestamp("DeactivatedAt", { withTimezone: true, mode: 'date' }),
+	deactivationReason: varchar("DeactivationReason", { length: 40 }),
+});
+
+export const pushDeliveries = pgTable("PushDeliveries", {
+	id: bigint("Id", { mode: "number" }).primaryKey().generatedByDefaultAsIdentity(),
+	inAppNotificationId: bigint("InAppNotificationId", { mode: "number" }).notNull(),
+	pushSubscriptionId: bigint("PushSubscriptionId", { mode: "number" }).notNull(),
+	status: varchar("Status", { length: 20 }).notNull(),
+	attemptCount: integer("AttemptCount").notNull().default(0),
+	nextAttemptAt: timestamp("NextAttemptAt", { withTimezone: true, mode: 'date' }).notNull(),
+	lockedUntil: timestamp("LockedUntil", { withTimezone: true, mode: 'date' }),
+	lastStatusCode: integer("LastStatusCode"),
+	lastError: varchar("LastError", { length: 300 }),
+	skipReason: varchar("SkipReason", { length: 40 }),
+	queuedAt: timestamp("QueuedAt", { withTimezone: true, mode: 'date' }).notNull(),
+	acceptedAt: timestamp("AcceptedAt", { withTimezone: true, mode: 'date' }),
+	completedAt: timestamp("CompletedAt", { withTimezone: true, mode: 'date' }),
+});
+
+export const inAppNotificationInteractions = pgTable("InAppNotificationInteractions", {
+	id: bigint("Id", { mode: "number" }).primaryKey().generatedByDefaultAsIdentity(),
+	inAppNotificationId: bigint("InAppNotificationId", { mode: "number" }).notNull(),
+	recipientUserId: integer("RecipientUserId").notNull(),
+	interactionType: varchar("InteractionType", { length: 20 }).notNull(),
+	source: varchar("Source", { length: 20 }).notNull(),
+	occurredAt: timestamp("OccurredAt", { withTimezone: true, mode: 'date' }).notNull(),
+});
+
+export const userNotificationPreferences = pgTable("UserNotificationPreferences", {
+	userId: integer("UserId").primaryKey(),
+	disabledPushCategories: text("DisabledPushCategories").array().notNull().default(sql`'{}'::text[]`),
+	updatedAt: timestamp("UpdatedAt", { withTimezone: true, mode: 'date' }).notNull(),
 });
 
 export const materialCustodyCloseouts = pgTable("MaterialCustodyCloseouts", {

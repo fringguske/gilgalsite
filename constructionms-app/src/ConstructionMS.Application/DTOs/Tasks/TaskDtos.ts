@@ -38,6 +38,17 @@ export interface InAppNotificationResponseDto {
   createdAt: Date
   isRead: boolean
   readAt: Date | null
+  /** Task, Overdue, Escalation, Event or Test. */
+  kind: string
+  /** Informational, ActionRequired or Urgent. */
+  priority: string
+  category: string
+  /** The task behind it is finished, so it needs nothing more. */
+  isResolved: boolean
+  resolvedAt: Date | null
+  /** Open work for this person (a task, reminder or escalation that is not done yet). */
+  isActionRequired: boolean
+  openedAt: Date | null
 }
 
 export interface NotificationCountResponseDto {

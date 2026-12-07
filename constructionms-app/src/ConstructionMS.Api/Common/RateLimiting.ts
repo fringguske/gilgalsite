@@ -1,7 +1,14 @@
 import { ClaimTypes } from '@/ConstructionMS.Application/Security/ApplicationClaimTypes'
 import type { HttpContext } from './HttpContext'
 
-export type RateLimitPolicyName = 'login' | 'evidence-upload' | 'verification-code' | 'password-reset'
+export type RateLimitPolicyName =
+  | 'login'
+  | 'evidence-upload'
+  | 'verification-code'
+  | 'password-reset'
+  | 'push-device'
+  | 'push-test'
+  | 'notification-interaction'
 
 interface Policy {
   permitLimit: number
@@ -31,6 +38,23 @@ const policies: Record<RateLimitPolicyName, Policy> = {
     permitLimit: 10,
     windowMs: 10 * 60_000,
     partitionKey: context => context.remoteIpAddress,
+  },
+  // Adding, refreshing or removing this browser for notifications, and changing notification settings.
+  'push-device': {
+    permitLimit: 30,
+    windowMs: 10 * 60_000,
+    partitionKey: context => context.user?.findFirstValue(ClaimTypes.NameIdentifier) ?? context.remoteIpAddress,
+  },
+  // Test notifications go only to the person's own devices; this stops repeated taps from spamming them.
+  'push-test': {
+    permitLimit: 3,
+    windowMs: 5 * 60_000,
+    partitionKey: context => context.user?.findFirstValue(ClaimTypes.NameIdentifier) ?? context.remoteIpAddress,
+  },
+  'notification-interaction': {
+    permitLimit: 120,
+    windowMs: 60_000,
+    partitionKey: context => context.user?.findFirstValue(ClaimTypes.NameIdentifier) ?? context.remoteIpAddress,
   },
 }
 

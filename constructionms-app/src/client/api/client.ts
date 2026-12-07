@@ -88,6 +88,11 @@ import type {
   UpdateUserRequest,
   VerificationCodeSent,
   AppNotification,
+  NotificationPreferences,
+  PushConfig,
+  PushDevice,
+  PushDeviceSync,
+  PushTestResult,
   ControlledCorrection,
   CreateControlledCorrectionRequest,
   CreateMaterialReturnRequest,
@@ -1044,14 +1049,41 @@ export const documentsApi = {
     requestFile(`/evidence/${encodeURIComponent(documentId)}/content`, signal),
 }
 
+export interface PushSubscriptionJson {
+  endpoint: string
+  expirationTime: number | null
+  keys: { p256dh: string; auth: string }
+}
+
 export const notificationsApi = {
-  list: (signal?: AbortSignal) =>
-    request<PaginatedResult<AppNotification>>('/notifications', { signal }, { page: 1, pageSize: 50 }),
+  list: (signal?: AbortSignal, query: { page?: number; pageSize?: number; includeResolved?: boolean; unreadOnly?: boolean; actionOnly?: boolean } = {}) =>
+    request<PaginatedResult<AppNotification>>('/notifications', { signal }, { page: 1, pageSize: 50, ...query }),
   unreadCount: (signal?: AbortSignal) => request<NotificationCount>('/notifications/unread-count', { signal }),
   markRead: (notificationId: number, signal?: AbortSignal) =>
     request<NotificationReadResult>(`/notifications/${notificationId}/read`, { method: 'POST', body: {}, signal }),
   markAllRead: (signal?: AbortSignal) =>
     request<NotificationReadResult>('/notifications/read-all', { method: 'POST', body: {}, signal }),
+  opened: (notificationId: number, source: 'Push' | 'Bell' | 'Page', signal?: AbortSignal) =>
+    requestWithoutResponse(`/notifications/${notificationId}/opened`, { method: 'POST', body: { source }, signal }),
+  pushConfig: (signal?: AbortSignal) => request<PushConfig>('/notifications/push/config', { signal }),
+  devices: (signal?: AbortSignal) => request<PushDevice[]>('/notifications/push/devices', { signal }),
+  registerDevice: (subscription: PushSubscriptionJson, signal?: AbortSignal) =>
+    request<{ deviceId: number }>('/notifications/push/devices', {
+      method: 'POST',
+      body: { endpoint: subscription.endpoint, expirationTime: subscription.expirationTime, keys: subscription.keys, deviceLabel: null },
+      signal,
+    }),
+  syncDevice: (endpoint: string, signal?: AbortSignal) =>
+    request<PushDeviceSync>('/notifications/push/devices/sync', { method: 'POST', body: { endpoint }, signal }),
+  removeThisDevice: (endpoint: string, signingOut = false, signal?: AbortSignal) =>
+    requestWithoutResponse(`/notifications/push/devices/remove${signingOut ? '?signOut=true' : ''}`, { method: 'POST', body: { endpoint }, signal }),
+  removeDevice: (deviceId: number, signal?: AbortSignal) =>
+    requestWithoutResponse(`/notifications/push/devices/${deviceId}`, { method: 'DELETE', signal }),
+  sendTest: (signal?: AbortSignal) =>
+    request<PushTestResult>('/notifications/push/test', { method: 'POST', body: {}, signal }),
+  preferences: (signal?: AbortSignal) => request<NotificationPreferences>('/notifications/preferences', { signal }),
+  setPreferences: (disabledCategories: string[], signal?: AbortSignal) =>
+    request<NotificationPreferences>('/notifications/preferences', { method: 'PUT', body: { disabledCategories }, signal }),
 }
 
 export const tasksApi = {

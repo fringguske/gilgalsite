@@ -1,23 +1,24 @@
 import { createLogger } from '@/ConstructionMS.Application/Common/Logger'
+import type { DispatchSummary } from '@/ConstructionMS.Infrastructure/Services/Notifications/NotificationDispatcher'
 import { ServiceScope } from '../Program'
 
 const logger = createLogger('OverdueNotificationWorker')
 
 /**
- * The overdue-task sweep. Serverless functions cannot keep a timer alive, so a scheduler (Vercel Cron or Supabase pg_cron) calls
- * /api/cron/overdue-notifications, which runs exactly one sweep per call.
+ * The scheduled notification run. Serverless functions cannot keep a timer alive, so a scheduler (Vercel Cron
+ * or Supabase pg_cron) calls /api/cron/overdue-notifications, which runs one pass per call: overdue reminders
+ * (as before), new-work and outcome notices that a missed after-response run did not create, and the push queue
+ * including retries.
  */
 export const OverdueNotificationWorker = Object.freeze({
-  async runSweepAsync(): Promise<number> {
+  async runSweepAsync(): Promise<DispatchSummary> {
     try {
-      const scope = new ServiceScope(null)
-      const inserted = await scope.inAppNotificationService.generateOverdueAsync()
-      if (inserted > 0) {
-        logger.information(`Generated ${inserted} overdue in-app notifications.`)
-      }
-      return inserted
+      const summary = await new ServiceScope(null).notificationDispatcher.runAsync('scheduled')
+      const created = summary.tasks.created + summary.events.created
+      if (created > 0) logger.information(`Generated ${created} in-app notifications.`)
+      return summary
     } catch (exception) {
-      logger.error('Overdue in-app notification generation failed.', {}, exception)
+      logger.error('The scheduled notification run failed.', {}, exception)
       throw exception
     }
   },
