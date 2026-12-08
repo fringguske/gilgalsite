@@ -276,19 +276,6 @@
 .ceo-project-pagination button:disabled { opacity: 0.5; cursor: default; }
 .ceo-project-pagination button:hover:not(:disabled) { text-decoration: underline; }
 
-.lav-project-record-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.65rem 1.2rem;
-  padding: 0.7rem 1rem;
-  border-bottom: 1px solid #dce3e0;
-  color: #28584d;
-  font-size: 0.85rem;
-  font-weight: 700;
-}
-
-.lav-project-record-links a:hover { text-decoration: underline; }
-
 @container ceo-portfolio (max-width: 700px) {
   .ceo-situation { grid-template-columns: minmax(0, 1fr); }
   .ceo-project-table, .ceo-project-table tbody { display: block; }
@@ -310,48 +297,6 @@
 
 @container ceo-portfolio (max-width: 440px) {
   .ceo-money-secondary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-
-.lav-ceo-project-tools {
-  display: block;
-  padding: 0;
-}
-
-.lav-ceo-project-tools > summary {
-  display: flex;
-  min-height: 50px;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0.75rem 1rem;
-  color: #29443d;
-  cursor: pointer;
-  font-size: 0.88rem;
-  font-weight: 800;
-  list-style: none;
-}
-
-.lav-ceo-project-tools > summary::-webkit-details-marker {
-  display: none;
-}
-
-.lav-ceo-project-tools > summary::after {
-  content: 'Open';
-  color: #65746f;
-  font-size: 0.82rem;
-}
-
-.lav-ceo-project-tools[open] > summary {
-  border-bottom: 1px solid #dce3e0;
-}
-
-.lav-ceo-project-tools[open] > summary::after {
-  content: 'Close';
-}
-
-.lav-ceo-project-tools-body {
-  display: grid;
-  gap: 0.8rem;
-  padding: 1rem;
 }
 
 .requisition-section-nav {
@@ -381,28 +326,6 @@
 .requisition-section-nav button.active {
   background: #183e37;
   color: #fff;
-}
-
-.lav-progress-entry {
-  border-top: 1px solid #dce3e0;
-  background: #fff;
-}
-
-.lav-progress-entry > summary {
-  min-height: 48px;
-  padding: 0.8rem 1rem;
-  color: #28584d;
-  cursor: pointer;
-  font-size: 0.86rem;
-  font-weight: 800;
-}
-
-.lav-progress-entry[open] > summary {
-  border-bottom: 1px solid #dce3e0;
-}
-
-.lav-progress-entry .lav-inline-form {
-  border: 0;
 }
 
 @media (max-width: 560px) {

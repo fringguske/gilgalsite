@@ -3,6 +3,7 @@ import { DecimalPrecision } from '@/ConstructionMS.Application/Common/DecimalPre
 import {
   ArgumentError,
   ArgumentOutOfRangeError,
+  DbUpdateConcurrencyError,
   InvalidOperationError,
   KeyNotFoundError,
   UnauthorizedAccessError,
@@ -20,7 +21,7 @@ import type { ProjectProgressVerificationResponseDto } from '@/ConstructionMS.Ap
 import type { ProjectResponseDto } from '@/ConstructionMS.Application/DTOs/Projects/ProjectResponseDto'
 import type { ProjectSummaryDto } from '@/ConstructionMS.Application/DTOs/Projects/ProjectSummaryDto'
 import type { SetProjectBudgetRequestDto } from '@/ConstructionMS.Application/DTOs/Projects/SetProjectBudgetRequestDto'
-import type { UpdateProjectRequestDto } from '@/ConstructionMS.Application/DTOs/Projects/UpdateProjectRequestDto'
+import type { UpdateProjectDetailsRequestDto, UpdateProjectRequestDto } from '@/ConstructionMS.Application/DTOs/Projects/UpdateProjectRequestDto'
 import type { IActorRoleResolver } from '@/ConstructionMS.Application/Services/Auth/IActorRoleResolver'
 import type { IProjectService } from '@/ConstructionMS.Application/Services/Projects/IProjectService'
 import { PettyCashStatuses } from '@/ConstructionMS.Domain/Entities/FinanceEntities'
@@ -131,7 +132,7 @@ export class ProjectService implements IProjectService {
         .where(eq(projectBudgets.projectId, id))
         .orderBy(desc(projectBudgets.createdAt), desc(projectBudgets.id))
         .limit(1)
-      currentBudget = latest ? await loadBudgetAsync(this.db, latest) : null
+      if (latest) [currentBudget] = await loadBudgetsAsync(this.db, [latest])
     }
 
     const currentAllocations = new Map<number, number>(
@@ -249,6 +250,22 @@ export class ProjectService implements IProjectService {
     }
   }
 
+  async getBudgetHistoryAsync(actorUserId: number, id: number, page: number, pageSize: number): Promise<PaginatedResult<ProjectBudgetResponseDto> | null> {
+    InputNormalizer.positiveInt(id, 'id')
+    const actor = await this.requireActiveActorAsync(actorUserId)
+    if (!canViewFinancials(actor.roleName)) throw new UnauthorizedAccessError('This account cannot view project budgets.')
+    if (await this.findScopedProjectAsync(actor, id) === null) return null
+
+    const pagination = Pagination.normalize(page, pageSize)
+    const scope = eq(projectBudgets.projectId, id)
+    const [{ value: totalCount } = { value: 0 }] = await this.db.select({ value: count() }).from(projectBudgets).where(scope)
+    const revisions = await this.db.select().from(projectBudgets).where(scope)
+      .orderBy(desc(projectBudgets.createdAt), desc(projectBudgets.id))
+      .offset(pagination.offset).limit(pagination.pageSize)
+    const budgets = await loadBudgetsAsync(this.db, revisions)
+    return createPaginatedResult({ items: budgets.map(toBudgetDto), totalCount, page: pagination.page, pageSize: pagination.pageSize })
+  }
+
   async createAsync(actorUserId: number, dto: CreateProjectRequestDto): Promise<ProjectResponseDto> {
     const actor = await this.requireRoleAsync(actorUserId, CeoRole)
     const status = normalizeStatus(dto.status)
@@ -294,6 +311,19 @@ export class ProjectService implements IProjectService {
     id: number,
     dto: UpdateProjectRequestDto,
   ): Promise<{ dto: ProjectResponseDto | null; error: string | null }> {
+    return this.updateProjectAsync(actorUserId, id, dto, dto.budget)
+  }
+
+  async updateDetailsAsync(actorUserId: number, id: number, dto: UpdateProjectDetailsRequestDto) {
+    return this.updateProjectAsync(actorUserId, id, dto)
+  }
+
+  private async updateProjectAsync(
+    actorUserId: number,
+    id: number,
+    dto: UpdateProjectDetailsRequestDto,
+    budget?: number,
+  ): Promise<{ dto: ProjectResponseDto | null; error: string | null }> {
     const actor = await this.requireRoleAsync(actorUserId, CeoRole)
     InputNormalizer.positiveInt(id, 'id')
 
@@ -310,12 +340,11 @@ export class ProjectService implements IProjectService {
       return { dto: null, error: 'EndDate cannot be earlier than StartDate.' }
     }
 
-    if (dec(dto.budget).lt(0)) {
-      return { dto: null, error: 'Budget cannot be negative.' }
-    }
-
-    if (!DecimalPrecision.fits(dto.budget, 18, 2)) {
-      return { dto: null, error: 'Budget must fit within 18 digits and 2 decimal places.' }
+    if (budget !== undefined) {
+      if (dec(budget).lt(0)) return { dto: null, error: 'Budget cannot be negative.' }
+      if (!DecimalPrecision.fits(budget, 18, 2)) {
+        return { dto: null, error: 'Budget must fit within 18 digits and 2 decimal places.' }
+      }
     }
 
     return await this.db.transaction(async (tx) => {
@@ -325,7 +354,7 @@ export class ProjectService implements IProjectService {
         return { dto: null, error: null }
       }
 
-      if (!dec(project.budget).eq(dto.budget)) {
+      if (budget !== undefined && !dec(project.budget).eq(budget)) {
         const [previous] = await tx
           .select()
           .from(projectBudgets)
@@ -343,7 +372,7 @@ export class ProjectService implements IProjectService {
           : []
 
         const priorAllocatedAmount = sum(previousAllocations.map(allocation => allocation.allocatedAmount))
-        if (priorAllocatedAmount.gt(dto.budget)) {
+        if (priorAllocatedAmount.gt(budget)) {
           return {
             dto: null,
             error: 'The new budget is below the current cost-code allocations. ' +
@@ -354,14 +383,14 @@ export class ProjectService implements IProjectService {
         await BudgetCommitmentGuard.ensureRevisionCoversCommitmentsAsync(
           tx,
           project.id,
-          dto.budget,
+          budget,
           new Map(previousAllocations.map(allocation => [allocation.costCodeId, allocation.allocatedAmount])))
 
         const [revision] = await tx
           .insert(projectBudgets)
           .values({
             projectId: project.id,
-            approvedAmount: dto.budget,
+            approvedAmount: budget,
             approvedByUserId: actor.id,
             approvalSource: 'CEOApproval',
             notes: 'Budget changed with project update',
@@ -384,7 +413,7 @@ export class ProjectService implements IProjectService {
         .set({
           name,
           location,
-          budget: dto.budget,
+          ...(budget !== undefined ? { budget } : {}),
           startDate: dto.startDate,
           endDate: dto.endDate,
           status,
@@ -461,6 +490,13 @@ export class ProjectService implements IProjectService {
         .limit(1)
       if (!project) {
         throw new KeyNotFoundError(`Project with ID ${projectId} was not found.`)
+      }
+
+      if (dto.expectedBudgetId != null) {
+        const [current] = await tx.select({ id: projectBudgets.id }).from(projectBudgets)
+          .where(eq(projectBudgets.projectId, projectId))
+          .orderBy(desc(projectBudgets.createdAt), desc(projectBudgets.id)).limit(1)
+        if ((current?.id ?? 0) !== dto.expectedBudgetId) throw new DbUpdateConcurrencyError('The approved project budget changed.')
       }
 
       const allocationDtos = dto.allocations ?? []
@@ -663,12 +699,14 @@ export class ProjectService implements IProjectService {
   }
 }
 
-async function loadBudgetAsync(db: DbExecutor, budget: ProjectBudgetRow): Promise<BudgetWithAllocations> {
-  const approvedBy = budget.approvedByUserId === null
-    ? []
-    : await db.select({ fullName: users.fullName }).from(users).where(eq(users.id, budget.approvedByUserId)).limit(1)
+async function loadBudgetsAsync(db: DbExecutor, budgets: readonly ProjectBudgetRow[]): Promise<BudgetWithAllocations[]> {
+  if (!budgets.length) return []
+  const approverIds = [...new Set(budgets.flatMap(budget => budget.approvedByUserId === null ? [] : [budget.approvedByUserId]))]
+  const approvers = approverIds.length ? await db.select({ id: users.id, fullName: users.fullName }).from(users).where(inArray(users.id, approverIds)) : []
+  const namesById = new Map(approvers.map(user => [user.id, user.fullName]))
   const allocations = await db
     .select({
+      projectBudgetId: projectBudgetAllocations.projectBudgetId,
       costCodeId: projectBudgetAllocations.costCodeId,
       allocatedAmount: projectBudgetAllocations.allocatedAmount,
       code: costCodes.code,
@@ -676,9 +714,19 @@ async function loadBudgetAsync(db: DbExecutor, budget: ProjectBudgetRow): Promis
     })
     .from(projectBudgetAllocations)
     .leftJoin(costCodes, eq(projectBudgetAllocations.costCodeId, costCodes.id))
-    .where(eq(projectBudgetAllocations.projectBudgetId, budget.id))
+    .where(inArray(projectBudgetAllocations.projectBudgetId, budgets.map(budget => budget.id)))
     .orderBy(asc(projectBudgetAllocations.id))
-  return { budget, approvedByUserName: approvedBy[0]?.fullName ?? null, allocations }
+  const allocationsByBudget = new Map<number, BudgetWithAllocations['allocations']>()
+  for (const { projectBudgetId, ...allocation } of allocations) {
+    const entries = allocationsByBudget.get(projectBudgetId)
+    if (entries) entries.push(allocation)
+    else allocationsByBudget.set(projectBudgetId, [allocation])
+  }
+  return budgets.map(budget => ({
+    budget,
+    approvedByUserName: budget.approvedByUserId === null ? null : namesById.get(budget.approvedByUserId) ?? null,
+    allocations: allocationsByBudget.get(budget.id) ?? [],
+  }))
 }
 
 function groupSum(rows: { costCodeId: number; amount: string }[]): Map<number, Decimal> {

@@ -12,6 +12,8 @@ export const SetProjectBudgetRequestDto = dto({
   approvedAmount: f.decimal().range('0', '9999999999999999.99').decimalPrecision(18, 2),
   notes: f.string().nullable().stringLength(1_000),
   allocations: f.list(BudgetAllocationRequestDto),
+  /** The revision being compared, or 0 for a project with no budget history. */
+  expectedBudgetId: f.int().nullable().range(0, INT_MAX),
 }, (v) => {
   const results: ValidationResult[] = []
   const ids = v.allocations.map(item => item.costCodeId)

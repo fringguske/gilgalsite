@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { formatNumber } from '@/ConstructionMS.Application/Common/Money'
 import {
   cashBookMonthPattern, currentCashBookMonth, type CashBookMovement, type CashBookStatementDto,
@@ -34,9 +34,11 @@ function recordLink(row: CashBookMovement): { to: string; label: string } | null
 }
 
 export default function LiveCashBookView({ currentUser }: { currentUser: CurrentUser }) {
+  const [searchParams] = useSearchParams()
+  const requestedProjectId = Number(searchParams.get('projectId'))
   const [month, setMonth] = useState(currentCashBookMonth)
   const [monthInput, setMonthInput] = useState(month)
-  const [projectId, setProjectId] = useState<number | null>(null)
+  const [projectId, setProjectId] = useState<number | null>(Number.isInteger(requestedProjectId) && requestedProjectId > 0 ? requestedProjectId : null)
   const [cashAccountId, setCashAccountId] = useState<number | null>(null)
   const [refresh, setRefresh] = useState(0)
   const [loaded, setLoaded] = useState<{ key: string; data: CashBookStatementDto } | null>(null)

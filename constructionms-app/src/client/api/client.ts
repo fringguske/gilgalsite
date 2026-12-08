@@ -59,6 +59,7 @@ import type {
   TechnicalAcceptanceWorkItem,
   UpdateProjectAssignmentsRequest,
   UpdateProjectRequest,
+  UpdateProjectDetailsRequest,
   UpdateRequisitionRequest,
   UpdateMaterialRequest,
   UpdateSupplierRequest,
@@ -681,6 +682,9 @@ export const projectsApi = {
   getSummary: (projectId: number, signal?: AbortSignal) =>
     request<ProjectSummary>(`/projects/${projectId}/summary`, { signal }),
 
+  budgetHistory: (projectId: number, query: PageQuery, signal?: AbortSignal) =>
+    request<PaginatedResult<ProjectBudget>>(`/projects/${projectId}/budgets`, { signal }, pageQuery(query)),
+
   create: (payload: CreateProjectRequest, signal?: AbortSignal) =>
     request<Project>('/projects', { method: 'POST', body: payload, signal }),
 
@@ -690,6 +694,9 @@ export const projectsApi = {
       body: payload,
       signal,
     }),
+
+  updateDetails: (projectId: number, payload: UpdateProjectDetailsRequest, signal?: AbortSignal) =>
+    request<Project>(`/projects/${projectId}`, { method: 'PATCH', body: payload, signal }),
 
   createCostCode: (
     projectId: number,

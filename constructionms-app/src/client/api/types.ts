@@ -311,6 +311,7 @@ export interface ProjectWriteRequest {
 
 export type CreateProjectRequest = ProjectWriteRequest
 export type UpdateProjectRequest = ProjectWriteRequest
+export type UpdateProjectDetailsRequest = Omit<ProjectWriteRequest, 'budget'>
 
 export interface CostCode {
   id: number
@@ -352,6 +353,7 @@ export interface ProjectBudget {
 
 export interface SetProjectBudgetRequest {
   approvedAmount: number
+  expectedBudgetId?: number
   notes?: string | null
   allocations: Array<{
     costCodeId: number

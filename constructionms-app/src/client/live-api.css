@@ -819,210 +819,7 @@
   line-height: 1.45;
 }
 
-/* Project workspace */
-.lav-project-create {
-  overflow: hidden;
-  border: 1px solid #cfdad5;
-  border-radius: 0;
-  background: var(--lav-paper);
-}
-
-.lav-project-create.open {
-  border-color: #9db8ae;
-}
-
-.lav-project-create-toggle {
-  display: grid;
-  width: 100%;
-  min-height: 66px;
-  grid-template-columns: 36px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 16px;
-  border: 0;
-  background: white;
-  color: var(--lav-ink);
-  text-align: left;
-}
-
-.lav-project-create-toggle:hover {
-  background: #f7faf8;
-}
-
-.lav-project-create-toggle > span:first-child {
-  display: grid;
-  width: 34px;
-  height: 34px;
-  place-items: center;
-  border-radius: 0;
-  background: var(--lav-green-soft);
-  color: var(--lav-forest);
-  font-size: 21px;
-  font-weight: 600;
-}
-
-.lav-project-create-toggle strong,
-.lav-project-create-toggle small {
-  display: block;
-}
-
-.lav-project-create-toggle strong {
-  font-size: 13px;
-}
-
-.lav-project-create-toggle small {
-  margin-top: 4px;
-  color: var(--lav-muted);
-  font-size: 11px;
-}
-
-.lav-project-create-toggle b {
-  color: var(--lav-clay-dark);
-  font-size: 11px;
-}
-
-.lav-project-create > .lav-notice {
-  margin: 0 16px 14px;
-}
-
-.lav-project-create > form {
-  padding: 17px 16px;
-  border-top: 1px solid var(--lav-soft-line);
-  background: #f8faf8;
-}
-
-.lav-project-create-grid {
-  display: grid;
-  grid-template-columns: 1.25fr 1.15fr 0.9fr 0.82fr 0.82fr;
-  gap: 12px;
-}
-
-.lav-project-layout {
-  display: grid;
-  grid-template-columns: minmax(235px, 0.68fr) minmax(0, 1.7fr);
-  gap: 13px;
-  align-items: start;
-}
-
-.lav-project-list {
-  overflow: hidden;
-  border: 1px solid var(--lav-line);
-  border-radius: 0;
-  background: var(--lav-paper);
-}
-
-.lav-project-list > button {
-  display: grid;
-  width: 100%;
-  min-height: 75px;
-  grid-template-columns: 35px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 10px;
-  padding: 11px 12px;
-  border: 0;
-  border-top: 1px solid var(--lav-soft-line);
-  background: white;
-  color: var(--lav-ink);
-  text-align: left;
-}
-
-.lav-project-list > button:first-child {
-  border-top: 0;
-}
-
-.lav-project-list > button:hover,
-.lav-project-list > button.active {
-  background: #f1f6f3;
-}
-
-.lav-project-list > button.active {
-  box-shadow: none;
-}
-
-.lav-project-monogram {
-  display: grid;
-  width: 35px;
-  height: 35px;
-  place-items: center;
-  border-radius: 0;
-  background: var(--lav-forest);
-  color: white;
-  font-size: 9.5px;
-  font-weight: 800;
-}
-
-.lav-project-list-copy strong,
-.lav-project-list-copy small,
-.lav-project-list-copy i {
-  display: block;
-}
-
-.lav-project-list-copy strong {
-  overflow: hidden;
-  font-size: 11.5px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.lav-project-list-copy small {
-  overflow: hidden;
-  margin-top: 3px;
-  color: var(--lav-muted);
-  font-size: 9.5px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.lav-project-list-copy i {
-  height: 4px;
-  margin-top: 7px;
-  overflow: hidden;
-  border-radius: 0;
-  background: #e3e9e6;
-}
-
-.lav-project-list-copy i b {
-  display: block;
-  height: 100%;
-  border-radius: 0;
-  background: var(--lav-green);
-}
-
-.lav-project-percent {
-  color: #4f655e;
-  font-size: 10px;
-  font-weight: 750;
-}
-
-.lav-project-detail {
-  min-width: 0;
-  overflow: hidden;
-  border: 1px solid var(--lav-line);
-  border-radius: 0;
-  background: var(--lav-paper);
-}
-
-.lav-project-detail > header {
-  display: flex;
-  min-height: 105px;
-  align-items: center;
-  justify-content: space-between;
-  gap: 18px;
-  padding: 19px 21px;
-  border-bottom: 1px solid var(--lav-soft-line);
-}
-
-.lav-project-detail > header h2 {
-  margin: 8px 0 0;
-  font-size: 20px;
-  letter-spacing: -0.03em;
-}
-
-.lav-project-detail > header p {
-  margin: 5px 0 0;
-  color: var(--lav-muted);
-  font-size: 11px;
-}
+/* Status labels */
 
 .lav-status {
   display: inline-flex;
@@ -1063,320 +860,10 @@
   color: #43695e;
 }
 
-.lav-project-dates {
-  min-width: 142px;
-  padding: 10px 12px;
-  border-left: 2px solid #dfe7e3;
-}
-
-.lav-project-dates span,
-.lav-project-dates strong,
-.lav-project-dates small {
-  display: block;
-}
-
-.lav-project-dates span {
-  color: var(--lav-muted);
-  font-size: 9px;
-  font-weight: 750;
-  text-transform: uppercase;
-}
-
-.lav-project-dates strong {
-  margin-top: 5px;
-  font-size: 11.5px;
-}
-
-.lav-project-dates small {
-  margin-top: 5px;
-  color: var(--lav-muted);
-  font-size: 9.5px;
-}
-
-.lav-project-detail > .lav-notice {
-  margin: 18px;
-}
-
-.lav-progress-block {
-  padding: 20px 21px 17px;
-}
-
-.lav-progress-block > div:first-child {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.lav-progress-block > div:first-child span {
-  color: var(--lav-muted);
-  font-size: 11px;
-  font-weight: 650;
-}
-
-.lav-progress-block > div:first-child strong {
-  color: var(--lav-forest);
-  font-size: 17px;
-}
-
-.lav-progress-track {
-  height: 7px;
-  margin-top: 9px;
-  overflow: hidden;
-  border-radius: 0;
-  background: #e6ebe8;
-}
-
-.lav-progress-track i {
-  display: block;
-  height: 100%;
-  border-radius: 0;
-  background: var(--lav-green);
-}
-
-.lav-progress-note {
-  margin-top: 14px;
-  padding: 12px 13px;
-  border-left: 3px solid #9eb9af;
-  border-radius: 0;
-  background: #f5f8f6;
-}
-
-.lav-progress-note strong,
-.lav-progress-note span,
-.lav-progress-note small {
-  display: block;
-}
-
-.lav-progress-note strong {
-  font-size: 11.5px;
-  line-height: 1.45;
-}
-
-.lav-progress-note span,
-.lav-progress-note small {
-  margin-top: 5px;
-  color: var(--lav-muted);
-  font-size: 9.5px;
-}
-
 .lav-muted-copy {
   margin: 12px 0 0;
   color: var(--lav-muted);
   font-size: 10.5px;
-}
-
-.lav-project-facts {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  margin: 0 21px 20px;
-  border: 1px solid var(--lav-line);
-  border-radius: 0;
-  background: #fbfcfb;
-}
-
-.lav-project-facts article {
-  min-width: 0;
-  min-height: 86px;
-  padding: 13px 14px;
-  border-left: 1px solid var(--lav-line);
-}
-
-.lav-project-facts article:first-child {
-  border-left: 0;
-}
-
-.lav-project-facts span,
-.lav-project-facts strong,
-.lav-project-facts small {
-  display: block;
-}
-
-.lav-project-facts span {
-  color: var(--lav-muted);
-  font-size: 9.5px;
-}
-
-.lav-project-facts strong {
-  overflow: hidden;
-  margin-top: 7px;
-  font-size: 14px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.lav-project-facts small {
-  margin-top: 5px;
-  color: #78867f;
-  font-size: 9px;
-  line-height: 1.4;
-}
-
-.lav-ceo-project-tools {
-  display: grid;
-  gap: 12px;
-  padding: 19px 21px 21px;
-  border-top: 1px solid var(--lav-soft-line);
-  background: #f5f8f6;
-}
-
-.lav-ceo-project-tools > header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.lav-ceo-project-tools > header h3 {
-  margin: 0;
-  font-size: 15px;
-}
-
-.lav-ceo-project-tools > header > small {
-  max-width: 270px;
-  color: var(--lav-muted);
-  font-size: 10.5px;
-  line-height: 1.45;
-  text-align: right;
-}
-
-.lav-ceo-tool-card {
-  padding: 15px;
-  border: 1px solid #d9e1dd;
-  border-radius: 0;
-  background: white;
-}
-
-.lav-ceo-tool-card > header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  margin-bottom: 13px;
-}
-
-.lav-ceo-tool-card > header strong,
-.lav-ceo-tool-card > header small {
-  display: block;
-}
-
-.lav-ceo-tool-card > header strong {
-  font-size: 13px;
-}
-
-.lav-ceo-tool-card > header small {
-  margin-top: 4px;
-  color: var(--lav-muted);
-  font-size: 10.5px;
-  line-height: 1.4;
-}
-
-.lav-ceo-tool-card > .lav-notice {
-  margin-bottom: 13px;
-}
-
-.lav-cost-code-fields {
-  display: grid;
-  grid-template-columns: minmax(120px, 0.7fr) minmax(190px, 1.6fr) auto;
-  align-items: end;
-  gap: 12px;
-}
-
-.lav-current-budget {
-  flex: 0 0 auto;
-  padding: 7px 9px;
-  border-radius: 0;
-  background: var(--lav-green-soft);
-  color: #2d6757;
-  font-size: 10.5px;
-  font-weight: 750;
-}
-
-.lav-budget-total {
-  max-width: 310px;
-  margin-bottom: 13px;
-}
-
-.lav-budget-allocations {
-  overflow: hidden;
-  border: 1px solid var(--lav-line);
-  border-radius: 0;
-}
-
-.lav-budget-row {
-  display: grid;
-  min-height: 58px;
-  grid-template-columns: minmax(0, 1fr) minmax(155px, 0.48fr);
-  align-items: center;
-  gap: 16px;
-  padding: 8px 10px 8px 13px;
-  border-top: 1px solid var(--lav-soft-line);
-}
-
-.lav-budget-row:first-child {
-  border-top: 0;
-}
-
-.lav-budget-row > span strong,
-.lav-budget-row > span small {
-  display: block;
-}
-
-.lav-budget-row > span strong {
-  font-size: 12px;
-}
-
-.lav-budget-row > span small {
-  margin-top: 3px;
-  color: var(--lav-muted);
-  font-size: 10px;
-}
-
-.lav-budget-row input {
-  width: 100%;
-  height: 39px;
-  padding: 0 10px;
-  border: 1px solid #cfd8d3;
-  border-radius: 0;
-  color: var(--lav-ink);
-  font-size: 12px;
-  text-align: right;
-  outline: none;
-}
-
-.lav-budget-row input:focus {
-  border-color: #698f83;
-  box-shadow: none;
-}
-
-.lav-budget-check {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 18px;
-  margin: 10px 0 14px;
-  color: var(--lav-muted);
-  font-size: 10.5px;
-}
-
-.lav-budget-check strong {
-  margin-left: 4px;
-  color: var(--lav-ink);
-  font-size: 11.5px;
-}
-
-.lav-budget-check.over,
-.lav-budget-check.over strong {
-  color: var(--lav-red);
-}
-
-.lav-budget-empty {
-  margin: 0;
-  padding: 14px;
-  border-radius: 0;
-  background: #f4f6f4;
-  color: var(--lav-muted);
-  font-size: 11.5px;
 }
 
 /* Forms */
@@ -1452,10 +939,6 @@
 
 .lav-form-grid.request-form {
   grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-.lav-form-grid.progress-form {
-  grid-template-columns: minmax(110px, 0.45fr) 1fr 1fr;
 }
 
 .lav-form-grid .span-two {
@@ -1959,8 +1442,7 @@
   font-size: 10.5px;
 }
 
-.lav-view.ceo-readable .lav-page-head p,
-.lav-view.ceo-readable .lav-project-detail > header p {
+.lav-view.ceo-readable .lav-page-head p {
   font-size: 12.5px;
 }
 
@@ -1989,41 +1471,8 @@
   font-size: 14.5px;
 }
 
-.lav-view.ceo-readable .lav-scope-card li strong,
-.lav-view.ceo-readable .lav-project-list-copy strong {
+.lav-view.ceo-readable .lav-scope-card li strong {
   font-size: 13px;
-}
-
-.lav-view.ceo-readable .lav-project-list-copy small,
-.lav-view.ceo-readable .lav-project-percent {
-  font-size: 11px;
-}
-
-.lav-view.ceo-readable .lav-project-dates span,
-.lav-view.ceo-readable .lav-project-facts span {
-  font-size: 10.5px;
-}
-
-.lav-view.ceo-readable .lav-project-dates strong,
-.lav-view.ceo-readable .lav-progress-note strong,
-.lav-view.ceo-readable .lav-budget-row > span strong {
-  font-size: 12.5px;
-}
-
-.lav-view.ceo-readable .lav-project-dates small,
-.lav-view.ceo-readable .lav-progress-note span,
-.lav-view.ceo-readable .lav-progress-note small,
-.lav-view.ceo-readable .lav-project-facts small,
-.lav-view.ceo-readable .lav-budget-row > span small {
-  font-size: 11px;
-}
-
-.lav-view.ceo-readable .lav-progress-block > div:first-child span {
-  font-size: 12px;
-}
-
-.lav-view.ceo-readable .lav-project-facts strong {
-  font-size: 15px;
 }
 
 .lav-view.ceo-readable .lav-request-id span {
@@ -2368,13 +1817,6 @@
 }
 
 @media (max-width: 1080px) {
-  .lav-project-create-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
-  .lav-project-layout {
-    grid-template-columns: minmax(210px, 0.78fr) minmax(0, 1.5fr);
-  }
 
   .lav-request-context {
     grid-template-columns: 1fr 1fr;
@@ -2459,41 +1901,16 @@
     padding: 38px 22px;
   }
 
-  .lav-summary-grid,
-  .lav-project-facts {
+  .lav-summary-grid {
     grid-template-columns: repeat(2, 1fr);
-  }
-
-  .lav-project-create-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .lav-summary-card:last-child {
     grid-column: span 2;
   }
 
-  .lav-project-facts article:nth-child(3) {
-    grid-column: span 2;
-    border-top: 1px solid var(--lav-line);
-    border-left: 0;
-  }
-
-  .lav-home-grid,
-  .lav-project-layout {
+  .lav-home-grid {
     grid-template-columns: 1fr;
-  }
-
-  .lav-project-list {
-    display: grid;
-    grid-template-columns: repeat(2, 1fr);
-  }
-
-  .lav-project-list > button:nth-child(2) {
-    border-top: 0;
-  }
-
-  .lav-project-list > button:nth-child(even) {
-    border-left: 1px solid var(--lav-soft-line);
   }
 
   .lav-request-toolbar {
@@ -2554,100 +1971,20 @@
 
   .lav-summary-grid,
   .lav-home-actions,
-  .lav-project-list,
-  .lav-project-facts,
   .lav-form-grid.request-form,
-  .lav-form-grid.progress-form,
   .lav-decision-options {
     grid-template-columns: 1fr;
   }
 
-  .lav-project-create-toggle {
-    grid-template-columns: 34px minmax(0, 1fr);
-  }
-
-  .lav-project-create-toggle b {
-    grid-column: 2;
-  }
-
-  .lav-project-create-grid,
-  .lav-cost-code-fields {
-    grid-template-columns: 1fr;
-  }
-
-  .lav-cost-code-fields .lav-button {
-    width: 100%;
-  }
-
   .lav-summary-card:last-child,
-  .lav-project-facts article:nth-child(3),
   .lav-form-grid .span-two,
   .lav-form-grid .span-three,
   .lav-form-grid .offset-one {
     grid-column: auto;
   }
 
-  .lav-project-facts article,
-  .lav-project-facts article:nth-child(3) {
-    border-top: 1px solid var(--lav-line);
-    border-left: 0;
-  }
-
-  .lav-project-facts article:first-child {
-    border-top: 0;
-  }
-
-  .lav-project-list > button:nth-child(2),
-  .lav-project-list > button:nth-child(even) {
-    border-top: 1px solid var(--lav-soft-line);
-    border-left: 0;
-  }
-
-  .lav-project-detail > header {
-    align-items: flex-start;
-    flex-direction: column;
+  .lav-inline-form {
     padding: 16px;
-  }
-
-  .lav-project-dates {
-    width: 100%;
-  }
-
-  .lav-progress-block,
-  .lav-inline-form,
-  .lav-ceo-project-tools {
-    padding: 16px;
-  }
-
-  .lav-ceo-project-tools > header,
-  .lav-ceo-tool-card > header {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  .lav-ceo-project-tools > header > small {
-    text-align: left;
-  }
-
-  .lav-current-budget {
-    align-self: flex-start;
-  }
-
-  .lav-budget-row {
-    grid-template-columns: 1fr;
-    gap: 8px;
-    padding: 11px;
-  }
-
-  .lav-budget-check {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 5px;
-  }
-
-  .lav-project-facts {
-    margin-right: 16px;
-    margin-left: 16px;
   }
 
   .lav-inline-form > header,
