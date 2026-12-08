@@ -142,9 +142,10 @@ export async function disablePush(signingOut = false): Promise<void> {
 }
 
 /**
- * Run after sign-in. If this browser's subscription belongs to someone else (shared device), the server stops
- * sending their notices here and the browser subscription is dropped, so the new person has to turn it on
- * themselves. If it is the same person and the server lost it (the browser renewed it), it is re-registered.
+ * Run after sign-in. Notifications stay on through sign-out, so the same person signing back in finds them on.
+ * If this browser's subscription belongs to someone else (shared device), the server stops sending their
+ * notices here and the browser subscription is dropped, so the new person has to turn it on themselves. If it
+ * is the same person and the server lost it (the browser renewed it), it is re-registered.
  */
 export async function syncPushOnSignIn(userId: number, publicKey: string | null): Promise<void> {
   if (pushSupport().state !== 'supported' || Notification.permission !== 'granted') return
@@ -163,9 +164,14 @@ export async function syncPushOnSignIn(userId: number, publicKey: string | null)
   rememberOwner(null)
 }
 
+/** The push address in the same written form the server stores it in, so the two always match. */
+function normalizedEndpoint(endpoint: string): string {
+  try { return new URL(endpoint.trim()).toString() } catch { return endpoint.trim() }
+}
+
 /** First 16 hex characters of SHA-256(endpoint), matching the server's device list. */
 export async function endpointHashPrefix(endpoint: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(endpoint))
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(normalizedEndpoint(endpoint)))
   return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('').slice(0, 16)
 }
 

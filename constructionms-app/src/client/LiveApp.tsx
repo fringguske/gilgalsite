@@ -14,7 +14,7 @@ import type { LiveDestination } from './LiveApiViews'
 import PublicLandingView from './PublicLandingView'
 import { PendingVerification } from './pendingVerification'
 import { exactDestination, isSafeAppPath } from '@/ConstructionMS.Application/Notifications/NotificationRules'
-import { disablePush, listenToServiceWorker, registerServiceWorker, syncPushOnSignIn } from './notifications/pushClient'
+import { listenToServiceWorker, registerServiceWorker, syncPushOnSignIn } from './notifications/pushClient'
 import { playNotificationSound, unlockAudioOnFirstGesture } from './notifications/notificationSound'
 import { captureInstallPrompt } from './notifications/installPrompt'
 import { categoryLabel, formatNoticeTime, priorityLabel } from './notifications/notificationLabels'
@@ -605,13 +605,6 @@ function loginPathFor(destination: string) {
   return destination !== '/' && isSafeAppPath(destination) ? `/login?next=${encodeURIComponent(destination)}` : '/login'
 }
 
-function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timer = window.setTimeout(() => reject(new Error('Timed out')), ms)
-    promise.then(value => { window.clearTimeout(timer); resolve(value) }, error => { window.clearTimeout(timer); reject(error) })
-  })
-}
-
 function LiveSession() {
   const [currentUser, setCurrentUser] = useState<CurrentUser | null>()
   const [sessionError, setSessionError] = useState<string | null>(null)
@@ -666,8 +659,8 @@ function LiveSession() {
 
   async function logout() {
     PendingVerification.clear()
-    // Signing out turns notifications off on this device, so the next person using it does not receive them.
-    try { await withTimeout(disablePush(true), 4_000) } catch { /* sign out anyway */ }
+    // Notifications stay on after signing out, so the person still hears about work on their phone. They move
+    // away from this device only when a different account signs in on it (syncPushOnSignIn).
     try { await authApi.logout() } finally { setCurrentUser(null) }
   }
   function credentialsChanged(message: string) { setCurrentUser(null); setSessionError(null); setSessionMessage(message) }

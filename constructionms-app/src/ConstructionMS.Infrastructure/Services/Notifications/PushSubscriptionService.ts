@@ -52,6 +52,15 @@ export function endpointHash(endpoint: string): string {
 }
 
 /**
+ * The push address in the written form it is stored in (as checked when it was registered). Looking a device up
+ * by the raw text the browser sends could miss it if the two forms differ, and the app would then think the
+ * device was unknown and switch it off.
+ */
+export function normalizeEndpoint(endpoint: string): string {
+  try { return new URL(endpoint.trim()).toString() } catch { return endpoint.trim() }
+}
+
+/**
  * Devices and notification settings for the signed-in person. The user always comes from the session, never
  * from the request body. A browser endpoint belongs to one person at a time: signing in as someone else on a
  * shared device moves it, so the previous person's notices stop reaching that device.
@@ -152,7 +161,7 @@ export class PushSubscriptionService {
    */
   async syncAsync(userId: number, endpoint: string): Promise<{ state: PushDeviceState; deviceId: number | null }> {
     await this.requireActiveUserAsync(userId)
-    const hash = endpointHash(endpoint.trim())
+    const hash = endpointHash(normalizeEndpoint(endpoint))
     const [existing] = await this.db
       .select({ id: pushSubscriptions.id, userId: pushSubscriptions.userId, isActive: pushSubscriptions.isActive })
       .from(pushSubscriptions)
@@ -173,7 +182,7 @@ export class PushSubscriptionService {
   /** Turns this browser off for the signed-in person (disable button, or sign out). */
   async removeByEndpointAsync(userId: number, endpoint: string, reason: 'RemovedByUser' | 'SignedOut'): Promise<boolean> {
     await this.requireActiveUserAsync(userId)
-    const hash = endpointHash(endpoint.trim())
+    const hash = endpointHash(normalizeEndpoint(endpoint))
     return await this.db.transaction(async tx => {
       const [existing] = await tx
         .select({ id: pushSubscriptions.id })

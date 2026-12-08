@@ -294,3 +294,16 @@ test('a phone confirms a push without signing in; wrong codes are refused', { sk
   const item = (list.data as { items: { title: string; pushStatus: string | null }[] }).items.find(entry => entry.title === 'Receipt test')
   assert.equal(item?.pushStatus, 'Delivered', 'the history shows that it reached the device')
 })
+
+test('a device is recognised at sign-in even if the browser writes its address differently', { skip }, async () => {
+  const device = fakeDevice()
+  const shouty = { ...device, endpoint: device.endpoint.replace('https://fcm.googleapis.com', 'https://FCM.GoogleApis.com') }
+  assert.equal((await api(people.storeB!, 'POST', '/notifications/push/devices', shouty)).status, 200)
+  const sync = await api(people.storeB!, 'POST', '/notifications/push/devices/sync', { endpoint: shouty.endpoint })
+  assert.equal((sync.data as { state: string }).state, 'active', 'the same device, not an unknown one')
+  // Signing out of the app does not touch the device: notifications keep arriving until someone else signs in.
+  assert.equal((await api(people.storeB!, 'POST', '/auth/logout', {})).status, 204)
+  const [row] = await sql<{ IsActive: boolean }[]>`
+    SELECT "IsActive" FROM "PushSubscriptions" WHERE "UserId" = ${people.storeB!.id} ORDER BY "Id" DESC LIMIT 1`
+  assert.equal(row?.IsActive, true)
+})
