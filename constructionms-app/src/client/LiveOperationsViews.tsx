@@ -46,6 +46,8 @@ import { EvidenceFiles } from './EvidenceReferenceField'
 import { PaperworkLink } from './PurchasePaperworkView'
 import { ScrollableTable } from './ScrollableTable'
 import { statusText } from './statusLabels'
+import './flat-records.css'
+import { FlatMeta } from './FlatRecord'
 
 function messageOf(error: unknown) {
   return error instanceof ApiError || error instanceof Error ? error.message : 'The action could not be completed.'
@@ -1069,8 +1071,8 @@ export function LivePettyCashView({ currentUser }: { currentUser: CurrentUser })
       <button type="button" className={view === 'waiting' ? 'active' : ''} aria-current={view === 'waiting' ? 'page' : undefined} onClick={() => setSearchParams({ view: 'waiting' }, { replace: true })}>Waiting</button>
       <button type="button" className={view === 'closed' ? 'active' : ''} aria-current={view === 'closed' ? 'page' : undefined} onClick={() => setSearchParams({ view: 'closed' }, { replace: true })}>Closed</button>
     </nav>}
-    <section className="lav-panel ops-panel"><header className="lav-panel-head"><div><h2>{sectionedPettyCash ? view === 'action' ? 'Needs action' : view === 'waiting' ? 'Waiting' : 'Closed records' : 'Petty cash records'}</h2></div><strong>{visibleItems.length} records</strong></header>
-      {visibleItems.length ? <div className="petty-cash-list">{visibleItems.map(item => <PettyCashCard key={item.id} item={item} currentUser={currentUser} run={run}/>)}</div> : <Empty>No petty cash record in this section.</Empty>}
+    <section className="lav-panel ops-panel flat-list-panel"><header className="lav-panel-head"><div><h2>{sectionedPettyCash ? view === 'action' ? 'Needs action' : view === 'waiting' ? 'Waiting' : 'Closed records' : 'Petty cash records'}</h2></div><strong>{visibleItems.length} record{visibleItems.length === 1 ? '' : 's'}</strong></header>
+      {visibleItems.length ? <div className="flat-record-list">{visibleItems.map(item => <PettyCashCard key={item.id} item={item} currentUser={currentUser} run={run}/>)}</div> : <Empty>No petty cash record in this section.</Empty>}
     </section>
   </div>
 }
@@ -1089,17 +1091,24 @@ function PettyCashRequestForm({ summaries, run, onSaved }: { summaries: ProjectS
 function PettyCashCard({ item, currentUser, run }: { item: PettyCashRequest; currentUser: CurrentUser; run: (action: () => Promise<unknown>, text: string) => Promise<boolean> }) {
   const [open, setOpen] = useState<'decision' | 'disburse' | 'confirm' | 'reconcile' | 'review' | null>(null)
   const role = currentUser.role
-  return <article className="petty-cash-card">
-    <header><div><span>{item.projectName}</span><small className="petty-cash-purpose-label">Purpose</small><h3>{item.purpose}</h3><small>{item.costCode} · requested by {item.requestedByName}</small></div><b className={`ops-status ${item.status.toLowerCase()}`}>{statusText('PettyCash', item.status)}</b></header>
-    <div className="petty-cash-facts"><span>Requested<strong>{money(item.amountRequested)}</strong></span><span>Approved<strong>{item.amountApproved ? money(item.amountApproved) : 'Waiting'}</strong></span><span>Needed<strong>{new Intl.DateTimeFormat('en-KE', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(`${item.neededByDate}T00:00:00`))}</strong></span><span>Evidence<strong>{item.latestReconciliation?.evidenceReference ?? item.disbursement?.evidenceReference ?? 'Waiting'}</strong></span></div>
-    {item.disbursement && <p className="petty-cash-proof">Handed to {item.disbursement.recipientName}: {money(item.disbursement.amount)} by {item.disbursement.method}{item.disbursement.externalReference !== item.disbursement.disbursementNumber.toUpperCase() && ` · ${item.disbursement.externalReference}`}</p>}
-    {item.receiptConfirmation && <p className="petty-cash-proof">Receipt confirmed by {item.receiptConfirmation.confirmedByName} · {when(item.receiptConfirmation.confirmedAt)}</p>}
-    {item.latestReconciliation && <p className="petty-cash-proof">Accounted: {money(item.latestReconciliation.amountSpent)} spent + {money(item.latestReconciliation.amountReturned)} returned · {item.latestReconciliation.status}</p>}
-    {(item.disbursement || item.latestReconciliation) && <div className="petty-cash-evidence">
-      {item.disbursement && <EvidenceFiles sourceType="PettyCashDisbursement" sourceId={item.disbursement.id} kind="PaymentProof" label="Handover files" canUpload={role === 'Finance Officer' && item.disbursement.disbursedByUserId === currentUser.id}/>}
-      {item.latestReconciliation && <EvidenceFiles sourceType="PettyCashReconciliation" sourceId={item.latestReconciliation.id} kind="Receipt" label="Receipt files" canUpload={role === 'Contractor' && item.latestReconciliation.submittedByName === currentUser.fullName}/>}
-    </div>}
-    <div className="ops-buttons petty-cash-actions">
+  const tone = item.status === 'Reconciled' ? 'complete' : item.status === 'Rejected' ? 'danger' : 'pending'
+  const neededBy = new Intl.DateTimeFormat('en-KE', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(`${item.neededByDate}T00:00:00`))
+  const handover = item.disbursement
+    ? `Handed to ${item.disbursement.recipientName}: ${money(item.disbursement.amount)} by ${item.disbursement.method}${item.disbursement.externalReference !== item.disbursement.disbursementNumber.toUpperCase() ? ` · ${item.disbursement.externalReference}` : ''}`
+    : null
+  const receipt = item.receiptConfirmation ? `Receipt confirmed by ${item.receiptConfirmation.confirmedByName} · ${when(item.receiptConfirmation.confirmedAt)}` : null
+  const accounted = item.latestReconciliation
+    ? `Accounted: ${money(item.latestReconciliation.amountSpent)} spent + ${money(item.latestReconciliation.amountReturned)} returned · ${item.latestReconciliation.status}`
+    : null
+  // The latest thing that happened, in one line; the earlier steps are under "View details".
+  const latest = accounted ?? receipt ?? handover
+    ?? (item.status === 'Rejected' ? `Not approved${item.financeDecisionAt ? ` · ${when(item.financeDecisionAt)}` : ''}`
+      : item.amountApproved ? `Approved ${money(item.amountApproved)}${item.financeDecisionAt ? ` · ${when(item.financeDecisionAt)}` : ''}` : null)
+  return <article className="flat-record">
+    <div className="flat-record-head"><h3>{item.purpose}</h3><span className={`flat-status ${tone}`}>{statusText('PettyCash', item.status)}</span></div>
+    <FlatMeta items={[item.projectName, `${money(item.amountRequested)} requested`, `Needed ${neededBy}`, `By ${item.requestedByName}`]}/>
+    {latest && <p className={`flat-record-outcome ${item.status === 'Rejected' ? 'danger' : ''}`}>{latest}{item.status === 'Rejected' && item.financeDecisionNotes && <q>{item.financeDecisionNotes}</q>}</p>}
+    <div className="flat-record-actions">
       {role === 'Finance Officer' && item.status === 'PendingFinanceApproval' && <button className="lav-button primary" onClick={() => setOpen('decision')}>Review request</button>}
       {role === 'Finance Officer' && item.status === 'Approved' && <button className="lav-button primary" onClick={() => setOpen('disburse')}>Record handover</button>}
       {role === 'Contractor' && item.status === 'Disbursed' && item.requestedByUserId === currentUser.id && !item.receiptConfirmation && <button className="lav-button primary" onClick={() => setOpen('confirm')}>Confirm receipt</button>}
@@ -1111,6 +1120,27 @@ function PettyCashCard({ item, currentUser, run }: { item: PettyCashRequest; cur
     {open === 'confirm' && <PettyCashReceiptForm item={item} close={() => setOpen(null)} run={run}/>}
     {open === 'reconcile' && <PettyCashReconciliationForm item={item} close={() => setOpen(null)} run={run}/>}
     {open === 'review' && <PettyCashReview item={item} close={() => setOpen(null)} run={run}/>}
+    <details className="flat-record-details">
+      <summary>View details</summary>
+      <div className="flat-detail-body">
+        <dl className="flat-facts">
+          <div><dt>Request number</dt><dd>{item.requestNumber}</dd></div>
+          <div><dt>Budget area</dt><dd>{item.costCode} · {item.costCodeName}</dd></div>
+          <div><dt>Requested</dt><dd>{money(item.amountRequested)} · {when(item.requestedAt)}</dd></div>
+          <div><dt>Approved</dt><dd>{item.amountApproved ? money(item.amountApproved) : 'Waiting'}{item.financeApprovedByName ? ` · ${item.financeApprovedByName}` : ''}</dd></div>
+          <div><dt>Needed by</dt><dd>{neededBy}</dd></div>
+          <div><dt>Evidence</dt><dd>{item.latestReconciliation?.evidenceReference ?? item.disbursement?.evidenceReference ?? 'Waiting'}</dd></div>
+        </dl>
+        {item.financeDecisionNotes && <p className="flat-note"><b>Decision note:</b> {item.financeDecisionNotes}</p>}
+        {handover && <p className="flat-note">{handover}</p>}
+        {receipt && <p className="flat-note">{receipt}</p>}
+        {accounted && <p className="flat-note">{accounted}</p>}
+        {(item.disbursement || item.latestReconciliation) && <div className="petty-cash-evidence">
+          {item.disbursement && <EvidenceFiles sourceType="PettyCashDisbursement" sourceId={item.disbursement.id} kind="PaymentProof" label="Handover files" canUpload={role === 'Finance Officer' && item.disbursement.disbursedByUserId === currentUser.id}/>}
+          {item.latestReconciliation && <EvidenceFiles sourceType="PettyCashReconciliation" sourceId={item.latestReconciliation.id} kind="Receipt" label="Receipt files" canUpload={role === 'Contractor' && item.latestReconciliation.submittedByName === currentUser.fullName}/>}
+        </div>}
+      </div>
+    </details>
   </article>
 }
 

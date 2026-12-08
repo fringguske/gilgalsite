@@ -1,0 +1,161 @@
+/*
+ * Flat records: one compact entry per record, readable in a glance.
+ * Line 1: the name and one status. Line 2: where, how much, what kind. Line 3: the latest outcome.
+ * Everything else sits behind "View details". Square corners and the green and white palette of the app.
+ */
+
+.flat-record-list { display: grid; }
+.flat-record-list > .lav-empty { margin: 1rem 0; }
+
+.flat-record {
+  display: grid;
+  gap: .3rem;
+  padding: .95rem 1rem;
+  border-bottom: 1px solid #e3e8e6;
+  background: #fff;
+}
+.flat-record:last-child { border-bottom: 0; }
+
+.flat-record-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: .75rem;
+}
+.flat-record-head h3 {
+  margin: 0;
+  min-width: 0;
+  color: #1d2d36;
+  font-size: 1rem;
+  font-weight: 750;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.flat-status {
+  flex: none;
+  padding: .15rem .45rem;
+  border: 1px solid transparent;
+  font-size: .72rem;
+  font-weight: 700;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+.flat-status.pending, .flat-status.return { color: #8a5419; background: #fbf3e7; border-color: #f0dfc4; }
+.flat-status.success { color: #24624f; background: #eaf4f0; border-color: #cfe4dc; }
+.flat-status.danger { color: #973c32; background: #faece9; border-color: #efd2cc; }
+.flat-status.complete, .flat-status.neutral { color: #41565e; background: #f0f3f2; border-color: #dfe5e3; }
+
+.flat-record-meta {
+  margin: 0;
+  overflow: hidden;
+  color: #5b6b72;
+  font-size: .8rem;
+  line-height: 1.45;
+}
+/* Every fact carries a dot in front of it; the row is pulled left by one dot width and clipped, so the dot in
+   front of the first fact on each line falls outside the box. */
+.flat-record-meta > span { display: flex; flex-wrap: wrap; margin-left: -1.1rem; }
+.flat-record-meta > span > span { white-space: nowrap; }
+.flat-record-meta > span > span::before { content: '·'; display: inline-block; width: 1.1rem; color: #a5b1ad; text-align: center; }
+
+.flat-record-outcome {
+  margin: .1rem 0 0;
+  color: #34474f;
+  font-size: .8rem;
+  line-height: 1.45;
+}
+.flat-record-outcome.danger { color: #8f3a31; }
+.flat-record-outcome q { margin-left: .35rem; color: #5b6b72; quotes: '“' '”'; }
+
+/* Progressive disclosure */
+.flat-record-details { margin-top: .15rem; }
+.flat-record-details > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  padding: .2rem 0;
+  color: #2d5f53;
+  cursor: pointer;
+  font-size: .78rem;
+  font-weight: 750;
+  list-style: none;
+}
+.flat-record-details > summary::-webkit-details-marker { display: none; }
+.flat-record-details > summary::before { content: '›'; display: inline-block; font-size: 1rem; line-height: 1; transition: transform .12s ease; }
+.flat-record-details[open] > summary::before { transform: rotate(90deg); }
+.flat-record-details > summary:focus-visible { outline: 3px solid #d4a85d; outline-offset: 2px; }
+.flat-record-details[open] > summary { margin-bottom: .5rem; }
+.flat-record-details > .flat-detail-body {
+  display: grid;
+  gap: .85rem;
+  padding: .1rem 0 .2rem .9rem;
+  border-left: 2px solid #e3e8e6;
+}
+.flat-detail-body h4 { margin: 0 0 .35rem; color: #34474f; font-size: .76rem; font-weight: 750; }
+
+.flat-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: .55rem 1.2rem;
+  margin: 0;
+}
+.flat-facts > div { min-width: 0; }
+.flat-facts dt { color: #6b7a80; font-size: .72rem; }
+.flat-facts dd { margin: .1rem 0 0; color: #1d2d36; font-size: .82rem; overflow-wrap: anywhere; }
+
+.flat-note { margin: 0; color: #34474f; font-size: .8rem; line-height: 1.45; }
+.flat-note b { font-weight: 700; color: #1d2d36; }
+
+/* Steps of a request, flat */
+.flat-steps { margin: 0; padding: 0; list-style: none; display: grid; gap: .45rem; }
+.flat-steps li { display: grid; grid-template-columns: 1.1rem minmax(0, 1fr) auto; gap: .55rem; align-items: start; font-size: .8rem; }
+.flat-steps li > i { width: .6rem; height: .6rem; margin-top: .3rem; border: 2px solid #b8c4c0; }
+.flat-steps li.done > i { background: #2c6a55; border-color: #2c6a55; }
+.flat-steps li.current > i { border-color: #bd743f; }
+.flat-steps li.stopped > i { background: #a7483c; border-color: #a7483c; }
+.flat-steps li strong { color: #1d2d36; font-weight: 650; }
+.flat-steps li.upcoming strong { color: #7b898e; font-weight: 500; }
+.flat-steps li p { margin: .05rem 0 0; color: #5b6b72; }
+.flat-steps li small { color: #6b7a80; white-space: nowrap; }
+
+/* Approval and order history, flat */
+.flat-history { margin: 0; padding: 0; list-style: none; display: grid; gap: .45rem; }
+.flat-history li { font-size: .8rem; color: #34474f; }
+.flat-history li strong { color: #1d2d36; font-weight: 650; }
+.flat-history li span { color: #5b6b72; }
+.flat-history li blockquote { margin: .15rem 0 0; color: #5b6b72; font-style: normal; }
+
+/* Actions stay visible; forms inside a record lose their own box */
+.flat-record-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-top: .3rem; }
+.flat-record-actions > span { flex: 1 1 14rem; color: #5b6b72; font-size: .78rem; }
+.flat-record .lav-workflow-form,
+.flat-record .lav-inline-form,
+.flat-record .petty-cash-inline {
+  margin-top: .35rem;
+  padding: .75rem 0 0;
+  border: 0;
+  border-top: 1px dashed #d6ddda;
+  background: transparent;
+}
+.flat-record .lav-kicker { color: #34474f; font-size: .76rem; letter-spacing: 0; text-transform: none; }
+.flat-record .lav-separation-note { display: none; }
+.flat-record .paperwork-link { font-size: .8rem; }
+.flat-record .lav-history,
+.flat-record .lav-order-milestones { border: 0; background: transparent; }
+
+/* The list's own header: plain, no box */
+.flat-list-panel { border: 0; background: transparent; padding: 0; }
+.flat-list-panel > .lav-panel-head { padding: 0 0 .6rem; border: 0; background: transparent; min-height: 0; }
+.flat-list-panel > .lav-panel-head h2 { font-size: .95rem; }
+.flat-list-panel > .flat-record-list { border: 1px solid #dfe5e3; background: #fff; }
+
+@media (max-width: 560px) {
+  .flat-record { padding: .85rem .8rem; }
+  .flat-record-head h3 { font-size: .95rem; }
+  .flat-record-actions .lav-button { flex: 1 1 auto; }
+  .flat-steps li { grid-template-columns: 1.1rem minmax(0, 1fr); }
+  .flat-steps li small { grid-column: 2; white-space: normal; }
+}
+.flat-record-actions:empty { display: none; }
+.flat-list-hint { margin: 0 0 .6rem; color: #5b6b72; font-size: .8rem; }

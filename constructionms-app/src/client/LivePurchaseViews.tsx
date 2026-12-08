@@ -16,6 +16,8 @@ import {
 import { statusText } from './statusLabels'
 import { PaperworkLink } from './PurchasePaperworkView'
 import './live-api.css'
+import './flat-records.css'
+import { FlatMeta } from './FlatRecord'
 
 export interface LiveProcurementViewProps {
   currentUser: CurrentUser
@@ -309,7 +311,7 @@ export function LiveProcurementView({ currentUser }: LiveProcurementViewProps) {
           }}
         />
       ) : (
-        <section className="lav-panel">
+        <section className="lav-panel flat-list-panel">
           <header className="lav-panel-head lav-request-toolbar">
             <div>
               <h2>Approved requests waiting for an order</h2>
@@ -328,8 +330,11 @@ export function LiveProcurementView({ currentUser }: LiveProcurementViewProps) {
           {procurement && availableSuppliers.length === 0 && (
             <Notice>Add the suppliers you buy from under Suppliers before placing an order.</Notice>
           )}
+          {procurement && availableSuppliers.length > 0 && visibleToOrder.length > 0 && (
+            <p className="flat-list-hint">Agree the price and delivery with the supplier, then record the order here.</p>
+          )}
 
-          <div className="lav-purchase-list">
+          <div className="flat-record-list">
             {visibleToOrder.length === 0 ? (
               <EmptyState
                 title="Nothing to order"
@@ -372,34 +377,18 @@ function OrderRequestCard({
   const [open, setOpen] = useState(false)
 
   return (
-    <article className="lav-purchase-card">
-      <header>
-        <div className="lav-request-id">
-          <span>{requisition.requestType === 'StockReplenishment' ? 'STORE RESTOCK' : 'SITE REQUEST'}</span>
-          <strong>{formatNumber(requisition.quantity)} {requisition.materialUnit} {requisition.materialName}</strong>
-          <small>{requisition.projectName}</small>
-        </div>
-        <span className="lav-status pending">Waiting for Finance Officer</span>
-      </header>
-
-      <div className="lav-purchase-facts order">
-        <div>
-          <span>Needed by</span>
-          <strong>{formatDate(requisition.neededByDate)}</strong>
-        </div>
-        <div>
-          <span>Budget area</span>
-          <strong>{requisition.costCode} · {requisition.costCodeName}</strong>
-        </div>
-        <div>
-          <span>Purpose</span>
-          <strong>{requisition.purpose}</strong>
-        </div>
-        <div>
-          <span>Approved</span>
-          <strong>{formatDateTime(requisition.approvedAt)}</strong>
-        </div>
+    <article className="flat-record">
+      <div className="flat-record-head">
+        <h3>{requisition.materialName}</h3>
+        <span className="flat-status pending">Waiting for Finance Officer</span>
       </div>
+      <FlatMeta items={[
+        requisition.projectName,
+        `${formatNumber(requisition.quantity)} ${requisition.materialUnit}`,
+        requisition.requestType === 'StockReplenishment' ? 'Store restock' : 'Site request',
+        `Needed ${formatDate(requisition.neededByDate)}`,
+      ]}/>
+      <p className="flat-record-outcome">Approved {formatDateTime(requisition.approvedAt)}</p>
 
       {open ? (
         <PlaceOrderForm
@@ -409,13 +398,24 @@ function OrderRequestCard({
           onPlaced={onPlaced}
         />
       ) : canOrder && (
-        <div className="lav-card-action-row">
-          <span>Agree the price and delivery with the supplier, then record the order here.</span>
+        <div className="flat-record-actions">
           <button className="lav-button primary" type="button" disabled={suppliers.length === 0} onClick={() => setOpen(true)}>
             Order from a supplier
           </button>
         </div>
       )}
+
+      <details className="flat-record-details">
+        <summary>View details</summary>
+        <div className="flat-detail-body">
+          <dl className="flat-facts">
+            <div><dt>Budget area</dt><dd>{requisition.costCode} · {requisition.costCodeName}</dd></div>
+            <div><dt>Purpose</dt><dd>{requisition.purpose}</dd></div>
+            <div><dt>Needed by</dt><dd>{formatDate(requisition.neededByDate)}</dd></div>
+            <div><dt>Approved</dt><dd>{formatDateTime(requisition.approvedAt)}</dd></div>
+          </dl>
+        </div>
+      </details>
     </article>
   )
 }
@@ -824,7 +824,7 @@ export function LivePurchaseOrdersView({ currentUser }: LivePurchaseOrdersViewPr
       {loading ? (
         <LoadingBlock label="Loading purchase orders…" />
       ) : (
-        <section className="lav-panel">
+        <section className="lav-panel flat-list-panel">
           <header className="lav-panel-head lav-request-toolbar">
             <div>
               <h2>{orderId === null ? sectionTitle : 'Purchase order'}</h2>
@@ -839,7 +839,7 @@ export function LivePurchaseOrdersView({ currentUser }: LivePurchaseOrdersViewPr
               </label>
             </div>
           </header>
-          <div className="lav-purchase-list">
+          <div className="flat-record-list">
             {filteredOrders.length === 0 ? (
               <EmptyState
                 title="No purchase orders here"
@@ -885,38 +885,18 @@ function PurchaseOrderCard({
   const line = order.lines[0]
 
   return (
-    <article className="lav-purchase-card">
-      <header>
-        <div className="lav-request-id">
-          <span>{order.status === 'Cancelled' ? 'CANCELLED ORDER' : 'PURCHASE ORDER'}</span>
-          <strong>{order.supplierName}</strong>
-          <small>{order.projectName}</small>
-        </div>
-        <span className={`lav-status ${statusTone(order.status)}`}>{orderStatusLabel(order.status)}</span>
-      </header>
-
-      <div className="lav-purchase-facts order">
-        <div>
-          <span>Material</span>
-          <strong>{line ? `${formatNumber(line.quantity)} ${line.materialUnit} ${line.materialName}` : 'No lines returned'}</strong>
-        </div>
-        <div>
-          <span>Order value</span>
-          <strong>{formatMoney(order.totalAmount)}</strong>
-        </div>
-        <div>
-          <span>Expected delivery</span>
-          <strong>{formatDate(order.expectedDeliveryDate)}</strong>
-        </div>
-        <div>
-          <span>Deliver to</span>
-          <strong>{order.deliveryLocation || order.projectName}</strong>
-        </div>
+    <article className="flat-record">
+      <div className="flat-record-head">
+        <h3>{line ? `${formatNumber(line.quantity)} ${line.materialUnit} ${line.materialName}` : 'No lines returned'}</h3>
+        <span className={`flat-status ${statusTone(order.status)}`}>{orderStatusLabel(order.status)}</span>
       </div>
-
-      {order.notes && <p className="lav-action-message">{order.notes}</p>}
-      <OrderMilestones order={order} />
-      <PaperworkLink requisitionId={order.requisitionId} kind="order" id={order.id}/>
+      <FlatMeta items={[
+        order.supplierName,
+        order.projectName,
+        formatMoney(order.totalAmount),
+        `Expected ${formatDate(order.expectedDeliveryDate)}`,
+      ]}/>
+      {order.notes && <p className="flat-record-outcome">{order.notes}</p>}
 
       {action && (
         <OrderActionForm
@@ -932,7 +912,7 @@ function PurchaseOrderCard({
       )}
 
       {showActions && (
-        <div className="lav-card-action-row lav-multi-actions">
+        <div className="flat-record-actions">
           {canCorrect && <button className="lav-button secondary" type="button" onClick={() => setAction('correct')}>Correct details</button>}
           {canSubmit && <button className="lav-button primary" type="button" onClick={() => setAction('submit')}>Submit and approve</button>}
           {canIssue && <button className="lav-button primary" type="button" onClick={() => setAction('issue')}>Issue to supplier</button>}
@@ -943,18 +923,32 @@ function PurchaseOrderCard({
         </div>
       )}
 
-      {(currentUser.role === 'CEO' || currentUser.role === 'Auditor') && (
-        <WorkflowHistory
-          title="Complete order history"
-          events={order.events.map((event) => ({
-            id: event.id,
-            eventType: event.eventType,
-            actor: `${event.actorUserName} · ${event.actorRole}`,
-            notes: event.notes,
-            occurredAt: event.occurredAt,
-          }))}
-        />
-      )}
+      <details className="flat-record-details">
+        <summary>View details</summary>
+        <div className="flat-detail-body">
+          <dl className="flat-facts">
+            <div><dt>Order number</dt><dd>{order.purchaseOrderNumber}</dd></div>
+            <div><dt>Supplier</dt><dd>{order.supplierName}</dd></div>
+            <div><dt>Order value</dt><dd>{formatMoney(order.totalAmount)}</dd></div>
+            <div><dt>Expected delivery</dt><dd>{formatDate(order.expectedDeliveryDate)}</dd></div>
+            <div><dt>Deliver to</dt><dd>{order.deliveryLocation || order.projectName}</dd></div>
+          </dl>
+          <div><h4>Progress</h4><OrderMilestones order={order} /></div>
+          <PaperworkLink requisitionId={order.requisitionId} kind="order" id={order.id}/>
+          {(currentUser.role === 'CEO' || currentUser.role === 'Auditor') && (
+            <WorkflowHistory
+              title="Complete order history"
+              events={order.events.map((event) => ({
+                id: event.id,
+                eventType: event.eventType,
+                actor: `${event.actorUserName} · ${event.actorRole}`,
+                notes: event.notes,
+                occurredAt: event.occurredAt,
+              }))}
+            />
+          )}
+        </div>
+      </details>
     </article>
   )
 }
@@ -965,12 +959,15 @@ function OrderMilestones({ order }: { order: PurchaseOrder }) {
     { label: 'Sent to supplier', at: order.issuedAt, by: order.issuedByUserName, reached: order.status === 'Issued' },
   ]
   return (
-    <ol className="lav-order-milestones" aria-label="Purchase order progress">
+    <ol className="flat-steps" aria-label="Purchase order progress">
       {milestones.map((milestone) => (
-        <li key={milestone.label} className={milestone.at || milestone.reached ? 'done' : ''}>
+        <li key={milestone.label} className={milestone.at || milestone.reached ? 'done' : 'upcoming'}>
           <i aria-hidden="true" />
-          <span>{milestone.label}</span>
-          <small>{milestone.at ? `${formatDateTime(milestone.at)}${milestone.by ? ` · ${milestone.by}` : ''}` : milestone.reached ? 'Completed' : 'Not reached'}</small>
+          <div>
+            <strong>{milestone.label}</strong>
+            {milestone.by && <p>{milestone.by}</p>}
+          </div>
+          <small>{milestone.at ? formatDateTime(milestone.at) : milestone.reached ? 'Completed' : 'Not reached'}</small>
         </li>
       ))}
     </ol>
@@ -1099,30 +1096,21 @@ function WorkflowHistory({
   }>
 }) {
   return (
-    <details className="lav-history">
-      <summary>
-        <span>
-          <strong>{title}</strong>
-          <small>{events.length} recorded events</small>
-        </span>
-        <b>Open</b>
-      </summary>
-      <ol>
+    <div>
+      <h4>{title} · {events.length} recorded event{events.length === 1 ? '' : 's'}</h4>
+      <ol className="flat-history">
         {events.length ? (
           events.map((event, index) => (
             <li key={event.id}>
-              <span>{index + 1}</span>
-              <div>
-                <strong>{event.eventType}</strong>
-                <p>{event.actor} · {formatDateTime(event.occurredAt)}</p>
-                {event.notes && <blockquote>{event.notes}</blockquote>}
-              </div>
+              <strong>{index + 1}. {event.eventType}</strong>
+              <span> · {event.actor} · {formatDateTime(event.occurredAt)}</span>
+              {event.notes && <blockquote>{event.notes}</blockquote>}
             </li>
           ))
         ) : (
-          <li className="lav-history-empty">No detailed events were returned.</li>
+          <li>No detailed events were returned.</li>
         )}
       </ol>
-    </details>
+    </div>
   )
 }

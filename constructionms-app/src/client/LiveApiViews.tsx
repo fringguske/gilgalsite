@@ -31,7 +31,9 @@ import { EvidenceFiles } from './EvidenceReferenceField'
 import { CeoOverview } from './CeoOverview'
 import { OperationalOverview } from './OperationalOverview'
 import { PendingVerification } from './pendingVerification'
-import { RequestProgress } from './RequestProgress'
+import { RequestJourney, requestOutcome } from './RequestProgress'
+import './flat-records.css'
+import { FlatMeta } from './FlatRecord'
 import { PaperworkLink } from './PurchasePaperworkView'
 import { statusText } from './statusLabels'
 import './live-api.css'
@@ -1649,7 +1651,7 @@ export function LiveRequisitionsView({ currentUser }: LiveRequisitionsViewProps)
             <button type="button" className={queueView === 'finished' ? 'active' : ''} aria-current={queueView === 'finished' ? 'page' : undefined} onClick={() => setSearchParams({ view: 'finished' }, { replace: true })}>Finished</button>
           </nav>}
 
-          <section className="lav-panel lav-request-panel">
+          <section className="lav-panel lav-request-panel flat-list-panel">
             <header className="lav-panel-head lav-request-toolbar">
               <div>
                 <h2>{currentUser.role === 'CEO' || currentUser.role === 'Auditor'
@@ -1674,7 +1676,7 @@ export function LiveRequisitionsView({ currentUser }: LiveRequisitionsViewProps)
               </div>
             </header>
 
-            <div className="lav-request-list">
+            <div className="flat-record-list">
               {filteredRequisitions.length ? (
                 filteredRequisitions.map((requisition) => (
                   <RequisitionCard
@@ -2053,49 +2055,28 @@ function RequisitionCard({
       && (requisition.status === 'AwaitingSupervisorDecision' || requisition.status === 'AwaitingTechnicalCheck'))
   const canSeeHistory = currentUser.role === 'CEO' || currentUser.role === 'Auditor'
 
+  const awaitingDecision = requisition.status === 'AwaitingSupervisorDecision' || requisition.status === 'AwaitingTechnicalCheck'
+  const finished = requisition.progress.state === 'Completed'
+  const outcome = requestOutcome(requisition.progress, awaitingDecision)
+  const tone = finished ? 'complete' : statusTone(requisition.status)
+  const requestFor = requisition.requestType === 'StockReplenishment' ? 'Store stock' : 'Site use'
+
   return (
-    <article className="lav-request-card">
-      <header>
-        <div className="lav-request-id">
-          <span>{requisition.requestType === 'StockReplenishment' ? 'STORE REPLENISHMENT' : 'SITE MATERIAL REQUEST'}</span>
-          <strong>{requisition.materialName}</strong>
-          <small>
-            {formatNumber(requisition.quantity)} {requisition.materialUnit} · needed{' '}
-            {formatDate(requisition.neededByDate)}
-          </small>
-        </div>
-        <span className={`lav-status ${statusTone(requisition.status)}`}>
-          {statusLabel(requisition.status)}
-        </span>
-      </header>
-
-      <div className="lav-request-context">
-        <div>
-          <span>Project</span>
-          <strong>{requisition.projectName}</strong>
-        </div>
-        <div>
-          <span>Budget area</span>
-          <strong>
-            {requisition.costCode} · {requisition.costCodeName}
-          </strong>
-        </div>
-        <div>
-          <span>Purpose</span>
-          <strong>{requisition.purpose}</strong>
-        </div>
-        <div><span>Request for</span><strong>{requisition.requestType === 'StockReplenishment' ? 'Store stock' : 'Site use'}</strong></div>
+    <article className="flat-record">
+      <div className="flat-record-head">
+        <h3>{requisition.materialName}</h3>
+        <span className={`flat-status ${tone}`}>{finished ? 'Finished' : statusLabel(requisition.status)}</span>
       </div>
-
-      <RequestProgress progress={requisition.progress} />
-      <PaperworkLink requisitionId={requisition.id}/>
-
-      {requisition.latestTechnicalCheck?.comments && (
-        <div className="lav-review-note">
-          <span>Engineer note</span>
-          <p>{requisition.latestTechnicalCheck.comments}</p>
-        </div>
-      )}
+      <FlatMeta items={[
+        requisition.projectName,
+        `${formatNumber(requisition.quantity)} ${requisition.materialUnit}`,
+        requestFor,
+        `Needed ${formatDate(requisition.neededByDate)}`,
+      ]}/>
+      <p className={`flat-record-outcome ${requisition.progress.state === 'Stopped' ? 'danger' : ''}`}>
+        {outcome.text}
+        {outcome.reason && <q>{outcome.reason}</q>}
+      </p>
 
       {canRevise && (
         <ForemanRevisionForm
@@ -2106,7 +2087,23 @@ function RequisitionCard({
       )}
       {canCheck && <EngineerCheckForm requisition={requisition} onChanged={onChanged} />}
       {canDecide && <SupervisorDecisionForm requisition={requisition} onChanged={onChanged} />}
-      {canSeeHistory && <RequisitionHistory requisition={requisition} />}
+
+      <details className="flat-record-details">
+        <summary>View details</summary>
+        <div className="flat-detail-body">
+          <dl className="flat-facts">
+            <div><dt>Budget area</dt><dd>{requisition.costCode} · {requisition.costCodeName}</dd></div>
+            <div><dt>Purpose</dt><dd>{requisition.purpose}</dd></div>
+            <div><dt>Request for</dt><dd>{requestFor} ({requisition.requestType === 'StockReplenishment' ? 'store replenishment' : 'site material request'})</dd></div>
+          </dl>
+          {requisition.latestTechnicalCheck?.comments && (
+            <p className="flat-note"><b>Engineer note:</b> {requisition.latestTechnicalCheck.comments}</p>
+          )}
+          <div><RequestJourney progress={requisition.progress} /></div>
+          <PaperworkLink requisitionId={requisition.id}/>
+          {canSeeHistory && <RequisitionHistory requisition={requisition} />}
+        </div>
+      </details>
     </article>
   )
 }
@@ -2468,36 +2465,24 @@ function RequisitionHistory({ requisition }: { requisition: Requisition }) {
   }
 
   return (
-    <details className="lav-history">
-      <summary>
-        <span>
-          <strong>Approval history</strong>
-          <small>{requisition.history.length} recorded steps</small>
-        </span>
-        <b>Show steps</b>
-      </summary>
-      <ol>
+    <div>
+      <h4>Approval history · {requisition.history.length} recorded step{requisition.history.length === 1 ? '' : 's'}</h4>
+      <ol className="flat-history">
         {requisition.history.length ? (
           requisition.history.map((event) => {
             const isRequest = event.eventType === 'Requested' || event.eventType === 'StockReplenishmentRequested'
             return <li key={`${event.sequenceNumber}-${event.eventHash}`}>
-              <span aria-hidden="true">{event.sequenceNumber}</span>
-              <div>
-                <strong>{event.eventType.replace(/([a-z])([A-Z])/g, '$1 $2')}</strong>
-                <p>
-                  {event.actorName} · {event.actorRole}
-                </p>
-                {isRequest
-                  ? <blockquote>{requisition.materialName} · {formatNumber(requestedQuantity(event))} {requisition.materialUnit}</blockquote>
-                  : event.comments && <blockquote>{event.comments}</blockquote>}
-                <small>{formatDateTime(event.occurredAt)}</small>
-              </div>
+              <strong>{event.sequenceNumber}. {event.eventType.replace(/([a-z])([A-Z])/g, '$1 $2')}</strong>
+              <span> · {event.actorName} · {event.actorRole} · {formatDateTime(event.occurredAt)}</span>
+              {isRequest
+                ? <blockquote>{requisition.materialName} · {formatNumber(requestedQuantity(event))} {requisition.materialUnit}</blockquote>
+                : event.comments && <blockquote>{event.comments}</blockquote>}
             </li>
           })
         ) : (
-          <li className="lav-history-empty">No history was returned for this record.</li>
+          <li>No history was returned for this record.</li>
         )}
       </ol>
-    </details>
+    </div>
   )
 }

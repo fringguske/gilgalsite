@@ -365,3 +365,5 @@ button.audit-chain-row:focus-visible {
     justify-self: start;
   }
 }
+
+@media(max-width:680px){.ops-action-nav.petty-cash-section-nav{grid-template-columns:repeat(3,minmax(0,1fr))}.ops-action-nav.petty-cash-section-nav button{border-bottom:0;border-right:1px solid #cbd4db;min-height:40px;padding:.5rem .35rem;font-size:.8rem}.ops-action-nav.petty-cash-section-nav button:last-child{border-right:0}}

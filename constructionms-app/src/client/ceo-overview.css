@@ -452,16 +452,10 @@
 }
 
 @media (max-width: 560px) {
-  .requisition-section-nav {
-    grid-template-columns: 1fr;
-  }
-
+  /* Three short tabs fit side by side on a phone. */
   .requisition-section-nav button {
-    border-right: 0;
-    border-bottom: 1px solid #cbd4db;
-  }
-
-  .requisition-section-nav button:last-child {
-    border-bottom: 0;
+    min-height: 40px;
+    padding: 0.5rem 0.35rem;
+    font-size: 0.8rem;
   }
 }
