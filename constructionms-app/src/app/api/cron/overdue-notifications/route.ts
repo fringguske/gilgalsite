@@ -26,6 +26,7 @@ async function handle(request: Request): Promise<Response> {
       ran: summary.ran,
       resolved: summary.tasks.resolved,
       pushes: summary.deliveries,
+      emails: summary.emails,
     }, { headers: { 'Cache-Control': 'no-store' } })
   } catch {
     return Response.json({ error: 'The scheduled notification run failed.' }, { status: 500 })

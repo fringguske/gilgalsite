@@ -29,6 +29,7 @@ import { ControlWorkspaceService } from '@/ConstructionMS.Infrastructure/Service
 import { MyTasksService } from '@/ConstructionMS.Infrastructure/Services/Tasks/MyTasksService'
 import { InAppNotificationService } from '@/ConstructionMS.Infrastructure/Services/Tasks/InAppNotificationService'
 import { NotificationDispatcher } from '@/ConstructionMS.Infrastructure/Services/Notifications/NotificationDispatcher'
+import { NotificationEmailDelivery } from '@/ConstructionMS.Infrastructure/Services/Notifications/NotificationEmailDelivery'
 import { NotificationWriter } from '@/ConstructionMS.Infrastructure/Services/Notifications/NotificationWriter'
 import { PushDeliveryProcessor } from '@/ConstructionMS.Infrastructure/Services/Notifications/PushDeliveryProcessor'
 import { WebPushSender } from '@/ConstructionMS.Infrastructure/Services/Notifications/PushSender'
@@ -66,10 +67,18 @@ const evidenceStorage = lazy(() => new SupabasePrivateEvidenceStorage(evidenceSt
 /** Web Push sender. Does nothing (and the bell works as before) until the VAPID keys are set. */
 const pushSender = lazy(() => new WebPushSender(pushNotificationOptions()))
 
-/** Null while SMTP is not configured, which turns emailed verification codes off. */
+/** One SMTP sender for account verification and workflow notifications. */
 const emailSender = lazy(() => emailVerificationOptions().enabled
   ? new SmtpEmailSender(emailVerificationOptions(), createLogger('SmtpEmailSender'))
   : null)
+
+const notificationEmailSender = lazy(() => {
+  try { return emailSender() }
+  catch (error) {
+    createLogger('NotificationEmailDelivery').warning('SMTP is unavailable for notifications.', {}, error)
+    return null
+  }
+})
 
 /**
  * The service container. One ServiceScope is created per HTTP request (or per cron
@@ -123,14 +132,20 @@ export class ServiceScope {
   get inAppNotificationService() {
     return this.once('notifications', () => new InAppNotificationService(this.db, () => this.notificationDispatcher))
   }
-  get notificationWriter() { return this.once('notificationWriter', () => new NotificationWriter(this.db, pushNotificationOptions())) }
+  get notificationEmailDelivery() {
+    return this.once('notificationEmails', () => new NotificationEmailDelivery(this.db, notificationEmailSender()))
+  }
+  get notificationWriter() {
+    return this.once('notificationWriter', () => new NotificationWriter(this.db, pushNotificationOptions(), this.notificationEmailDelivery))
+  }
   get notificationDispatcher() {
     return this.once('notificationDispatcher', () => new NotificationDispatcher(
       this.db,
       new TaskNotificationReconciler(this.db, this.myTasksService, this.notificationWriter, pushNotificationOptions()),
       new WorkflowEventNotifier(this.db, this.notificationWriter),
       this.pushDeliveryProcessor,
-      pushNotificationOptions()))
+      pushNotificationOptions(),
+      this.notificationEmailDelivery))
   }
   get pushDeliveryProcessor() {
     return this.once('pushDeliveries', () => new PushDeliveryProcessor(this.db, pushSender(), pushNotificationOptions()))

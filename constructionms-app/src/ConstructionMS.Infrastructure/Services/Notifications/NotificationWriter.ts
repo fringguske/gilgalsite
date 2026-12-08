@@ -7,6 +7,7 @@ import type {
 } from '@/ConstructionMS.Application/Notifications/NotificationRules'
 import { lockScreenText } from '@/ConstructionMS.Application/Notifications/NotificationRules'
 import type { AppDbContext, DbExecutor } from '../../Data/AppDbContext'
+import type { NotificationEmailDelivery } from './NotificationEmailDelivery'
 
 export type RecipientReason =
   | 'TaskAssignee'
@@ -51,13 +52,13 @@ export interface CreatedNotification {
 }
 
 /**
- * The single place notifications are stored. The notification and its push queue rows are written in one
- * transaction, so a notification is never left without its queue and the queue never points at nothing.
+ * Stores a notification and queues its eligible deliveries in the same transaction.
  */
 export class NotificationWriter {
   constructor(
     private readonly db: AppDbContext,
     private readonly options: PushNotificationOptions,
+    private readonly email?: NotificationEmailDelivery,
   ) {}
 
   /** Returns null when the notification already existed (same idempotency key). */
@@ -81,6 +82,7 @@ export class NotificationWriter {
       const inserted = rows[0]
       if (!inserted) return null
       const id = Number(inserted.Id)
+      if (push !== 'none' && item.kind !== 'Test') await this.email?.enqueueAsync(tx, id)
       if (push === 'none' || !this.options.enabled) return { id, queuedDeliveries: 0 }
 
       // One queue row per active device. A category the person turned off, or a batched push, is kept as a

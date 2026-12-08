@@ -6,7 +6,7 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
 
-const logger = createLogger('PushQueueCron')
+const logger = createLogger('NotificationQueueCron')
 
 /** Same protection as the other scheduled endpoint: `Authorization: Bearer $CRON_SECRET`. */
 function isAuthorized(request: Request): boolean {
@@ -18,18 +18,17 @@ function isAuthorized(request: Request): boolean {
 }
 
 /**
- * Sends pushes that are due again: temporary errors and pushes a phone has not confirmed yet. It does not look
- * for new work (that happens after each change and in /api/cron/overdue-notifications), so it is cheap enough to
- * call every minute from Supabase pg_cron (database/optional-push-queue-schedule.sql).
+ * Sends queued email and push deliveries. New work is discovered after each change and by overdue-notifications.
+ * The existing URL is also used by the optional Supabase schedule.
  */
 async function handle(request: Request): Promise<Response> {
   if (!isAuthorized(request)) return new Response(null, { status: 401 })
   try {
-    const pushes = await new ServiceScope(null).notificationDispatcher.processQueueAsync(50_000)
-    return Response.json({ pushes }, { headers: { 'Cache-Control': 'no-store' } })
+    const deliveries = await new ServiceScope(null).notificationDispatcher.processQueueAsync(50_000)
+    return Response.json(deliveries, { headers: { 'Cache-Control': 'no-store' } })
   } catch (error) {
-    logger.error('The push queue run failed.', {}, error)
-    return Response.json({ error: 'The push queue run failed.' }, { status: 500 })
+    logger.error('The notification queue run failed.', {}, error)
+    return Response.json({ error: 'The notification queue run failed.' }, { status: 500 })
   }
 }
 

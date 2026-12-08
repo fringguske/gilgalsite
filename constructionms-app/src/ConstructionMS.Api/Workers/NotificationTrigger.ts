@@ -40,11 +40,9 @@ let lastQueueRun = 0
 const QueueRunGapMs = 20_000
 
 /**
- * While anyone has the app open, the bell checks in every minute; that check also sends pushes that are due
- * again (temporary errors, or not yet confirmed by the phone). At most once per 20 seconds per server instance,
- * and very cheap when nothing is due.
+ * The bell refresh also retries due email and push deliveries, at most once per 20 seconds per server instance.
  */
-export function schedulePushQueueRun(): void {
+export function scheduleNotificationQueueRun(): void {
   const now = Date.now()
   if (now - lastQueueRun < QueueRunGapMs) return
   lastQueueRun = now
@@ -53,7 +51,7 @@ export function schedulePushQueueRun(): void {
       try {
         await new ServiceScope(null).notificationDispatcher.processQueueAsync(20_000)
       } catch (error) {
-        logger.warning('Sending due pushes failed; the next check will try again.', {}, error)
+        logger.warning('Sending queued notifications failed; the next check will try again.', {}, error)
       }
     })
   } catch {

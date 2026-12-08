@@ -3,6 +3,7 @@ import { sql } from 'drizzle-orm'
 import type { PushNotificationOptions } from '@/ConstructionMS.Application/Configuration/PushNotificationOptions'
 import { createLogger } from '@/ConstructionMS.Application/Common/Logger'
 import type { AppDbContext } from '../../Data/AppDbContext'
+import { emptyEmailResult, type NotificationEmailDelivery } from './NotificationEmailDelivery'
 import { emptyDeliveryResult, type DeliveryRunResult, type PushDeliveryProcessor } from './PushDeliveryProcessor'
 import type { TaskNotificationReconciler, TaskReconcileResult } from './TaskNotificationReconciler'
 import type { WorkflowEventNotifier } from './WorkflowEventNotifier'
@@ -17,6 +18,7 @@ export interface DispatchSummary {
   tasks: TaskReconcileResult
   events: { events: number; created: number }
   deliveries: DeliveryRunResult
+  emails: ReturnType<typeof emptyEmailResult>
 }
 
 const emptyTasks = (): TaskReconcileResult => ({ usersChecked: 0, usersFailed: 0, created: 0, resolved: 0, nextCursor: 0 })
@@ -42,12 +44,13 @@ export class NotificationDispatcher {
     private readonly events: WorkflowEventNotifier,
     private readonly deliveries: PushDeliveryProcessor,
     private readonly options: PushNotificationOptions,
+    private readonly email: NotificationEmailDelivery,
   ) {}
 
   async runAsync(reason: string, budgetMs = 45_000): Promise<DispatchSummary> {
     const deadline = Date.now() + budgetMs
     const owner = randomUUID()
-    const summary: DispatchSummary = { ran: false, passes: 0, tasks: emptyTasks(), events: { events: 0, created: 0 }, deliveries: emptyDeliveryResult() }
+    const summary: DispatchSummary = { ran: false, passes: 0, tasks: emptyTasks(), events: { events: 0, created: 0 }, deliveries: emptyDeliveryResult(), emails: emptyEmailResult() }
 
     const [mark] = await this.db.execute<{ RequestedAt: string }>(sql`
       UPDATE "NotificationDispatchState" SET "RequestedAt" = clock_timestamp() WHERE "Id" = 1 RETURNING "RequestedAt"::text AS "RequestedAt"`)
@@ -112,13 +115,25 @@ export class NotificationDispatcher {
   }
 
   /**
-   * Only the push queue: retries that are due and pushes a phone has not confirmed. Cheap, and safe to run often
-   * and in parallel (rows are claimed with SKIP LOCKED), so it runs while people have the app open and from the
-   * optional every-minute schedule.
+   * Sends queued email and push deliveries without looking for new work. The two queues claim rows
+   * independently so one can keep sending while the other is waiting for its provider.
    */
-  async processQueueAsync(budgetMs = 20_000): Promise<DeliveryRunResult> {
-    if (!this.options.enabled) return emptyDeliveryResult()
-    return await this.deliveries.processDueAsync(Date.now() + budgetMs)
+  async processQueueAsync(budgetMs = 20_000) {
+    return this.deliverDueAsync(Date.now() + budgetMs)
+  }
+
+  private async deliverDueAsync(deadline: number) {
+    const [pushes, emails] = await Promise.all([
+      this.options.enabled ? this.deliveries.processDueAsync(deadline).catch(error => {
+        logger.warning('Push delivery failed.', {}, error)
+        return emptyDeliveryResult()
+      }) : emptyDeliveryResult(),
+      this.email.processDueAsync(deadline).catch(error => {
+        logger.warning('SMTP notification delivery failed.', {}, error)
+        return emptyEmailResult()
+      }),
+    ])
+    return { pushes, emails }
   }
 
   private async runPassAsync(summary: DispatchSummary, baselineAt: Date, cursor: number, deadline: number): Promise<number> {
@@ -148,13 +163,9 @@ export class NotificationDispatcher {
     } catch (error) {
       logger.warning('Task notices failed in this pass.', {}, error)
     }
-    if (this.options.enabled) {
-      try {
-        addDeliveries(summary.deliveries, await this.deliveries.processDueAsync(deadline))
-      } catch (error) {
-        logger.warning('Push sending failed in this pass.', {}, error)
-      }
-    }
+    const { pushes, emails } = await this.deliverDueAsync(deadline)
+    addDeliveries(summary.deliveries, pushes)
+    for (const key of Object.keys(emails) as (keyof typeof emails)[]) summary.emails[key] += emails[key]
     return next
   }
 
@@ -162,12 +173,13 @@ export class NotificationDispatcher {
     const created = summary.tasks.created + summary.events.created
     const changed = created + summary.tasks.resolved + summary.deliveries.attempted + summary.deliveries.skipped
       + summary.deliveries.resent + summary.deliveries.unconfirmed
+      + Object.values(summary.emails).reduce((total, count) => total + count, 0)
     if (changed > 0 || summary.tasks.usersFailed > 0) {
       try {
         await this.db.execute(sql`
           INSERT INTO "NotificationAuditEvents" ("EventType", "DetailsJson", "OccurredAt")
           VALUES ('DispatchRun', ${JSON.stringify({ reason, ...summary })}::jsonb, now())`)
-        logger.information('Notifications updated.', { reason, created, resolved: summary.tasks.resolved, pushes: summary.deliveries })
+        logger.information('Notifications updated.', { reason, created, resolved: summary.tasks.resolved, pushes: summary.deliveries, emails: summary.emails })
       } catch (error) {
         logger.warning('The notification run summary could not be recorded.', {}, error)
       }

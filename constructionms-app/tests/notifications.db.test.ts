@@ -1,5 +1,5 @@
 /**
- * Push queue tests against a real PostgreSQL database with the schema and upgrade-push-notifications.sql applied.
+ * Notification delivery tests against a throwaway PostgreSQL database with the current schema.
  * Run with TEST_DATABASE_URL set (a throwaway database, never production). Skipped otherwise.
  */
 import { after, before, test } from 'node:test'
@@ -8,6 +8,8 @@ import { createECDH, randomBytes, randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { PushNotificationOptions } from '../src/ConstructionMS.Application/Configuration/PushNotificationOptions'
 import { closeAppDbContext, getAppDbContext, type AppDbContext } from '../src/ConstructionMS.Infrastructure/Data/AppDbContext'
+import type { EmailMessage } from '../src/ConstructionMS.Application/Services/Email/IEmailSender'
+import { NotificationEmailDelivery } from '../src/ConstructionMS.Infrastructure/Services/Notifications/NotificationEmailDelivery'
 import { NotificationWriter, type NewNotification } from '../src/ConstructionMS.Infrastructure/Services/Notifications/NotificationWriter'
 import { PushDeliveryProcessor } from '../src/ConstructionMS.Infrastructure/Services/Notifications/PushDeliveryProcessor'
 import type { IPushSender, PushSendResult } from '../src/ConstructionMS.Infrastructure/Services/Notifications/PushSender'
@@ -344,4 +346,67 @@ test('no re-send to a device that never confirmed anything, or for a finished ta
   const before = sender.calls.filter(call => call === endpoint).length
   await processQueue(sender)
   assert.equal(sender.calls.filter(call => call === endpoint).length, before, 'a finished task is not sent again')
+})
+
+test('verified accounts get one email per new notice alongside their device pushes', { skip }, async () => {
+  const user = await createUser('emailreview', 'Administrator')
+  const unverified = await createUser('emailunverified')
+  await createDevice(user)
+  await createDevice(user)
+  await db.execute(sql`UPDATE "Users" SET "EmailVerifiedAt" = now() WHERE "Id" = ${user}`)
+
+  const messages: EmailMessage[] = []
+  const sender = { async sendAsync(message: EmailMessage) { messages.push(message) } }
+  const email = new NotificationEmailDelivery(db, sender)
+  const both = new NotificationWriter(db, options, email)
+  const item = notice(user, 'email-access', {
+    taskType: 'AccessReview', targetPath: '/access?requestId=42', pushBody: 'New account request <review>',
+  })
+  const created = await both.createAsync(item, 'send')
+  assert.equal(created?.queuedDeliveries, 2)
+  assert.equal(await both.createAsync(item, 'send'), null)
+  await both.createAsync(notice(unverified, 'email-unverified'), 'send')
+  await both.createAsync(notice(user, 'email-old'), 'none')
+  await both.createAsync(notice(user, 'push-test-no-email', { kind: 'Test', recipientReason: 'SelfTest' }), 'send')
+
+  const [first, second, push] = await Promise.all([
+    email.processDueAsync(Date.now() + 20_000),
+    new NotificationEmailDelivery(db, sender).processDueAsync(Date.now() + 20_000),
+    processOnly(new ScriptedSender([]), created!.id),
+  ])
+  assert.equal(first.sent + second.sent, 1)
+  assert.equal(push.accepted, 2)
+  assert.equal(messages.length, 1)
+  assert.equal(messages[0]?.to, `emailreview-${run}@test.local`)
+  assert.match(messages[0]!.text, /\/access\?requestId=42/)
+  assert.match(messages[0]!.html, /&lt;review&gt;/)
+})
+
+test('email retries independently and rechecks the current verified address and task state', { skip }, async () => {
+  const user = await createUser('emailretry')
+  await db.execute(sql`UPDATE "Users" SET "EmailVerifiedAt" = now() WHERE "Id" = ${user}`)
+  await createDevice(user)
+
+  const recipients: string[] = []
+  const email = new NotificationEmailDelivery(db, {
+    async sendAsync(message) {
+      recipients.push(message.to)
+      if (recipients.length === 1) throw new Error('Temporary SMTP failure')
+    },
+  })
+  const both = new NotificationWriter(db, options, email)
+  const retry = await both.createAsync(notice(user, 'email-retry'), 'send')
+  const done = await both.createAsync(notice(user, 'email-resolved'), 'send')
+  await both.resolveAsync([done!.id], 'TaskCompleted')
+  const result = await email.processDueAsync(Date.now() + 20_000)
+  assert.equal(result.retried, 1)
+  assert.equal(result.skipped, 1)
+  assert.equal((await processOnly(new ScriptedSender([]), retry!.id)).accepted, 1)
+  assert.equal((await email.processDueAsync(Date.now() + 20_000)).sent, 0)
+
+  const updatedAddress = `new-email-${run}@test.local`
+  await db.execute(sql`UPDATE "Users" SET "Email" = ${updatedAddress}, "EmailVerifiedAt" = now() WHERE "Id" = ${user}`)
+  await db.execute(sql`UPDATE "NotificationEmailDeliveries" SET "NextAttemptAt" = now() WHERE "InAppNotificationId" = ${retry!.id}`)
+  assert.equal((await email.processDueAsync(Date.now() + 20_000)).sent, 1)
+  assert.deepEqual(recipients, [`emailretry-${run}@test.local`, updatedAddress])
 })
