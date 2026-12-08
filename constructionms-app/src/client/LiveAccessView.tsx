@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router'
+import { DecisionActions, ReviewFacts, ReviewQueue } from './ReviewQueue'
 import {
   ApiError,
   accessRequestsApi,
@@ -64,7 +65,6 @@ async function collectPages<T>(
 export function LiveAccessView({ currentUser }: LiveAccessViewProps) {
   const [searchParams, setSearchParams] = useSearchParams()
   const section = searchParams.get('section') === 'accounts' ? 'accounts' : 'requests'
-  const linkedRequestId = section === 'requests' ? searchParams.get('requestId') : null
   const [users, setUsers] = useState<UserAccount[]>([])
   const [pendingRequests, setPendingRequests] = useState<AccessRequest[]>([])
   const [roles, setRoles] = useState<RoleRecord[]>([])
@@ -84,10 +84,6 @@ export function LiveAccessView({ currentUser }: LiveAccessViewProps) {
   const [projectsLoadError, setProjectsLoadError] = useState<string | null>(null)
   const [accountsLoadError, setAccountsLoadError] = useState<string | null>(null)
   const [refreshKey, setRefreshKey] = useState(0)
-  const [selectedRequestId, setSelectedRequestId] = useState<number | null>(null)
-  const [reviewingRequestId, setReviewingRequestId] = useState<number | null>(null)
-  const [approvalRoleId, setApprovalRoleId] = useState<number | null>(null)
-  const [approvalProjectIds, setApprovalProjectIds] = useState<number[]>([])
   const [emailDraft, setEmailDraft] = useState<{ userId: number; value: string } | null>(null)
   const [savingEmail, setSavingEmail] = useState(false)
   const [roleDraft, setRoleDraft] = useState<{ userId: number; roleId: number } | null>(null)
@@ -115,15 +111,7 @@ export function LiveAccessView({ currentUser }: LiveAccessViewProps) {
   const roleValue = roleDraft && roleDraft.userId === selectedUserId ? roleDraft.roleId : selectedUser?.roleId ?? null
   const roleChanged = selectedUser !== null && roleValue !== null && roleValue !== selectedUser.roleId
   const nextRole = roles.find((role) => role.id === roleValue) ?? null
-  const selectedRequest = pendingRequests.find((request) => linkedRequestId === null
-    ? request.id === selectedRequestId
-    : String(request.id) === linkedRequestId) ?? null
-  const approvalRole = roles.find((role) => role.id === approvalRoleId) ?? null
-  const approvalHasPortfolioAccess = approvalRole
-    ? PORTFOLIO_ROLES.has(approvalRole.roleName)
-    : false
   const requestSectionError = requestsLoadError
-    ?? (pendingRequests.length > 0 && !approvalHasPortfolioAccess ? projectsLoadError : null)
 
   const visibleUsers = users
 
@@ -179,16 +167,12 @@ export function LiveAccessView({ currentUser }: LiveAccessViewProps) {
 
         if (requestsResult.status === 'fulfilled') {
           setPendingRequests(requestsResult.value)
-          setSelectedRequestId(requestsResult.value[0]?.id ?? null)
-          setApprovalProjectIds([])
         } else if (!(requestsResult.reason instanceof DOMException && requestsResult.reason.name === 'AbortError')) {
           requestProblems.push(errorMessage(requestsResult.reason))
         }
 
         if (rolesResult.status === 'fulfilled') {
           setRoles(rolesResult.value.items)
-          // No preselected role: the Administrator has to choose one for every request.
-          setApprovalRoleId(null)
         } else if (!(rolesResult.reason instanceof DOMException && rolesResult.reason.name === 'AbortError')) {
           requestProblems.push(errorMessage(rolesResult.reason))
         }
@@ -347,45 +331,8 @@ export function LiveAccessView({ currentUser }: LiveAccessViewProps) {
     }
   }
 
-  async function approveRequest(request: AccessRequest) {
-    if (!approvalRoleId || (!approvalHasPortfolioAccess && approvalProjectIds.length === 0)) return
-    setReviewingRequestId(request.id)
-    setError(null)
-    try {
-      await accessRequestsApi.approve(request.id, {
-        roleId: approvalRoleId,
-        projectIds: approvalHasPortfolioAccess ? [] : approvalProjectIds,
-      })
-      setMessage(`${request.username} approved.`)
-      setApprovalProjectIds([])
-      setRefreshKey(value => value + 1)
-    } catch (requestError) {
-      setError(errorMessage(requestError))
-    } finally {
-      setReviewingRequestId(null)
-    }
-  }
-
-  async function rejectRequest(request: AccessRequest) {
-    setReviewingRequestId(request.id)
-    setError(null)
-    try {
-      await accessRequestsApi.reject(request.id, 'Access request declined by Administrator')
-      setMessage(`${request.username}'s request was declined.`)
-      setRefreshKey(value => value + 1)
-    } catch (requestError) {
-      setError(errorMessage(requestError))
-    } finally {
-      setReviewingRequestId(null)
-    }
-  }
-
   function openSection(nextSection: 'requests' | 'accounts') {
-    if (linkedRequestId !== null) {
-      setApprovalRoleId(null)
-      setApprovalProjectIds([])
-      setError(null)
-    }
+    setError(null)
     setSearchParams(nextSection === 'accounts' ? { section: 'accounts' } : {}, { replace: true })
   }
 
@@ -476,87 +423,34 @@ export function LiveAccessView({ currentUser }: LiveAccessViewProps) {
           </div>
         )}
 
-        {linkedRequestId !== null && !selectedRequest ? (
-          !requestsLoadError && <div className="lav-access-auto">
-            {!message && <strong>This request is no longer in the pending queue.</strong>}
-            <button className="lav-button secondary" type="button" onClick={() => openSection('requests')}>View join requests</button>
-          </div>
-        ) : pendingRequests.length === 0 ? (
-          !requestsLoadError && <div className="lav-access-auto"><strong>No requests waiting</strong></div>
-        ) : selectedRequest && (
-          <>
-            <div className="lav-request-picker">
-              <label>
-                <span>Request</span>
-                <select
-                  value={selectedRequest.id}
-                  onChange={(event) => {
-                    const requestId = event.currentTarget.value
-                    if (linkedRequestId === null) setSelectedRequestId(Number(requestId))
-                    else setSearchParams({ requestId }, { replace: true })
-                    setApprovalRoleId(null)
-                    setApprovalProjectIds([])
-                    setError(null)
-                  }}
-                >
-                  {pendingRequests.map((request) => (
-                    <option key={request.id} value={request.id}>@{request.username} · {request.email}</option>
-                  ))}
-                </select>
-              </label>
-            </div>
-
-            <div className="lav-request-list">
-              <article key={selectedRequest.id}>
-                <div>
-                  <strong>@{selectedRequest.username}</strong>
-                  <span>{selectedRequest.email}</span>
-                  <small>{new Date(selectedRequest.requestedAt).toLocaleString()}</small>
-                </div>
-                <label>
-                  <span>Role</span>
-                  <select
-                    required
-                    value={approvalRoleId ?? ''}
-                    onChange={(event) => {
-                      const nextRoleId = Number(event.currentTarget.value)
-                      setApprovalRoleId(nextRoleId)
-                      if (PORTFOLIO_ROLES.has(roles.find((role) => role.id === nextRoleId)?.roleName ?? '')) {
-                        setApprovalProjectIds([])
-                      }
-                    }}
-                  >
-                    <option value="" disabled>Choose role</option>
-                    {assignableRoles.map((role) => <option key={role.id} value={role.id}>{role.roleName}</option>)}
-                  </select>
-                  {!approvalRoleId && <span className="lav-request-project-required">Choose a role.</span>}
-                </label>
-                {approvalHasPortfolioAccess ? (
-                  <div className="lav-request-portfolio">
-                    <strong>Project access</strong>
-                    <span>All projects</span>
-                  </div>
-                ) : (
-                  <div className="lav-request-projects">
-                    {projects.map((project) => <label key={project.id}>
-                      <input
-                        type="checkbox"
-                        checked={approvalProjectIds.includes(project.id)}
-                        onChange={() => setApprovalProjectIds((ids) => ids.includes(project.id) ? ids.filter((id) => id !== project.id) : [...ids, project.id])}
-                      />
-                      <span>{project.name}</span>
-                    </label>)}
-                    {projects.length > 0 && approvalProjectIds.length === 0 && <span className="lav-request-project-required">Select at least one project.</span>}
-                  </div>
-                )}
-                <div className="lav-request-actions">
-                  <button className="lav-button secondary" disabled={reviewingRequestId !== null} onClick={() => void rejectRequest(selectedRequest)}>Decline</button>
-                  <button className="lav-button primary" disabled={!approvalRoleId || reviewingRequestId !== null || Boolean(requestsLoadError) || (!approvalHasPortfolioAccess && (Boolean(projectsLoadError) || approvalProjectIds.length === 0))} onClick={() => void approveRequest(selectedRequest)}>{reviewingRequestId === selectedRequest.id ? 'Saving…' : 'Approve'}</button>
-                </div>
-              </article>
-            </div>
-          </>
-        )}
+        <ReviewQueue
+          title="Waiting for approval"
+          noun="request"
+          paramName="requestId"
+          items={pendingRequests}
+          getId={(request) => request.id}
+          columns={[
+            { key: 'user', label: 'Username', primary: true, render: (request) => `@${request.username}` },
+            { key: 'email', label: 'Email', render: (request) => request.email },
+            { key: 'requested', label: 'Requested', render: (request) => new Date(request.requestedAt).toLocaleDateString() },
+          ]}
+          renderDetail={(request, controls) => (
+            <AccessRequestReview
+              request={request}
+              roles={assignableRoles}
+              projects={projects}
+              projectsLoadError={projectsLoadError}
+              onRefresh={() => setRefreshKey((value) => value + 1)}
+              onDecided={(text) => {
+                controls.decided(text)
+                setPendingRequests(items => items.filter(item => item.id !== request.id))
+                setMessage(null)
+                setError(null)
+                setRefreshKey(value => value + 1)
+              }}
+            />
+          )}
+        />
       </section>}
 
       {loading ? (
@@ -932,5 +826,89 @@ export function LiveAccessView({ currentUser }: LiveAccessViewProps) {
         </>
       )}
     </div>
+  )
+}
+
+/**
+ * One join request in the Administrator's queue: choose the role and project access, then approve or decline.
+ * Same server operations and checks as before; nothing is preselected.
+ */
+function AccessRequestReview({ request, roles, projects, projectsLoadError, onDecided, onRefresh }: {
+  request: AccessRequest
+  roles: RoleRecord[]
+  projects: Project[]
+  projectsLoadError: string | null
+  onDecided: (message: string) => void
+  onRefresh: () => void
+}) {
+  const [roleId, setRoleId] = useState<number | null>(null)
+  const [projectIds, setProjectIds] = useState<number[]>([])
+  const role = roles.find((item) => item.id === roleId) ?? null
+  const portfolio = role ? PORTFOLIO_ROLES.has(role.roleName) : false
+  const approvalBlock = !role
+    ? 'Choose a role first.'
+    : !portfolio && projectsLoadError
+      ? 'Reload projects before approving.'
+      : !portfolio && projectIds.length === 0
+        ? 'Select at least one project.'
+        : null
+
+  return (
+    <article className="review-detail">
+      <header>
+        <h3>@{request.username}</h3>
+        <p>{request.email}</p>
+      </header>
+      <ReviewFacts facts={[
+        ['Requested', new Date(request.requestedAt).toLocaleString()],
+        ['Email', request.email],
+      ]}/>
+      <label className="review-note">
+        <span>Role</span>
+        <select required value={roleId ?? ''} onChange={(event) => {
+          const next = Number(event.currentTarget.value)
+          setRoleId(next)
+          if (PORTFOLIO_ROLES.has(roles.find((item) => item.id === next)?.roleName ?? '')) setProjectIds([])
+        }}>
+          <option value="" disabled>Choose role</option>
+          {roles.map((item) => <option key={item.id} value={item.id}>{item.roleName}</option>)}
+        </select>
+      </label>
+      {portfolio ? (
+        <p className="flat-note"><b>Project access:</b> all projects</p>
+      ) : (
+        <fieldset className="review-choices">
+          <legend>Project access</legend>
+          {projects.map((project) => (
+            <label key={project.id}>
+              <input
+                type="checkbox"
+                checked={projectIds.includes(project.id)}
+                onChange={() => setProjectIds((ids) => ids.includes(project.id) ? ids.filter((id) => id !== project.id) : [...ids, project.id])}
+              />
+              <span>{project.name}</span>
+            </label>
+          ))}
+        </fieldset>
+      )}
+      {approvalBlock && <p className="review-hint">{approvalBlock}</p>}
+      <DecisionActions
+        onRefresh={onRefresh}
+        options={[
+          { key: 'approve', label: 'Approve', tone: 'primary', note: 'none', disabled: Boolean(approvalBlock), prompt: `Approve @${request.username} as ${role?.roleName ?? 'the chosen role'}?`, confirmLabel: 'Confirm approval' },
+          { key: 'decline', label: 'Decline', tone: 'danger', note: 'optional', prompt: `Decline @${request.username}'s request?`, confirmLabel: 'Confirm decline', notePlaceholder: 'Access request declined by Administrator' },
+        ]}
+        onSubmit={async (action, note) => {
+          if (action === 'approve') {
+            if (approvalBlock || !role) throw new Error(approvalBlock ?? 'Choose a role first.')
+            await accessRequestsApi.approve(request.id, { roleId: role.id, projectIds: portfolio ? [] : projectIds })
+            onDecided(`${request.username} approved.`)
+          } else {
+            await accessRequestsApi.reject(request.id, note || 'Access request declined by Administrator')
+            onDecided(`${request.username}'s request was declined.`)
+          }
+        }}
+      />
+    </article>
   )
 }

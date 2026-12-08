@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import {
   ApiError,
   materialCatalogRequestsApi,
@@ -18,6 +18,7 @@ import { PaperworkLink } from './PurchasePaperworkView'
 import './live-api.css'
 import './flat-records.css'
 import { FlatMeta } from './FlatRecord'
+import { DecisionActions, ReviewFacts, ReviewQueue } from './ReviewQueue'
 
 export interface LiveProcurementViewProps {
   currentUser: CurrentUser
@@ -746,6 +747,10 @@ export function LivePurchaseOrdersView({ currentUser }: LivePurchaseOrdersViewPr
     )
   }, [currentUser.role, orderId, orders, procurement, procurementSection, projectFilter, showHistory, simplifiedOrderRole, unfinishedOrders])
 
+  // Orders the Finance Officer sent for approval: the CEO's review queue.
+  const ordersToApprove = orders.filter(order => order.status === 'Submitted'
+    && (!projectFilter || order.projectId === Number(projectFilter)))
+
   const sectionTitle = procurement
     ? procurementSection === 'sent'
       ? 'Sent to supplier'
@@ -824,6 +829,35 @@ export function LivePurchaseOrdersView({ currentUser }: LivePurchaseOrdersViewPr
       {loading ? (
         <LoadingBlock label="Loading purchase orders…" />
       ) : (
+        <>
+        {currentUser.role === 'CEO' && orderId === null && (
+          <ReviewQueue
+            title="Needs action"
+            noun="order"
+            items={ordersToApprove}
+            getId={(order) => order.id}
+            toolbar={<label>
+              <span className="lav-visually-hidden">Filter by project</span>
+              <select value={projectFilter} onChange={(event) => setProjectFilter(event.currentTarget.value)}>
+                <option value="">All projects</option>
+                {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
+              </select>
+            </label>}
+            columns={[
+              { key: 'material', label: 'Material', primary: true, render: (order) => order.lines[0] ? order.lines[0].materialName : 'No lines' },
+              { key: 'project', label: 'Project', render: (order) => order.projectName },
+              { key: 'quantity', label: 'Quantity', render: (order) => order.lines[0] ? `${formatNumber(order.lines[0].quantity)} ${order.lines[0].materialUnit}` : '' },
+              { key: 'delivery', label: 'Delivery by', render: (order) => formatDate(order.expectedDeliveryDate) },
+            ]}
+            renderDetail={(order, controls) => (
+              <PurchaseOrderReview
+                order={order}
+                onRefresh={() => setRefreshKey((value) => value + 1)}
+                onDecided={(updated, message) => { controls.decided(message); replaceOrder(updated, message) }}
+              />
+            )}
+          />
+        )}
         <section className="lav-panel flat-list-panel">
           <header className="lav-panel-head lav-request-toolbar">
             <div>
@@ -857,6 +891,7 @@ export function LivePurchaseOrdersView({ currentUser }: LivePurchaseOrdersViewPr
             )}
           </div>
         </section>
+        </>
       )}
     </div>
   )
@@ -916,9 +951,7 @@ function PurchaseOrderCard({
           {canCorrect && <button className="lav-button secondary" type="button" onClick={() => setAction('correct')}>Correct details</button>}
           {canSubmit && <button className="lav-button primary" type="button" onClick={() => setAction('submit')}>Submit and approve</button>}
           {canIssue && <button className="lav-button primary" type="button" onClick={() => setAction('issue')}>Issue to supplier</button>}
-          {canReview && <button className="lav-button primary" type="button" onClick={() => setAction('approve')}>Approve</button>}
-          {canReview && <button className="lav-button secondary" type="button" onClick={() => setAction('return')}>Return for correction</button>}
-          {canReview && <button className="lav-button danger-outline" type="button" onClick={() => setAction('reject')}>Reject</button>}
+          {canReview && <Link className="lav-button primary" to={`/purchase-orders?review=${order.id}`}>Review</Link>}
           {(canProcurementCancel || canReviewerCancel) && <button className="lav-button danger-outline" type="button" onClick={() => setAction('cancel')}>Cancel order</button>}
         </div>
       )}
@@ -947,6 +980,70 @@ function PurchaseOrderCard({
               }))}
             />
           )}
+        </div>
+      </details>
+    </article>
+  )
+}
+
+/** One purchase order in the CEO's review queue, with the same server operations and rules as before. */
+function PurchaseOrderReview({ order, onDecided, onRefresh }: {
+  order: PurchaseOrder
+  onDecided: (order: PurchaseOrder, message: string) => void
+  onRefresh: () => void
+}) {
+  const line = order.lines[0]
+  return (
+    <article className="review-detail">
+      <header>
+        <h3>{line ? `${formatNumber(line.quantity)} ${line.materialUnit} ${line.materialName}` : 'No lines returned'}</h3>
+        <p>{order.supplierName} · {order.projectName}</p>
+      </header>
+      <ReviewFacts facts={[
+        ['Order value', formatMoney(order.totalAmount)],
+        ['Unit price', line ? formatMoney(line.unitPrice) : null],
+        ['Expected delivery', formatDate(order.expectedDeliveryDate)],
+        ['Deliver to', order.deliveryLocation || order.projectName],
+        ['Order number', order.purchaseOrderNumber],
+        ['Prepared', order.createdAt ? `${formatDateTime(order.createdAt)}${order.createdByUserName ? ` by ${order.createdByUserName}` : ''}` : null],
+        ['Note', order.notes],
+      ]}/>
+      <DecisionActions
+        onRefresh={onRefresh}
+        options={[
+          { key: 'approve', label: 'Approve', tone: 'primary', note: 'optional', prompt: 'Approve this order? It is sent to the supplier.', confirmLabel: 'Confirm approval' },
+          { key: 'return', label: 'Return for correction', tone: 'secondary', note: 'required', prompt: 'Return this order to the Finance Officer for correction?', confirmLabel: 'Confirm return', notePlaceholder: 'What needs correcting?' },
+          { key: 'reject', label: 'Reject', tone: 'danger', note: 'required', prompt: 'Reject this order?', confirmLabel: 'Confirm rejection', notePlaceholder: 'Why is it rejected?' },
+          { key: 'cancel', label: 'Cancel order', tone: 'danger', note: 'required', prompt: 'Cancel this order?', confirmLabel: 'Confirm cancellation', notePlaceholder: 'Why is it cancelled?' },
+        ]}
+        onSubmit={async (action, note) => {
+          const updated = action === 'approve'
+            ? await purchaseOrdersApi.approve(order.id, { notes: note || null })
+            : action === 'return'
+              ? await purchaseOrdersApi.returnToDraft(order.id, { reason: note })
+              : action === 'reject'
+                ? await purchaseOrdersApi.reject(order.id, { reason: note })
+                : await purchaseOrdersApi.cancel(order.id, { reason: note })
+          onDecided(updated, action === 'approve' ? 'Order approved and sent to the supplier.'
+            : action === 'return' ? 'Order returned for correction.'
+              : action === 'reject' ? 'Order rejected.' : 'Order cancelled.')
+        }}
+      />
+      <details className="review-section">
+        <summary>Progress and related records</summary>
+        <div>
+          <div><h4>Progress</h4><OrderMilestones order={order} /></div>
+          <PaperworkLink requisitionId={order.requisitionId} kind="order" id={order.id}/>
+          <WorkflowHistory
+            title="Complete order history"
+            events={order.events.map((event) => ({
+              id: event.id,
+              eventType: event.eventType,
+              actor: `${event.actorUserName} · ${event.actorRole}`,
+              notes: event.notes,
+              occurredAt: event.occurredAt,
+            }))}
+          />
         </div>
       </details>
     </article>

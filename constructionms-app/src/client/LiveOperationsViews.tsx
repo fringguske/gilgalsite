@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { formatNumber } from '@/ConstructionMS.Application/Common/Money'
 import { todayInKenya, type HistoryPaidRecord, type HistoryPaidRecordFilters } from '@/ConstructionMS.Application/DTOs/Projects/MaterialHistory'
 import {
@@ -48,6 +48,7 @@ import { ScrollableTable } from './ScrollableTable'
 import { statusText } from './statusLabels'
 import './flat-records.css'
 import { FlatMeta } from './FlatRecord'
+import { DecisionActions, ReviewFacts, ReviewQueue } from './ReviewQueue'
 
 function messageOf(error: unknown) {
   return error instanceof ApiError || error instanceof Error ? error.message : 'The action could not be completed.'
@@ -825,9 +826,37 @@ export function LiveFinanceView({ currentUser }: { currentUser: CurrentUser }) {
       ? financeReadyInvoices
       : invoices
   const run = async (action: () => Promise<unknown>, text: string) => { try { await action(); setNotice(text); setError(null); setRefresh(v => v + 1); return true } catch (error) { setError(messageOf(error)); return false } }
+  // Invoices waiting for the CEO: payment approval, or authorization of a matched invoice someone else reviewed.
+  const invoicesForCeo = role === 'CEO'
+    ? invoices.filter(invoice => invoice.status === 'AwaitingCeoApproval'
+      || (invoice.status === 'ReadyForAuthorization' && invoice.reviewedByUserId !== currentUser.id))
+    : []
   return <div className="lav-view ops-view"><header className="lav-page-head"><div><h1>{role === 'CEO' ? 'Money' : role === 'Auditor' ? 'Money records' : 'Invoices and payments'}</h1></div></header>{loadError && <Notice tone="error">{loadError} <button type="button" onClick={() => { setLoadError(null); setRefresh(value => value + 1) }}>Try again</button></Notice>}{error && <Notice tone="error">{error}</Notice>}{notice && <Notice tone="success">{notice}</Notice>}{!loading && loadWarning && <Notice>{loadWarning}</Notice>}
     {loading ? <Loading>Loading finance records…</Loading> : loadError ? null : <>
     {role === 'Finance Officer' && financeSection === 'invoices' && <InvoiceCapture key={preferredOrderId ?? 'blank'} orders={orders} receipts={receipts} invoices={invoices} preferredOrderId={preferredOrderId} onRun={run}/>}
+    {role === 'CEO' && financeSection === 'invoices' && invoiceId === null && <ReviewQueue
+      title="Needs your approval"
+      noun="invoice"
+      items={invoicesForCeo}
+      getId={invoice => invoice.id}
+      columns={[
+        { key: 'material', label: 'Material', primary: true, render: invoice => invoice.materialName },
+        { key: 'supplier', label: 'Supplier', render: invoice => invoice.supplierName },
+        { key: 'project', label: 'Project', render: invoice => invoice.projectName },
+        { key: 'amount', label: 'Amount', render: invoice => money(invoice.amount) },
+      ]}
+      renderDetail={(invoice, controls) => <InvoiceReview
+        invoice={invoice}
+        technicalAcceptances={technicalAcceptances.filter(item => item.purchaseOrderId === invoice.purchaseOrderId && item.technicalAcceptanceId !== null)}
+        onRefresh={() => setRefresh(value => value + 1)}
+        onDecided={(updated, message) => {
+          controls.decided(message)
+          setInvoices(items => items.map(item => item.id === updated.id ? updated : item))
+          setNotice(null)
+          setError(null)
+        }}
+      />}
+    />}
     {invoiceId !== null && showInvoices && <button type="button" className="ops-text-action" onClick={() => setSearchParams({ section: 'invoices', view: 'all' }, { replace: true })}>Show all invoice records</button>}
     {showInvoices && <section className="lav-panel ops-panel"><header className="lav-panel-head"><div><h2>{role === 'Finance Officer' && !showAllInvoiceRecords ? 'Invoices to match' : 'Supplier invoices'}</h2></div>{role === 'Finance Officer' && invoiceId === null ? <button type="button" className="ops-text-action" onClick={() => { if (showAllInvoiceRecords) { const next = new URLSearchParams(searchParams); next.delete('view'); setSearchParams(next, { replace: true }); setShowAllInvoices(false) } else setShowAllInvoices(true) }}>{showAllInvoiceRecords ? 'Show invoices to match' : 'View all invoices'}</button> : <strong>{invoiceRecords.length} records</strong>}</header>{invoiceRecords.length ? <div className="ops-invoice-grid">{invoiceRecords.map(invoice => <InvoiceCard key={invoice.id} invoice={invoice} technicalAcceptances={technicalAcceptances.filter(item => item.purchaseOrderId === invoice.purchaseOrderId && item.technicalAcceptanceId !== null)} currentUser={currentUser} run={run}/>)}</div> : <Empty>{role === 'CEO' ? 'No supplier invoice is recorded.' : role === 'Finance Officer' && !showAllInvoiceRecords ? 'No invoice needs matching.' : 'No supplier invoice recorded.'}</Empty>}</section>}
     {financeSection === 'summary' && cashBookLoading && <section className="lav-panel ops-panel"><Loading>Loading project budgets…</Loading></section>}
@@ -944,8 +973,9 @@ function InvoiceCard({ invoice, technicalAcceptances, currentUser, run }: { invo
   const action = () => {
     if (role === 'Finance Officer' && invoice.status === 'PendingReview' && technicalStatus === 'Rejected') return <span className="ops-status rejected">Delivery rejected</span>
     if (role === 'Finance Officer' && invoice.status === 'PendingReview') return <button className="lav-button primary" onClick={() => void run(() => financeApi.reviewInvoice(invoice.id), 'Three-way match completed.')}>Run match</button>
-    if (role === 'CEO' && invoice.status === 'ReadyForAuthorization' && invoice.reviewedByUserId !== currentUser.id) return <button className="lav-button primary" onClick={() => void run(() => financeApi.authorize(invoice.id), 'Payment authorized.')}>Authorize payment</button>
-    if (role === 'CEO' && invoice.status === 'AwaitingCeoApproval') return <div className="ops-buttons"><button className="lav-button primary" onClick={() => void run(() => financeApi.ceoDecision(invoice.id, true, 'Approved for payment'), 'Payment approved. It is now ready to pay.')}>Approve payment</button><button className="lav-button secondary" onClick={() => void run(() => financeApi.ceoDecision(invoice.id, false, 'Payment not approved by the CEO'), 'Payment not approved.')}>Reject</button></div>
+    if (role === 'CEO' && (invoice.status === 'AwaitingCeoApproval' || (invoice.status === 'ReadyForAuthorization' && invoice.reviewedByUserId !== currentUser.id))) {
+      return <Link className="lav-button primary" to={`/finance?section=invoices&review=${invoice.id}`}>Review</Link>
+    }
     return null
   }
   const technicalState = technicalStatus !== 'NotRequired' && <div className={`invoice-technical-state ${technicalStatus.toLowerCase()}`}>
@@ -962,6 +992,59 @@ function InvoiceCard({ invoice, technicalAcceptances, currentUser, run }: { invo
     {invoice.reviewedAt && <div className="ops-match"><span className={invoice.quantityMatches ? 'pass' : 'fail'}>Quantity {invoice.quantityMatches ? 'matches' : 'differs'}</span><span className={invoice.priceMatches ? 'pass' : 'fail'}>Price {invoice.priceMatches ? 'matches' : 'differs'}</span><span className={invoice.amountMatches ? 'pass' : 'fail'}>Total {invoice.amountMatches ? 'matches' : 'differs'}</span></div>}
     <EvidenceFiles sourceType="SupplierInvoice" sourceId={invoice.id} kind="Invoice" label="Invoice files" canUpload={role === 'Finance Officer' && invoice.capturedByName === currentUser.fullName}/>
     <footer><small>Captured by {invoice.capturedByName} · {when(invoice.capturedAt)}</small>{action()}</footer>
+  </article>
+}
+
+/** One invoice in the CEO's queue: approve or reject payment, or authorize a matched invoice. Same server operations as before. */
+function InvoiceReview({ invoice, technicalAcceptances, onDecided, onRefresh }: {
+  invoice: SupplierInvoice
+  technicalAcceptances: TechnicalAcceptanceWorkItem[]
+  onDecided: (updated: SupplierInvoice, message: string) => void
+  onRefresh: () => void
+}) {
+  const authorizing = invoice.status === 'ReadyForAuthorization'
+  return <article className="review-detail">
+    <header>
+      <h3>{invoice.quantity} {invoice.materialUnit} {invoice.materialName}</h3>
+      <p>{invoice.supplierName} · {invoice.projectName}</p>
+    </header>
+    <ReviewFacts facts={[
+      ['Amount', money(invoice.amount)],
+      ['Invoice number', invoice.invoiceNumber],
+      ['Stage', statusText('SupplierInvoice', invoice.status)],
+      ['Recorded', `${when(invoice.capturedAt)} by ${invoice.capturedByName}`],
+      ['Match', invoice.reviewedAt ? [invoice.quantityMatches ? 'quantity matches' : 'quantity differs', invoice.priceMatches ? 'price matches' : 'price differs', invoice.amountMatches ? 'total matches' : 'total differs'].join(', ') : null],
+      ['Engineer check', invoice.requiresTechnicalAcceptance && invoice.technicalAcceptanceStatus === 'Rejected' ? `${invoice.technicalAcceptanceRejectedCount} ${invoice.technicalAcceptanceRejectedCount === 1 ? 'delivery' : 'deliveries'} rejected` : null],
+    ]}/>
+    <DecisionActions
+      onRefresh={onRefresh}
+      options={authorizing
+        ? [{ key: 'authorize', label: 'Authorize payment', tone: 'primary', note: 'none', prompt: 'Authorize this payment? The Finance Officer can then pay it.', confirmLabel: 'Confirm authorization' }]
+        : [
+          { key: 'approve', label: 'Approve payment', tone: 'primary', note: 'optional', prompt: 'Approve this payment? It becomes ready to pay.', confirmLabel: 'Confirm approval', notePlaceholder: 'Approved for payment' },
+          { key: 'reject', label: 'Reject', tone: 'danger', note: 'required', prompt: 'Reject this payment?', confirmLabel: 'Confirm rejection', notePlaceholder: 'Why is it not approved?' },
+        ]}
+      onSubmit={async (action, note) => {
+        if (action === 'authorize') {
+          const updated = await financeApi.authorize(invoice.id)
+          onDecided(updated, 'Payment authorized.')
+        } else if (action === 'approve') {
+          const updated = await financeApi.ceoDecision(invoice.id, true, note || 'Approved for payment')
+          onDecided(updated, 'Payment approved. It is now ready to pay.')
+        } else {
+          const updated = await financeApi.ceoDecision(invoice.id, false, note)
+          onDecided(updated, 'Payment rejected.')
+        }
+      }}
+    />
+    <details className="review-section">
+      <summary>Files and related records</summary>
+      <div>
+        <PaperworkLink requisitionId={invoice.requisitionId} kind="invoice" id={invoice.id}/>
+        <EvidenceFiles sourceType="SupplierInvoice" sourceId={invoice.id} kind="Invoice" label="Invoice files" canUpload={false}/>
+        {technicalAcceptances.length > 0 && <div className="invoice-acceptance-files">{technicalAcceptances.map(item => item.technicalAcceptanceId && <EvidenceFiles key={item.technicalAcceptanceId} sourceType="GoodsReceiptTechnicalAcceptance" sourceId={item.technicalAcceptanceId} kind="Inspection" label={`Inspection files · ${item.receiptNumber}`} canUpload={false}/>)}</div>}
+      </div>
+    </details>
   </article>
 }
 

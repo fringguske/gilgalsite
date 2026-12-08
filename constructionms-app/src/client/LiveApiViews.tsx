@@ -7,7 +7,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from 'react'
-import { useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import {
   ApiError,
   authApi,
@@ -34,6 +34,7 @@ import { PendingVerification } from './pendingVerification'
 import { RequestJourney, requestOutcome } from './RequestProgress'
 import './flat-records.css'
 import { FlatMeta } from './FlatRecord'
+import { DecisionActions, ReviewFacts, ReviewQueue } from './ReviewQueue'
 import { PaperworkLink } from './PurchasePaperworkView'
 import { statusText } from './statusLabels'
 import './live-api.css'
@@ -1549,6 +1550,8 @@ export function LiveRequisitionsView({ currentUser }: LiveRequisitionsViewProps)
   }
   // The store acts on requests from its own pages; here it only follows them.
   const trackingOnly = currentUser.role === 'Storekeeper'
+  // The Finance Officer (and the CEO) decide requests from a review queue, one at a time.
+  const reviewer = currentUser.role === 'CEO' || currentUser.role === 'Finance Officer'
   const hasSimpleQueue = ['Foreman', 'Contractor', 'Engineer', 'CEO', 'Finance Officer'].includes(currentUser.role) || trackingOnly
   const requestedQueue = searchParams.get('view')
   const queueView = (requestedQueue === 'action' && !trackingOnly) || requestedQueue === 'moving' || requestedQueue === 'finished'
@@ -1563,6 +1566,8 @@ export function LiveRequisitionsView({ currentUser }: LiveRequisitionsViewProps)
     const finished = requisition.progress.state !== 'InProgress'
     return queueView === 'finished' ? finished : !finished
   })
+  const reviewProjects = [...new Map(requisitions.map(item => [item.projectId, item.projectName])).entries()]
+    .sort((left, right) => left[1].localeCompare(right[1]))
   const queueCount = requisitions.filter(needsCurrentRole).length
   const pageTitle = requester
     ? 'Material requests'
@@ -1645,60 +1650,86 @@ export function LiveRequisitionsView({ currentUser }: LiveRequisitionsViewProps)
             </details>
           )}
 
-          {hasSimpleQueue && <nav className="ops-action-nav requisition-section-nav" aria-label="Material request sections">
-            {!trackingOnly && <button type="button" className={queueView === 'action' ? 'active' : ''} aria-current={queueView === 'action' ? 'page' : undefined} onClick={() => setSearchParams({ view: 'action' }, { replace: true })}>Needs action</button>}
+          {hasSimpleQueue && <nav className="requisition-section-nav" aria-label="Material request sections">
+            {!trackingOnly && <button type="button" className={queueView === 'action' ? 'active' : ''} aria-current={queueView === 'action' ? 'page' : undefined} onClick={() => setSearchParams({ view: 'action' }, { replace: true })}>Needs action ({queueCount})</button>}
             <button type="button" className={queueView === 'moving' ? 'active' : ''} aria-current={queueView === 'moving' ? 'page' : undefined} onClick={() => setSearchParams({ view: 'moving' }, { replace: true })}>In progress</button>
             <button type="button" className={queueView === 'finished' ? 'active' : ''} aria-current={queueView === 'finished' ? 'page' : undefined} onClick={() => setSearchParams({ view: 'finished' }, { replace: true })}>Finished</button>
           </nav>}
 
-          <section className="lav-panel lav-request-panel flat-list-panel">
-            <header className="lav-panel-head lav-request-toolbar">
-              <div>
-                <h2>{currentUser.role === 'CEO' || currentUser.role === 'Auditor'
-                  ? 'Material request records'
-                  : queueView === 'action' ? 'Needs action' : queueView === 'finished' ? 'Finished requests' : 'Requests in progress'}</h2>
-              </div>
-              <div className="lav-filter-row">
-                <label>
+          {reviewer && queueView === 'action' && requestId === null ? (
+            <ReviewQueue
+              title="Needs action"
+              noun="request"
+              items={filteredRequisitions}
+              getId={(requisition) => requisition.id}
+              toolbar={<label>
                   <span className="lav-visually-hidden">Filter by project</span>
-                  <select
-                    value={projectFilter}
-                    onChange={(event) => setProjectFilter(event.currentTarget.value)}
-                  >
+                  <select value={projectFilter} onChange={(event) => setProjectFilter(event.currentTarget.value)}>
                     <option value="">All projects</option>
-                    {Object.values(projectSummaries).map(summary => (
-                      <option key={summary.project.id} value={summary.project.id}>
-                        {summary.project.name}
-                      </option>
-                    ))}
+                    {reviewProjects.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
                   </select>
-                </label>
-              </div>
-            </header>
-
-            <div className="flat-record-list">
-              {filteredRequisitions.length ? (
-                filteredRequisitions.map((requisition) => (
-                  <RequisitionCard
-                    key={requisition.id}
-                    requisition={requisition}
-                    currentUser={currentUser}
-                    projectSummary={projectSummaries[requisition.projectId] ?? null}
-                    onChanged={upsertRequisition}
-                  />
-                ))
-              ) : (
-                <EmptyState
-                  title="No requests match"
-                  detail={
-                    requisitions.length
-                      ? 'Choose another project.'
-                      : 'There are no material requests visible to this account.'
-                  }
+                </label>}
+              columns={[
+                { key: 'material', label: 'Material', primary: true, render: (requisition) => requisition.materialName },
+                { key: 'project', label: 'Project', render: (requisition) => requisition.projectName },
+                { key: 'quantity', label: 'Quantity', render: (requisition) => `${formatNumber(requisition.quantity)} ${requisition.materialUnit}` },
+                { key: 'needed', label: 'Needed by', render: (requisition) => formatDate(requisition.neededByDate) },
+              ]}
+              renderDetail={(requisition, controls) => (
+                <RequisitionReview
+                  requisition={requisition}
+                  canSeeHistory={currentUser.role === 'CEO' || currentUser.role === 'Auditor'}
+                  onRefresh={() => setRefreshKey((value) => value + 1)}
+                  onDecided={(updated, message) => { controls.decided(message); upsertRequisition(updated) }}
                 />
               )}
-            </div>
-          </section>
+            />
+          ) : (
+          <section className="lav-panel lav-request-panel flat-list-panel">
+              <header className="lav-panel-head lav-request-toolbar">
+                <div>
+                  <h2>{currentUser.role === 'CEO' || currentUser.role === 'Auditor'
+                    ? 'Material request records'
+                    : queueView === 'action' ? 'Needs action' : queueView === 'finished' ? 'Finished requests' : 'Requests in progress'}</h2>
+                </div>
+                <div className="lav-filter-row">
+                  <label>
+                    <span className="lav-visually-hidden">Filter by project</span>
+                    <select
+                      value={projectFilter}
+                      onChange={(event) => setProjectFilter(event.currentTarget.value)}
+                    >
+                      <option value="">All projects</option>
+                      {reviewProjects.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+                    </select>
+                  </label>
+                </div>
+              </header>
+
+              <div className="flat-record-list">
+                {filteredRequisitions.length ? (
+                  filteredRequisitions.map((requisition) => (
+                    <RequisitionCard
+                      key={requisition.id}
+                      requisition={requisition}
+                      currentUser={currentUser}
+                      projectSummary={projectSummaries[requisition.projectId] ?? null}
+                      onChanged={upsertRequisition}
+                    />
+                  ))
+                ) : (
+                  <EmptyState
+                    title="No requests match"
+                    detail={
+                      requisitions.length
+                        ? 'Choose another project.'
+                        : 'There are no material requests visible to this account.'
+                    }
+                  />
+                )}
+              </div>
+            </section>
+          )}
         </>
       )}
     </div>
@@ -2086,7 +2117,11 @@ function RequisitionCard({
         />
       )}
       {canCheck && <EngineerCheckForm requisition={requisition} onChanged={onChanged} />}
-      {canDecide && <SupervisorDecisionForm requisition={requisition} onChanged={onChanged} />}
+      {canDecide && (
+        <div className="flat-record-actions">
+          <Link className="lav-button primary" to={`/requisitions?view=action&review=${requisition.id}`}>Review</Link>
+        </div>
+      )}
 
       <details className="flat-record-details">
         <summary>View details</summary>
@@ -2339,117 +2374,60 @@ function EngineerCheckForm({ requisition, onChanged }: WorkflowFormProps) {
   )
 }
 
-function SupervisorDecisionForm({ requisition, onChanged }: WorkflowFormProps) {
-  const [decision, setDecision] = useState<SupervisorDecision>('Approve')
-  const [comments, setComments] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (busy) return
-
-    setBusy(true)
-    setError(null)
-    try {
-      const updated = await requisitionsApi.recordSupervisorDecision(requisition.id, {
-        decision,
-        comments: comments.trim() || null,
-        expectedRevision: requisition.workflowRevision,
-      })
-      onChanged(updated)
-    } catch (requestError) {
-      setError(errorMessage(requestError))
-    } finally {
-      setBusy(false)
-    }
-  }
-
+/**
+ * One request in the review queue: what is needed to decide, the two decisions, and the journey and history
+ * behind "Progress and history". Uses the same server operation and checks as before.
+ */
+function RequisitionReview({ requisition, canSeeHistory, onDecided, onRefresh }: {
+  requisition: Requisition
+  canSeeHistory: boolean
+  onDecided: (updated: Requisition, message: string) => void
+  onRefresh: () => void
+}) {
+  const stockRequest = requisition.requestType === 'StockReplenishment'
+  const requestFor = stockRequest ? 'Store stock' : 'Site use'
   return (
-    <form className="lav-workflow-form" onSubmit={submit}>
+    <article className="review-detail">
       <header>
-        <div>
-          <span className="lav-kicker">Approval</span>
-          <h3>Approve this request</h3>
-        </div>
-        <span className="lav-separation-note">{requisition.requestType === 'StockReplenishment' ? 'Store stock request' : 'Site request'}</span>
+        <h3>{requisition.materialName}</h3>
+        <p>{requisition.projectName} · {formatNumber(requisition.quantity)} {requisition.materialUnit} · {requestFor}</p>
       </header>
-      {error && <Notice tone="error">{error}</Notice>}
-      <div className={`lav-decision-options ${requisition.requestType === 'StockReplenishment' ? 'two' : 'three'}`} role="radiogroup" aria-label="Decision">
-        <label>
-          <input
-            type="radio"
-            name={`decision-${requisition.id}`}
-            value="Approve"
-            checked={decision === 'Approve'}
-            onChange={() => setDecision('Approve')}
-          />
-          <span>
-            <strong>Approve</strong>
-            <small>Release to procurement.</small>
-          </span>
-        </label>
-        {requisition.requestType !== 'StockReplenishment' && <label>
-          <input
-            type="radio"
-            name={`decision-${requisition.id}`}
-            value="ReturnForRevision"
-            checked={decision === 'ReturnForRevision'}
-            onChange={() => setDecision('ReturnForRevision')}
-          />
-          <span>
-            <strong>Return</strong>
-            <small>The Contractor can correct it.</small>
-          </span>
-        </label>}
-        <label>
-          <input
-            type="radio"
-            name={`decision-${requisition.id}`}
-            value="Reject"
-            checked={decision === 'Reject'}
-            onChange={() => setDecision('Reject')}
-          />
-          <span>
-            <strong>Reject</strong>
-            <small>Close this request.</small>
-          </span>
-        </label>
-      </div>
-      <label className="lav-field compact">
-        <span>
-          Decision note {decision === 'Approve' && <small>Optional</small>}
-        </span>
-        <textarea
-          value={comments}
-          onChange={(event) => setComments(event.currentTarget.value)}
-          maxLength={1000}
-          minLength={decision === 'Approve' ? undefined : 3}
-          rows={3}
-          placeholder={
-            decision === 'Approve'
-              ? 'Add a short approval note if needed.'
-              : 'Give the reason so the record is clear.'
-          }
-          required={decision !== 'Approve'}
-        />
-      </label>
-      <div className="lav-form-actions">
-        <button
-          className={`lav-button ${decision === 'Reject' ? 'danger' : 'primary'}`}
-          type="submit"
-          disabled={busy}
-        >
-          {busy
-            ? 'Recording…'
-            : decision === 'Approve'
-              ? 'Approve request'
-              : decision === 'Reject'
-                ? 'Reject request'
-                : 'Return for revision'}
-        </button>
-      </div>
-    </form>
+      <ReviewFacts facts={[
+        ['Needed by', formatDate(requisition.neededByDate)],
+        ['Budget area', `${requisition.costCode} · ${requisition.costCodeName}`],
+        ['Purpose', requisition.purpose],
+        ['Raised', `${formatDateTime(requisition.createdAt)}${requisition.requestedByUserName ? ` by ${requisition.requestedByUserName}` : ''}`],
+      ]}/>
+      {requisition.latestTechnicalCheck?.comments && <p className="flat-note"><b>Engineer note:</b> {requisition.latestTechnicalCheck.comments}</p>}
+      <DecisionActions
+        onRefresh={onRefresh}
+        options={[
+          { key: 'Approve', label: 'Approve', tone: 'primary', note: 'optional', prompt: 'Approve this request and send it on for ordering?', confirmLabel: 'Confirm approval', notePlaceholder: 'Add a short note if needed' },
+          ...(stockRequest ? [] : [{
+            key: 'ReturnForRevision', label: 'Return for correction', tone: 'secondary' as const, note: 'required' as const,
+            prompt: 'Return this request for correction?', confirmLabel: 'Confirm return', notePlaceholder: 'What needs correcting?',
+          }]),
+          { key: 'Reject', label: 'Reject', tone: 'danger', note: 'required', prompt: 'Reject and close this request? The requester sees your reason.', confirmLabel: 'Confirm rejection', notePlaceholder: 'Why is it rejected?' },
+        ]}
+        onSubmit={async (decision, note) => {
+          const updated = await requisitionsApi.recordSupervisorDecision(requisition.id, {
+            decision: decision as SupervisorDecision,
+            comments: note || null,
+            expectedRevision: requisition.workflowRevision,
+          })
+          const outcome = decision === 'Approve' ? 'approved' : decision === 'Reject' ? 'rejected' : 'returned for correction'
+          onDecided(updated, `${requisition.materialName} ${outcome}.`)
+        }}
+      />
+      <details className="review-section">
+        <summary>Progress and history</summary>
+        <div>
+          <div><RequestJourney progress={requisition.progress} /></div>
+          <PaperworkLink requisitionId={requisition.id}/>
+          {canSeeHistory && <RequisitionHistory requisition={requisition} />}
+        </div>
+      </details>
+    </article>
   )
 }
 
