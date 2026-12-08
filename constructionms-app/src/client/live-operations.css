@@ -422,3 +422,58 @@ button.audit-chain-row:focus-visible {
 }
 
 @media(max-width:680px){.ops-action-nav.petty-cash-section-nav{grid-template-columns:repeat(3,minmax(0,1fr))}.ops-action-nav.petty-cash-section-nav button{border-bottom:0;border-right:1px solid #cbd4db;min-height:40px;padding:.5rem .35rem;font-size:.8rem}.ops-action-nav.petty-cash-section-nav button:last-child{border-right:0}}
+
+/* M-Pesa details inside the payment and petty cash forms. */
+.mpesa-fields {
+  display: grid;
+  gap: .75rem;
+  min-width: 0;
+  margin: 0;
+  padding: .85rem;
+  border: 1px solid #d8e3df;
+  background: #f6faf8;
+}
+
+.mpesa-fields legend {
+  padding: 0 .35rem;
+  color: #2d5f53;
+  font-size: .8rem;
+  font-weight: 800;
+}
+
+.mpesa-fields label {
+  display: grid;
+  gap: .35rem;
+}
+
+.mpesa-fields-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .75rem;
+}
+
+.mpesa-fields small {
+  color: #5b6b72;
+  font-size: .76rem;
+  font-weight: 500;
+}
+
+.mpesa-fields small.mpesa-fields-error {
+  color: #8d4036;
+}
+
+.mpesa-fields-note {
+  margin: 0;
+  color: #34474f;
+  font-size: .8rem;
+}
+
+.mpesa-fields .mpesa-total {
+  margin: 0;
+}
+
+@media (max-width: 560px) {
+  .mpesa-fields-pair {
+    grid-template-columns: 1fr;
+  }
+}

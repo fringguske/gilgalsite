@@ -5,3 +5,21 @@
 .supplier-control-nav.procurement-supplier-nav{grid-template-columns:repeat(3,minmax(0,1fr))}
 @media(max-width:700px){.supplier-control-nav.procurement-supplier-nav{grid-template-columns:1fr}.supplier-control-nav.procurement-supplier-nav button{border-right:0;border-bottom:1px solid #cbd4db}.supplier-control-nav.procurement-supplier-nav button:last-child{border-bottom:0}}
 .supplier-control-nav.two-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}.supplier-control-nav.two-tabs button:nth-child(-n+2){border-bottom:0}
+
+/* M-Pesa payment details: a group inside the supplier form, all optional. */
+.supplier-mpesa{grid-column:1/-1;display:block;margin:4px 0 0;padding:14px 0 0;border:0;border-top:1px dashed #d4ddd8;min-width:0}
+.supplier-mpesa legend{float:left;width:100%;margin:0 0 10px;padding:0;color:#23342e;font-size:12px;font-weight:750}
+.supplier-mpesa-grid{clear:both;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.supplier-mpesa legend small{margin-left:6px;color:#829088;font-weight:500}
+.supplier-mpesa label{display:grid;gap:6px}
+.supplier-mpesa label>span{font-size:11px;font-weight:750}
+.supplier-mpesa input{width:100%;min-height:40px;border:1px solid #d4ddd8;background:#fff;padding:9px 10px;color:#263a32;font:inherit;font-size:12px}
+.supplier-mpesa input:focus{outline:2px solid rgba(40,95,80,.16);border-color:#4c826f}
+.approved-supplier-list article{grid-template-columns:36px 1fr auto auto}
+.supplier-row-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+.supplier-payment-details{grid-column:1/-1;padding:14px 0 4px;border-top:1px dashed #d4ddd8}
+.supplier-payment-buttons{display:flex;gap:8px}
+.supplier-payment-buttons button.secondary{border-color:#ccd7d1;background:#fff;color:#385047}
+@media(max-width:850px){.supplier-mpesa-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.supplier-mpesa-grid{grid-template-columns:1fr}.supplier-row-actions{justify-content:flex-start}}
+.supplier-payment-details .supplier-mpesa{margin-top:0;padding-top:0;border-top:0}

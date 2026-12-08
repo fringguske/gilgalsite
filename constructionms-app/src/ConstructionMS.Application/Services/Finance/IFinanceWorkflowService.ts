@@ -3,12 +3,16 @@ import type { CashBookStatementDto, CashBookStatementFilters } from '@/Construct
 import type {
   AuthorizePaymentRequestDto,
   CashBookResponseDto,
+  CashTopUpDecisionDto,
+  CashTopUpListResponseDto,
+  CashTopUpResponseDto,
   CeoInvoiceDecisionRequestDto,
   ControlEventResponseDto,
   CreateSupplierInvoiceRequestDto,
   ExecutePaymentRequestDto,
   PaymentAuthorizationResponseDto,
   PaymentResponseDto,
+  RequestCashTopUpDto,
   ReviewInvoiceRequestDto,
   SupplierInvoiceResponseDto,
 } from '@/ConstructionMS.Application/DTOs/Finance/FinanceDtos'
@@ -24,6 +28,9 @@ export interface IFinanceWorkflowService {
   getPaymentsAsync(page: number, pageSize: number, actorUserId: number, actorRole: string): Promise<PaginatedResult<PaymentResponseDto>>
   getCashBookAsync(actorUserId: number, actorRole: string): Promise<CashBookResponseDto>
   getCashBookStatementAsync(filters: CashBookStatementFilters, actorUserId: number, actorRole: string): Promise<CashBookStatementDto>
+  getCashTopUpsAsync(actorUserId: number, actorRole: string, projectId?: number | null): Promise<CashTopUpListResponseDto>
+  requestCashTopUpAsync(request: RequestCashTopUpDto, actorUserId: number, actorRole: string): Promise<CashTopUpResponseDto>
+  decideCashTopUpAsync(id: number, request: CashTopUpDecisionDto, actorUserId: number, actorRole: string): Promise<CashTopUpResponseDto>
   getControlEventsAsync(
     page: number,
     pageSize: number,

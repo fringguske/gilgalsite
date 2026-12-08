@@ -23,6 +23,10 @@ export const DisbursePettyCashRequestDto = dto({
   recipientName: f.string().required().stringLength(150, 3),
   recipientAcknowledgementReference: f.string().required().stringLength(500, 3),
   evidenceReference: f.string().required().stringLength(500, 3),
+  /** M-Pesa only: Paybill, Till or SendMoney. */
+  mpesaChannel: f.string().nullable().stringLength(20),
+  /** M-Pesa only: left empty, the standard Safaricom charge is used; less may be entered, never more. */
+  transactionCost: f.decimal().nullable().range('0', '100000').decimalPrecision(18, 2),
 })
 export type DisbursePettyCashRequestDto = InferDto<typeof DisbursePettyCashRequestDto>
 
@@ -79,6 +83,9 @@ export interface PettyCashDisbursementResponseDto {
   disbursementNumber: string
   amount: number
   method: string
+  mpesaChannel: string | null
+  /** What M-Pesa charged on top of the amount; 0 for other methods. */
+  transactionCost: number
   externalReference: string
   recipientName: string
   recipientAcknowledgementReference: string

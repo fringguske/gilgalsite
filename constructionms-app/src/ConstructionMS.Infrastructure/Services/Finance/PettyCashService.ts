@@ -9,6 +9,7 @@ import {
 } from '@/ConstructionMS.Application/Common/Exceptions'
 import { dec, formatNumber, toNumber } from '@/ConstructionMS.Application/Common/Money'
 import { Pagination } from '@/ConstructionMS.Application/Common/Pagination'
+import { mpesaChannelLabels, settleMpesaCharge } from '@/ConstructionMS.Application/Finance/MpesaCharges'
 import { createPaginatedResult, type PaginatedResult } from '@/ConstructionMS.Application/Common/PaginatedResult'
 import type {
   ConfirmPettyCashReceiptDto,
@@ -231,7 +232,10 @@ export class PettyCashService implements IPettyCashService {
         throw new UnauthorizedAccessError('The requester cannot execute this disbursement.')
       }
       await this.requireProjectAccessAsync(tx, actorUserId, item.projectId)
-      const cashAccount = await resolveCashAccountForPostingAsync(tx, item.projectId, request.cashAccountId, item.amountApproved)
+      const mpesa = settleMpesaCharge(method, request.mpesaChannel, item.amountApproved, request.transactionCost)
+      // The cash account must hold the handover and its M-Pesa charge.
+      const cashAccount = await resolveCashAccountForPostingAsync(
+        tx, item.projectId, request.cashAccountId, toNumber(dec(item.amountApproved).plus(mpesa.charge)))
       const [alreadyDisbursed] = await tx
         .select({ id: pettyCashDisbursements.id })
         .from(pettyCashDisbursements)
@@ -255,11 +259,14 @@ export class PettyCashService implements IPettyCashService {
           evidenceReference: evidence,
           disbursedByUserId: actorUserId,
           disbursedAt: now,
+          mpesaChannel: mpesa.channel,
+          transactionCost: mpesa.charge,
         })
         .returning()
       await tx.update(pettyCashRequests).set({ status: PettyCashStatuses.Disbursed }).where(eq(pettyCashRequests.id, item.id))
       if (cashAccount !== null) {
-        const balance = dec(cashAccount.balance).minus(disbursement!.amount)
+        const afterHandover = dec(cashAccount.balance).minus(disbursement!.amount)
+        const balance = afterHandover.minus(mpesa.charge)
         await tx
           .update(cashAccounts)
           .set({ balance: toNumber(balance), updatedAt: now })
@@ -269,7 +276,7 @@ export class PettyCashService implements IPettyCashService {
           cashAccountId: cashAccount.id,
           projectId: item.projectId,
           amountDelta: toNumber(dec(disbursement!.amount).negated()),
-          balanceAfter: toNumber(balance),
+          balanceAfter: toNumber(afterHandover),
           entryType: 'PettyCashDisbursement',
           referenceType: 'PettyCashDisbursement',
           referenceId: disbursement!.id,
@@ -278,6 +285,22 @@ export class PettyCashService implements IPettyCashService {
           postedAt: now,
           notes: item.purpose,
         })
+        if (mpesa.charge > 0) {
+          await tx.insert(cashLedgerEntries).values({
+            entryNumber: reference('CASH', now),
+            cashAccountId: cashAccount.id,
+            projectId: item.projectId,
+            amountDelta: toNumber(dec(mpesa.charge).negated()),
+            balanceAfter: toNumber(balance),
+            entryType: 'TransactionCost',
+            referenceType: 'PettyCashDisbursement',
+            referenceId: disbursement!.id,
+            referenceNumber: disbursement!.disbursementNumber,
+            postedByUserId: actorUserId,
+            postedAt: now,
+            notes: `M-Pesa ${mpesaChannelLabels[mpesa.channel!]} charge`,
+          })
+        }
       }
       await this.events.appendAsync({
         chainKey: chain(item.id),
@@ -292,6 +315,8 @@ export class PettyCashService implements IPettyCashService {
         details: {
           Amount: disbursement!.amount,
           method,
+          mpesaChannel: mpesa.channel,
+          transactionCost: mpesa.charge,
           recipient,
           acknowledgement,
           evidence,
@@ -742,6 +767,8 @@ async function loadRequestsAsync(
             disbursementNumber: disbursement.disbursement.disbursementNumber,
             amount: disbursement.disbursement.amount,
             method: disbursement.disbursement.method,
+            mpesaChannel: disbursement.disbursement.mpesaChannel,
+            transactionCost: disbursement.disbursement.transactionCost,
             externalReference: disbursement.disbursement.externalReference,
             recipientName: disbursement.disbursement.recipientName,
             recipientAcknowledgementReference: disbursement.disbursement.recipientAcknowledgementReference,

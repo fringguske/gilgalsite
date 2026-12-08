@@ -27,6 +27,7 @@ import { PurchaseOrderInvariant } from '../../Common/PurchaseOrderInvariant'
 import { compareOrdinalStrings } from '../../Common/StringComparison'
 import type { AppDbContext } from '../../Data/AppDbContext'
 import {
+  cashTopUps,
   accessRequests,
   controlledCorrections,
   goodsReceiptTechnicalAcceptances,
@@ -265,6 +266,29 @@ export class MyTasksService implements IMyTasksService {
         detail: `${item.positionType} · ${item.batchNumber}`, requiredRole: 'CEO',
         projectId: item.projectId, projectName: item.projectName, sourceType: 'OpeningPositionBatch', sourceId: item.id,
         targetPath: '/opening-positions', openedAt: item.submittedAt, urgent: true,
+      })
+    }
+
+    // Money the Finance Officer released from a building's budget into a cash account waits for the CEO.
+    const topUps = await this.db
+      .select({
+        id: cashTopUps.id,
+        topUpNumber: cashTopUps.topUpNumber,
+        cashAccountName: cashTopUps.cashAccountName,
+        amount: cashTopUps.amount,
+        requestedAt: cashTopUps.requestedAt,
+        projectId: cashTopUps.projectId,
+        projectName: projects.name,
+      })
+      .from(cashTopUps)
+      .innerJoin(projects, eq(cashTopUps.projectId, projects.id))
+      .where(and(inArray(cashTopUps.projectId, projectIds), eq(cashTopUps.status, 'AwaitingApproval')))
+    for (const item of topUps) {
+      this.add(tasks, {
+        key: `cash-top-up-decision:${item.id}`, type: 'CashTopUpDecision', title: 'Approve money from the budget',
+        detail: `${item.cashAccountName} · KES ${money(item.amount)} · ${item.topUpNumber}`, requiredRole: 'CEO',
+        projectId: item.projectId, projectName: item.projectName, sourceType: 'CashTopUp', sourceId: item.id,
+        targetPath: '/cash-book', openedAt: item.requestedAt, urgent: true,
       })
     }
 

@@ -578,7 +578,7 @@ function Shell({ currentUser, onLogout, onRoleChanged, onUserChanged, onCredenti
         <Route path="/finance" element={canAccess('/finance') ? <LiveFinanceView currentUser={currentUser}/> : <AccessRestricted role={currentUser.role}/>}/>
         <Route path="/petty-cash" element={canAccess('/petty-cash') ? <LivePettyCashView currentUser={currentUser}/> : <AccessRestricted role={currentUser.role}/>}/>
         <Route path="/material-history" element={canAccess('/material-history') ? <MaterialHistoryView key={currentUser.id + currentUser.role} currentUser={currentUser}/> : <AccessRestricted role={currentUser.role}/>}/>
-        <Route path="/cash-book" element={canAccess('/cash-book') ? <LiveCashBookView key={`${currentUser.id}-${currentUser.role}`}/> : <AccessRestricted role={currentUser.role}/>}/>
+        <Route path="/cash-book" element={canAccess('/cash-book') ? <LiveCashBookView key={`${currentUser.id}-${currentUser.role}`} currentUser={currentUser}/> : <AccessRestricted role={currentUser.role}/>}/>
         <Route path="/opening-positions" element={canAccess('/opening-positions') ? <OpeningPositionsView currentUser={currentUser}/> : <AccessRestricted role={currentUser.role}/>}/>
         <Route path="/custody-close-out" element={canAccess('/custody-close-out') ? <HandoverDifferencesView currentUser={currentUser}/> : <AccessRestricted role={currentUser.role}/>}/>
         <Route path="/period-close" element={canAccess('/period-close') ? <PeriodClosingView currentUser={currentUser}/> : <AccessRestricted role={currentUser.role}/>}/>

@@ -3,9 +3,11 @@ import { ModelValidationError } from '@/ConstructionMS.Application/Common/Valida
 import { cashBookMonthPattern, currentCashBookMonth } from '@/ConstructionMS.Application/DTOs/Finance/CashBookStatementDto'
 import {
   AuthorizePaymentRequestDto,
+  CashTopUpDecisionDto,
   CeoInvoiceDecisionRequestDto,
   CreateSupplierInvoiceRequestDto,
   ExecutePaymentRequestDto,
+  RequestCashTopUpDto,
   ReviewInvoiceRequestDto,
 } from '@/ConstructionMS.Application/DTOs/Finance/FinanceDtos'
 import type { IFinanceWorkflowService } from '@/ConstructionMS.Application/Services/Finance/IFinanceWorkflowService'
@@ -94,6 +96,23 @@ export class FinanceControllerImpl extends ControllerBase {
       { month, projectId, cashAccountId }, this.currentUserId(), this.currentRole())))
   }
 
+  async getCashTopUps(): Promise<ActionResult> {
+    const projectId = this.queryInt('projectId', { defaultValue: null, range: [1, INT_MAX] })
+    return this.ok(ApiResponse.ok(await this.finance.getCashTopUpsAsync(this.currentUserId(), this.currentRole(), projectId)))
+  }
+
+  async requestCashTopUp(): Promise<ActionResult> {
+    const request = await this.fromBody(RequestCashTopUpDto)
+    const result = await this.finance.requestCashTopUpAsync(request, this.currentUserId(), this.currentRole())
+    return this.created(`/api/v1/finance/cash-top-ups/${result.id}`, ApiResponse.ok(result))
+  }
+
+  async decideCashTopUp(): Promise<ActionResult> {
+    const id = this.routeInt('id')
+    const request = await this.fromBody(CashTopUpDecisionDto)
+    return this.ok(ApiResponse.ok(await this.finance.decideCashTopUpAsync(id, request, this.currentUserId(), this.currentRole())))
+  }
+
   async getControlEvents(): Promise<ActionResult> {
     const page = this.page()
     const pageSize = this.pageSize()
@@ -132,6 +151,9 @@ export const FinanceController: ControllerMetadata<FinanceControllerImpl> = {
     { method: 'GET', template: 'payments', roles: ['Finance Officer', 'CEO', 'Auditor'], handler: c => c.getPayments() },
     { method: 'GET', template: 'cash-book', roles: ['CEO', 'Auditor', 'Finance Officer'], handler: c => c.getCashBook() },
     { method: 'GET', template: 'cash-book/statement', handler: c => c.getCashBookStatement() },
+    { method: 'GET', template: 'cash-top-ups', roles: ['Finance Officer', 'CEO', 'Auditor'], handler: c => c.getCashTopUps() },
+    { method: 'POST', template: 'cash-top-ups', roles: ['Finance Officer'], handler: c => c.requestCashTopUp() },
+    { method: 'POST', template: 'cash-top-ups/{id:long}/decision', roles: ['CEO'], handler: c => c.decideCashTopUp() },
     { method: 'GET', template: 'control-events', roles: ['CEO', 'Auditor'], handler: c => c.getControlEvents() },
   ],
 }

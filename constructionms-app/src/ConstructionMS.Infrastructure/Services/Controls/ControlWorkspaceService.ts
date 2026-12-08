@@ -89,6 +89,7 @@ import {
   users,
 } from '../../Data/schema'
 import { ControlEventWriter } from '../ControlEventWriter'
+import { budgetReleaseStatesAsync, lockBudgetReleaseAsync, requireWithinBudget } from '../Finance/BudgetRelease'
 import { findEquivalentMaterialIdAsync } from '../Materials/MaterialService'
 import { loadBalanceInputs } from '../Projects/MaterialHistoryService'
 
@@ -567,6 +568,10 @@ export class ControlWorkspaceService implements IControlWorkspaceService {
             .from(openingCashLines)
             .where(eq(openingCashLines.openingPositionBatchId, batch.id))
             .orderBy(asc(openingCashLines.id))
+          // Opening cash is money released from the building's allocated budget, like a top-up.
+          await lockBudgetReleaseAsync(tx, batch.projectId)
+          const budget = await budgetReleaseStatesAsync(tx, [batch.projectId], { excludeOpeningBatchId: batch.id })
+          requireWithinBudget(budget.get(batch.projectId), lines.reduce((total, line) => total.plus(line.amount), dec(0)))
           for (const line of lines) {
             const [existing] = await tx
               .select({ id: cashAccounts.id })

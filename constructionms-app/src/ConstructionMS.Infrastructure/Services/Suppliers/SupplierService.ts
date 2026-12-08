@@ -50,6 +50,7 @@ export class SupplierService implements ISupplierService {
       throw new ArgumentError('A KRA PIN must be at least 5 characters, or left empty.', 'KraPin')
     }
     const mpesaNumber = InputNormalizer.optionalText(dto.mpesaNumber, 'MpesaNumber', 30)
+    const mpesa = mpesaPaymentDetails(dto)
     const category = InputNormalizer.requiredText(dto.category, 'Category', 2, 100)
 
     const created = await this.db.transaction(async (tx) => {
@@ -67,7 +68,7 @@ export class SupplierService implements ISupplierService {
 
       const [supplier] = await tx
         .insert(suppliers)
-        .values({ name, contactPerson, phoneNumber, email, kraPin, mpesaNumber, category, isBlacklisted: false, createdAt: new Date() })
+        .values({ name, contactPerson, phoneNumber, email, kraPin, mpesaNumber, ...mpesa, category, isBlacklisted: false, createdAt: new Date() })
         .returning()
       return supplier!
     }, { isolationLevel: IsolationLevel.Serializable })
@@ -100,6 +101,7 @@ export class SupplierService implements ISupplierService {
         email: InputNormalizer.optionalEmail(dto.email, 'Email'),
         kraPin,
         mpesaNumber: InputNormalizer.optionalText(dto.mpesaNumber, 'MpesaNumber', 30),
+        ...mpesaPaymentDetails(dto),
         category: InputNormalizer.optionalText(dto.category, 'Category', 100),
       })
       .where(eq(suppliers.id, id))
@@ -125,8 +127,27 @@ function toDto(s: Supplier): SupplierResponseDto {
     email: s.email,
     kraPin: s.kraPin,
     mpesaNumber: s.mpesaNumber,
+    mpesaPaybillNumber: s.mpesaPaybillNumber,
+    mpesaPaybillAccount: s.mpesaPaybillAccount,
+    mpesaTillNumber: s.mpesaTillNumber,
     category: s.category,
     isBlacklisted: s.isBlacklisted,
     createdAt: s.createdAt,
   }
+}
+
+/** Paybill (with its account number) and Till number, all optional. Spaces typed inside a number are ignored. */
+function mpesaPaymentDetails(dto: { mpesaPaybillNumber?: string | null; mpesaPaybillAccount?: string | null; mpesaTillNumber?: string | null }) {
+  const shortCode = (value: string | null | undefined, field: string, label: string) => {
+    const digits = InputNormalizer.optionalText(value, field, 20)?.replace(/\s+/g, '') ?? null
+    if (digits !== null && !/^\d{5,8}$/.test(digits)) throw new ArgumentError(`A ${label} number is 5 to 8 digits.`, field)
+    return digits
+  }
+  const mpesaPaybillNumber = shortCode(dto.mpesaPaybillNumber, 'MpesaPaybillNumber', 'Paybill')
+  const mpesaPaybillAccount = InputNormalizer.optionalText(dto.mpesaPaybillAccount, 'MpesaPaybillAccount', 50)
+  const mpesaTillNumber = shortCode(dto.mpesaTillNumber, 'MpesaTillNumber', 'Till')
+  if (mpesaPaybillAccount !== null && mpesaPaybillNumber === null) {
+    throw new ArgumentError('Enter the Paybill number for this account number.', 'MpesaPaybillNumber')
+  }
+  return { mpesaPaybillNumber, mpesaPaybillAccount, mpesaTillNumber }
 }

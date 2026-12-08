@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { formatNumber } from '@/ConstructionMS.Application/Common/Money'
+import { MpesaChannels, mpesaChannelLabels, mpesaCharge, mpesaPaidToText } from '@/ConstructionMS.Application/Finance/MpesaCharges'
 import { todayInKenya, type HistoryPaidRecord, type HistoryPaidRecordFilters } from '@/ConstructionMS.Application/DTOs/Projects/MaterialHistory'
 import {
   ApiError,
@@ -23,6 +24,7 @@ import {
   type MaterialIssue,
   type MaterialReturn,
   type PaginatedResult,
+  type MpesaChannel,
   type Payment,
   type PaymentAuthorization,
   type PettyCashRequest,
@@ -611,7 +613,12 @@ function PaymentsMade({ payments, currentUser }: { payments: Payment[]; currentU
           <td>{payment.materialName || '—'}<small>{payment.projectName}</small></td>
           <td>{formatNumber(payment.quantity, 3).replace(/\.?0+$/, '')}{payment.unit && ` ${payment.unit}`}</td>
           <td>{payment.supplierName}<small>Invoice {payment.invoiceNumber}</small></td>
-          <td className="ops-receipt-amount">KES {formatNumber(payment.amount)}<small>{payment.method} · {payment.paidByName}</small></td>
+          <td className="ops-receipt-amount">
+            KES {formatNumber(payment.amount)}
+            <small>{payment.mpesaChannel ? `M-Pesa ${mpesaChannelLabels[payment.mpesaChannel]}` : payment.method} · {payment.paidByName}</small>
+            {payment.mpesaPaidTo && <small>{payment.mpesaPaidTo}</small>}
+            {payment.transactionCost > 0 && <small>+ KES {formatNumber(payment.transactionCost)} M-Pesa charge</small>}
+          </td>
           <td><EvidenceFiles sourceType="Payment" sourceId={payment.id} kind="PaymentProof" label="Files" canUpload={currentUser.role === 'Finance Officer' && payment.paidByName === currentUser.fullName}/></td>
         </tr>)}</tbody>
       </table>
@@ -945,7 +952,7 @@ function CashBookPanel({ cashBook }: { cashBook: CashBook }) {
           <button type="button" className="cashbook-row" aria-expanded={isOpen} onClick={() => setOpenProjectId(isOpen ? null : project.projectId)}>
             <span className="cashbook-project" data-label="Project"><b>{project.projectName}</b><i aria-hidden="true">{isOpen ? '−' : '+'}</i></span>
             <span data-label="Allocated budget"><b>{money(project.allocatedBudget)}</b></span>
-            <span data-label="Used"><b>{money(project.totalUsed)}</b><small>{money(project.supplierPayments)} suppliers · {money(project.pettyCashSpent)} petty cash</small></span>
+            <span data-label="Used"><b>{money(project.totalUsed)}</b><small>{money(project.supplierPayments)} suppliers · {money(project.pettyCashSpent)} petty cash{project.transactionCosts > 0 && ` · ${money(project.transactionCosts)} M-Pesa charges`}</small></span>
             <span data-label="Committed"><b>{money(project.openCommitments)}</b></span>
             <span data-label="Waiting"><b>{money(project.cashAwaitingAccountability)}</b><small>Accountability</small></span>
             <span className={project.budgetAvailable < 0 ? 'over' : ''} data-label="Available"><b>{money(project.budgetAvailable)}</b></span>
@@ -1069,15 +1076,79 @@ function InvoiceReview({ invoice, technicalAcceptances, onDecided, onRefresh }: 
   </article>
 }
 
+interface MpesaFormState { channel: MpesaChannel; paybillNumber: string; accountNumber: string; tillNumber: string; phoneNumber: string; cost: string }
+
+function mpesaFormFor(amount: number, supplier?: PaymentAuthorization['supplierMpesa']): MpesaFormState {
+  const channel: MpesaChannel = supplier?.paybillNumber ? 'Paybill' : supplier?.tillNumber ? 'Till' : 'SendMoney'
+  return {
+    channel,
+    paybillNumber: supplier?.paybillNumber ?? '',
+    accountNumber: supplier?.paybillAccount ?? '',
+    tillNumber: supplier?.tillNumber ?? '',
+    phoneNumber: supplier?.phoneNumber ?? '',
+    cost: String(mpesaCharge(channel, amount).charge),
+  }
+}
+
+/** The standard charge, and whether the entered one is allowed (0 up to the standard charge). */
+function mpesaCostCheck(amount: number, form: MpesaFormState) {
+  const standard = mpesaCharge(form.channel, amount)
+  const cost = form.cost.trim() === '' ? NaN : Number(form.cost)
+  const valid = Number.isFinite(cost) && cost >= 0 && cost <= standard.charge
+  return { standard, cost: valid ? cost : null }
+}
+
+/**
+ * M-Pesa details of a payment or handover: Paybill, Till or Send Money, where it goes (for a supplier), and the
+ * transaction cost, filled from Safaricom's charges. The cost may be lowered to what the M-Pesa message shows.
+ */
+function MpesaPaymentFields({ amount, value, onChange, showDestination }: {
+  amount: number
+  value: MpesaFormState
+  onChange: (next: MpesaFormState) => void
+  showDestination: boolean
+}) {
+  const { standard, cost } = mpesaCostCheck(amount, value)
+  const set = (key: keyof MpesaFormState) => (event: { target: { value: string } }) => onChange({ ...value, [key]: event.target.value })
+  return <fieldset className="mpesa-fields">
+    <legend>M-Pesa</legend>
+    <label><span>Sent by</span><select value={value.channel} onChange={event => {
+      const channel = event.target.value as MpesaChannel
+      onChange({ ...value, channel, cost: String(mpesaCharge(channel, amount).charge) })
+    }}>{MpesaChannels.map(channel => <option key={channel} value={channel}>{mpesaChannelLabels[channel]}</option>)}</select></label>
+    {showDestination && value.channel === 'Paybill' && <div className="mpesa-fields-pair">
+      <label><span>Paybill number</span><input inputMode="numeric" maxLength={10} value={value.paybillNumber} onChange={set('paybillNumber')}/></label>
+      <label><span>Account number</span><input maxLength={50} value={value.accountNumber} onChange={set('accountNumber')}/></label>
+    </div>}
+    {showDestination && value.channel === 'Till' && <label><span>Till number</span><input inputMode="numeric" maxLength={10} value={value.tillNumber} onChange={set('tillNumber')}/></label>}
+    {showDestination && value.channel === 'SendMoney' && <label><span>Phone number</span><input type="tel" maxLength={30} value={value.phoneNumber} onChange={set('phoneNumber')}/></label>}
+    {value.channel === 'Till'
+      ? <p className="mpesa-fields-note">Paying a Till is free for the payer. No transaction cost.</p>
+      : <label><span>Transaction cost (KES)</span>
+        <input type="number" min="0" max={standard.charge} step="0.01" required value={value.cost} onChange={set('cost')} aria-invalid={cost === null}/>
+        <small className={cost === null ? 'mpesa-fields-error' : ''}>
+          {cost === null
+            ? `Enter 0 to ${money(standard.charge)}. M-Pesa charges at most ${money(standard.charge)} for this amount.`
+            : `Safaricom's charge is ${money(standard.charge)}. Lower it only if the M-Pesa message shows less.`}
+        </small>
+      </label>}
+    {standard.transactions > 1 && <p className="mpesa-fields-note">Sent as {standard.transactions} M-Pesa transactions (at most KES 250,000 each).</p>}
+    <div className="ops-payment-lock mpesa-total"><span>Total from the cash account</span><strong>{money(amount + (cost ?? 0))}</strong></div>
+  </fieldset>
+}
+
 function FinancePaymentActions({ authorizations, run }: { authorizations: PaymentAuthorization[]; run: (action: () => Promise<unknown>, text: string) => Promise<boolean> }) {
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [form, setForm] = useState({ method: 'BankTransfer', reference: '', evidence: '', cashAccount: '' })
+  const [mpesa, setMpesa] = useState<MpesaFormState>(() => mpesaFormFor(0))
   const [cashAccounts, setCashAccounts] = useState<CashAccount[]>([])
   const [cashAccountLoading, setCashAccountLoading] = useState(false)
   const [cashAccountError, setCashAccountError] = useState<string | null>(null)
   const selected = authorizations.find(item => item.id === selectedId)
   const selectedProjectId = selected?.projectId ?? null
   const unpaid = authorizations.filter(item => !item.isPaid)
+  const isMpesa = form.method === 'MPesa'
+  const mpesaCost = selected && isMpesa ? mpesaCostCheck(selected.amount, mpesa).cost : 0
 
   useEffect(() => {
     if (selectedProjectId === null) return
@@ -1089,6 +1160,24 @@ function FinancePaymentActions({ authorizations, run }: { authorizations: Paymen
     return () => controller.abort()
   }, [selectedProjectId])
 
+  function submit(authorization: PaymentAuthorization) {
+    const reference = form.reference.trim()
+    void run(() => financeApi.pay(authorization.id, {
+      method: form.method,
+      externalReference: reference || null,
+      evidenceReference: form.evidence.trim() || null,
+      cashAccountId: form.cashAccount ? Number(form.cashAccount) : null,
+      ...(isMpesa ? {
+        mpesaChannel: mpesa.channel,
+        mpesaPaidTo: mpesaPaidToText(mpesa.channel, {
+          paybillNumber: mpesa.paybillNumber.replace(/\s+/g, ''), accountNumber: mpesa.accountNumber.trim(),
+          tillNumber: mpesa.tillNumber.replace(/\s+/g, ''), phoneNumber: mpesa.phoneNumber.trim(),
+        }),
+        transactionCost: mpesaCost,
+      } : {}),
+    }), reference ? `Payment recorded with external reference ${reference}.` : 'Payment recorded.').then(saved => { if (saved) setSelectedId(null) })
+  }
+
   return <section className="lav-panel ops-panel">
     <header className="lav-panel-head"><div><span className="lav-kicker">READY TO PAY</span><h2>Authorized payments</h2></div></header>
     <div className="ops-issue-grid">
@@ -1096,22 +1185,23 @@ function FinancePaymentActions({ authorizations, run }: { authorizations: Paymen
         <article key={item.id}>
           <div><span>{item.projectName}</span><b>{item.supplierName}</b><strong>{money(item.amount)}</strong></div>
           <p>Authorized by {item.authorizedByName}</p>
-          <button type="button" className="lav-button primary" onClick={() => { setCashAccounts([]); setCashAccountError(null); setCashAccountLoading(true); setSelectedId(item.id); setForm({ method: 'BankTransfer', reference: '', evidence: '', cashAccount: '' }) }}>Record payment</button>
+          <button type="button" className="lav-button primary" onClick={() => { setCashAccounts([]); setCashAccountError(null); setCashAccountLoading(true); setSelectedId(item.id); setForm({ method: 'BankTransfer', reference: '', evidence: '', cashAccount: '' }); setMpesa(mpesaFormFor(item.amount, item.supplierMpesa)) }}>Record payment</button>
         </article>
       ))}
       {unpaid.length === 0 && <Empty>No authorized payment is waiting.</Empty>}
     </div>
     {selected && <div className="ops-modal-wrap" role="presentation">
       <button type="button" className="ops-modal-backdrop" aria-label="Close payment form" onClick={() => setSelectedId(null)}/>
-      <form className="lav-panel ops-form ops-modal" onSubmit={event => { event.preventDefault(); void run(() => financeApi.pay(selected.id, { method: form.method, externalReference: form.reference.trim() || null, evidenceReference: form.evidence.trim() || null, cashAccountId: form.cashAccount ? Number(form.cashAccount) : null }), form.reference.trim() ? `Payment recorded with external reference ${form.reference.trim()}.` : 'Payment recorded.').then(saved => { if (saved) setSelectedId(null) }) }}>
+      <form className="lav-panel ops-form ops-modal" onSubmit={event => { event.preventDefault(); submit(selected) }}>
         <header><div><span className="lav-kicker">PAYMENT</span><h2>Record approved payment</h2><p>{selected.supplierName} · {selected.projectName}</p></div><button type="button" className="ops-modal-close" onClick={() => setSelectedId(null)}>×</button></header>
         <div className="ops-payment-lock"><span>Authorized amount</span><strong>{money(selected.amount)}</strong></div>
         {cashAccountError && <Notice tone="error">Cash accounts could not be loaded: {cashAccountError}</Notice>}
         <label><span>Cash account</span><select required={cashAccounts.length > 0} disabled={cashAccountLoading || Boolean(cashAccountError)} value={form.cashAccount} onChange={event => setForm({ ...form, cashAccount: event.target.value })}><option value="">{cashAccountLoading ? 'Loading accounts…' : cashAccounts.length ? 'Choose cash account' : 'No approved cash account'}</option>{cashAccounts.map(account => <option key={account.id} value={account.id}>{account.name} · {money(account.balance)}</option>)}</select></label>
         <label><span>Payment method</span><select value={form.method} onChange={event => setForm({ ...form, method: event.target.value })}><option value="BankTransfer">Bank transfer</option><option value="MPesa">M-Pesa</option><option value="Cheque">Cheque</option><option value="Cash">Cash</option></select></label>
-        <label><span>External transaction reference (optional)</span><input maxLength={100} value={form.reference} onChange={event => setForm({ ...form, reference: event.target.value })} placeholder="Bank, M-Pesa or cheque reference"/></label>
+        {isMpesa && <MpesaPaymentFields amount={selected.amount} value={mpesa} onChange={setMpesa} showDestination/>}
+        <label><span>{isMpesa ? 'M-Pesa transaction code (optional)' : 'External transaction reference (optional)'}</span><input maxLength={100} value={form.reference} onChange={event => setForm({ ...form, reference: event.target.value })} placeholder={isMpesa ? 'For example SLK8ABC123' : 'Bank, M-Pesa or cheque reference'}/></label>
         <label><span>Evidence reference (optional)</span><input maxLength={500} value={form.evidence} onChange={event => setForm({ ...form, evidence: event.target.value })} placeholder="Receipt or confirmation file"/></label>
-        <div className="ops-buttons"><button type="button" className="lav-button secondary" onClick={() => setSelectedId(null)}>Cancel</button><button className="lav-button primary" disabled={cashAccountLoading || Boolean(cashAccountError) || (cashAccounts.length > 0 && !form.cashAccount)}>Record payment</button></div>
+        <div className="ops-buttons"><button type="button" className="lav-button secondary" onClick={() => setSelectedId(null)}>Cancel</button><button className="lav-button primary" disabled={cashAccountLoading || Boolean(cashAccountError) || (cashAccounts.length > 0 && !form.cashAccount) || (isMpesa && mpesaCost === null)}>Record payment</button></div>
       </form>
     </div>}
   </section>
@@ -1198,7 +1288,7 @@ function PettyCashCard({ item, currentUser, run }: { item: PettyCashRequest; cur
   const tone = item.status === 'Reconciled' ? 'complete' : item.status === 'Rejected' ? 'danger' : 'pending'
   const neededBy = new Intl.DateTimeFormat('en-KE', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(`${item.neededByDate}T00:00:00`))
   const handover = item.disbursement
-    ? `Handed to ${item.disbursement.recipientName}: ${money(item.disbursement.amount)} by ${item.disbursement.method}${item.disbursement.externalReference !== item.disbursement.disbursementNumber.toUpperCase() ? ` · ${item.disbursement.externalReference}` : ''}`
+    ? `Handed to ${item.disbursement.recipientName}: ${money(item.disbursement.amount)} by ${item.disbursement.mpesaChannel ? `M-Pesa ${mpesaChannelLabels[item.disbursement.mpesaChannel]}` : item.disbursement.method}${item.disbursement.transactionCost > 0 ? ` (+ ${money(item.disbursement.transactionCost)} M-Pesa charge)` : ''}${item.disbursement.externalReference !== item.disbursement.disbursementNumber.toUpperCase() ? ` · ${item.disbursement.externalReference}` : ''}`
     : null
   const receipt = item.receiptConfirmation ? `Receipt confirmed by ${item.receiptConfirmation.confirmedByName} · ${when(item.receiptConfirmation.confirmedAt)}` : null
   const accounted = item.latestReconciliation
@@ -1259,10 +1349,14 @@ function PettyCashDecision({ item, close, run }: { item: PettyCashRequest; close
 }
 
 function PettyCashDisbursementForm({ item, close, run }: { item: PettyCashRequest; close: () => void; run: (action: () => Promise<unknown>, text: string) => Promise<boolean> }) {
+  const amount = item.amountApproved ?? item.amountRequested
   const [form, setForm] = useState({ method: 'MPesa', recipient: item.requestedByName, acknowledgement: '', evidence: '', cashAccount: '' })
+  const [mpesa, setMpesa] = useState<MpesaFormState>(() => ({ ...mpesaFormFor(amount), channel: 'SendMoney', cost: String(mpesaCharge('SendMoney', amount).charge) }))
   const [cashAccounts, setCashAccounts] = useState<CashAccount[]>([])
   const [cashAccountLoading, setCashAccountLoading] = useState(true)
   const [cashAccountError, setCashAccountError] = useState<string | null>(null)
+  const isMpesa = form.method === 'MPesa'
+  const mpesaCost = isMpesa ? mpesaCostCheck(amount, mpesa).cost : 0
 
   useEffect(() => {
     const controller = new AbortController()
@@ -1273,15 +1367,16 @@ function PettyCashDisbursementForm({ item, close, run }: { item: PettyCashReques
     return () => controller.abort()
   }, [item.projectId])
 
-  return <form className="petty-cash-inline" onSubmit={event => { event.preventDefault(); void run(() => pettyCashApi.disburse(item.id, { method: form.method, recipientName: form.recipient, recipientAcknowledgementReference: form.acknowledgement, evidenceReference: form.evidence, cashAccountId: form.cashAccount ? Number(form.cashAccount) : null }), 'Petty-cash handover recorded.').then(saved => { if (saved) close() }) }}>
+  return <form className="petty-cash-inline" onSubmit={event => { event.preventDefault(); void run(() => pettyCashApi.disburse(item.id, { method: form.method, recipientName: form.recipient, recipientAcknowledgementReference: form.acknowledgement, evidenceReference: form.evidence, cashAccountId: form.cashAccount ? Number(form.cashAccount) : null, ...(isMpesa ? { mpesaChannel: mpesa.channel, transactionCost: mpesaCost } : {}) }), 'Petty-cash handover recorded.').then(saved => { if (saved) close() }) }}>
     <PettyCashPurpose item={item}/>
     {cashAccountError && <Notice tone="error">Cash accounts could not be loaded: {cashAccountError}</Notice>}
     <label><span>Cash account</span><select required={cashAccounts.length > 0} disabled={cashAccountLoading || Boolean(cashAccountError)} value={form.cashAccount} onChange={event => setForm({ ...form, cashAccount: event.target.value })}><option value="">{cashAccountLoading ? 'Loading accounts…' : cashAccounts.length ? 'Choose cash account' : 'No approved cash account'}</option>{cashAccounts.map(account => <option key={account.id} value={account.id}>{account.name} · {money(account.balance)}</option>)}</select></label>
-    <label><span>Method</span><select value={form.method} onChange={event => setForm({ ...form, method: event.target.value })}><option>MPesa</option><option>BankTransfer</option><option>Cheque</option><option>Cash</option></select></label>
+    <label><span>Method</span><select value={form.method} onChange={event => setForm({ ...form, method: event.target.value })}><option value="MPesa">M-Pesa</option><option value="BankTransfer">Bank transfer</option><option value="Cheque">Cheque</option><option value="Cash">Cash</option></select></label>
+    {isMpesa && <MpesaPaymentFields amount={amount} value={mpesa} onChange={setMpesa} showDestination={false}/>}
     <label><span>Recipient</span><input required minLength={3} value={form.recipient} onChange={event => setForm({ ...form, recipient: event.target.value })}/></label>
     <label><span>Recipient acknowledgement</span><input required minLength={3} value={form.acknowledgement} onChange={event => setForm({ ...form, acknowledgement: event.target.value })} placeholder="Signed voucher, PIN or message reference"/></label>
     <label><span>Cash-out evidence</span><input required minLength={3} value={form.evidence} onChange={event => setForm({ ...form, evidence: event.target.value })}/></label>
-    <div className="ops-buttons"><button className="lav-button secondary" type="button" onClick={close}>Cancel</button><button className="lav-button primary" disabled={cashAccountLoading || Boolean(cashAccountError) || (cashAccounts.length > 0 && !form.cashAccount)}>Record handover</button></div>
+    <div className="ops-buttons"><button className="lav-button secondary" type="button" onClick={close}>Cancel</button><button className="lav-button primary" disabled={cashAccountLoading || Boolean(cashAccountError) || (cashAccounts.length > 0 && !form.cashAccount) || (isMpesa && mpesaCost === null)}>Record handover</button></div>
   </form>
 }
 

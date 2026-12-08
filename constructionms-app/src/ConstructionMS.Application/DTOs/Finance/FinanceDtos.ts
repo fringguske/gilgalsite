@@ -33,6 +33,12 @@ export const ExecutePaymentRequestDto = dto({
   /** Optional; left empty, the payment's own number is recorded in its place. */
   externalReference: f.string().nullable().stringLength(100),
   evidenceReference: f.string().nullable().stringLength(500),
+  /** M-Pesa only: Paybill, Till or SendMoney. */
+  mpesaChannel: f.string().nullable().stringLength(20),
+  /** M-Pesa only: where it was sent, e.g. "Paybill 522522, account 1234". */
+  mpesaPaidTo: f.string().nullable().stringLength(120),
+  /** M-Pesa only: left empty, the standard Safaricom charge is used; less may be entered, never more. */
+  transactionCost: f.decimal().nullable().range('0', '100000').decimalPrecision(18, 2),
 })
 export type ExecutePaymentRequestDto = InferDto<typeof ExecutePaymentRequestDto>
 
@@ -94,6 +100,15 @@ export interface PaymentAuthorizationResponseDto {
   notes: string | null
   authorizedAt: Date
   isPaid: boolean
+  /** How the supplier can be paid on M-Pesa, from the supplier register. */
+  supplierMpesa: SupplierMpesaDetailsDto
+}
+
+export interface SupplierMpesaDetailsDto {
+  phoneNumber: string | null
+  paybillNumber: string | null
+  paybillAccount: string | null
+  tillNumber: string | null
 }
 
 export interface PaymentResponseDto {
@@ -117,6 +132,10 @@ export interface PaymentResponseDto {
   /** The invoiced quantity, in the material's unit. */
   quantity: number
   unit: string | null
+  mpesaChannel: string | null
+  mpesaPaidTo: string | null
+  /** What M-Pesa charged on top of the amount; 0 for other methods. */
+  transactionCost: number
 }
 
 export interface CashBookResponseDto {
@@ -130,6 +149,8 @@ export interface CashBookProjectResponseDto {
   allocatedBudget: number
   supplierPayments: number
   pettyCashSpent: number
+  /** M-Pesa charges on supplier payments and petty cash handovers. */
+  transactionCosts: number
   openCommitments: number
   cashAwaitingAccountability: number
   totalUsed: number
@@ -166,4 +187,62 @@ export interface ControlEventResponseDto {
   detailsJson: string | null
   occurredAt: Date
   eventHash: string
+}
+
+/** The Finance Officer records money released from a building's allocated budget into one of its cash accounts. */
+export const RequestCashTopUpDto = dto({
+  projectId: f.int().range(1, 2_147_483_647),
+  /** An existing cash account of the building, or the name of a new one (created when the CEO approves). */
+  cashAccountName: f.string().required().stringLength(100, 2),
+  amount: f.decimal().range('1', '9999999999999999.99').decimalPrecision(18, 2),
+  method: f.string().required().stringLength(30),
+  /** The M-Pesa code, bank slip or cheque number of the transfer, if there is one. */
+  externalReference: f.string().nullable().stringLength(100),
+  notes: f.string().nullable().stringLength(1_000),
+})
+export type RequestCashTopUpDto = InferDto<typeof RequestCashTopUpDto>
+
+export const CashTopUpDecisionDto = dto({
+  approve: f.bool(),
+  /** Required when not approving. */
+  notes: f.string().nullable().stringLength(1_000),
+})
+export type CashTopUpDecisionDto = InferDto<typeof CashTopUpDecisionDto>
+
+export interface CashTopUpResponseDto {
+  id: number
+  topUpNumber: string
+  projectId: number
+  projectName: string
+  cashAccountName: string
+  /** True while no cash account of that name exists yet; the CEO's approval creates it. */
+  isNewAccount: boolean
+  amount: number
+  method: string
+  externalReference: string | null
+  notes: string | null
+  status: 'AwaitingApproval' | 'Approved' | 'Rejected'
+  requestedByUserId: number
+  requestedByName: string
+  requestedAt: Date
+  decidedByName: string | null
+  decidedAt: Date | null
+  decisionNotes: string | null
+}
+
+/** How much of a building's allocated budget has reached its cash accounts. */
+export interface BudgetReleaseDto {
+  projectId: number
+  projectName: string
+  allocated: string
+  released: string
+  /** Top-ups and opening cash waiting for the CEO. */
+  pending: string
+  /** What can still be released. Negative when the budget was lowered below what was already released. */
+  available: string
+}
+
+export interface CashTopUpListResponseDto {
+  items: CashTopUpResponseDto[]
+  budgets: BudgetReleaseDto[]
 }

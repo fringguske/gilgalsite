@@ -9,18 +9,24 @@ import {
 } from '@/ConstructionMS.Application/Common/Exceptions'
 import { dec, formatNumber, roundAwayFromZero, sum, toNumber, type Decimal } from '@/ConstructionMS.Application/Common/Money'
 import { INT_MAX, Pagination } from '@/ConstructionMS.Application/Common/Pagination'
+import { mpesaChannelLabels, settleMpesaCharge } from '@/ConstructionMS.Application/Finance/MpesaCharges'
 import { createPaginatedResult, type PaginatedResult } from '@/ConstructionMS.Application/Common/PaginatedResult'
 import type { CashBookStatementDto, CashBookStatementFilters } from '@/ConstructionMS.Application/DTOs/Finance/CashBookStatementDto'
 import type {
   AuthorizePaymentRequestDto,
+  BudgetReleaseDto,
   CashBookEntryResponseDto,
   CashBookResponseDto,
+  CashTopUpDecisionDto,
+  CashTopUpListResponseDto,
+  CashTopUpResponseDto,
   CeoInvoiceDecisionRequestDto,
   ControlEventResponseDto,
   CreateSupplierInvoiceRequestDto,
   ExecutePaymentRequestDto,
   PaymentAuthorizationResponseDto,
   PaymentResponseDto,
+  RequestCashTopUpDto,
   ReviewInvoiceRequestDto,
   SupplierInvoiceResponseDto,
 } from '@/ConstructionMS.Application/DTOs/Finance/FinanceDtos'
@@ -40,6 +46,7 @@ import { IsolationLevel, type AppDbContext, type DbExecutor } from '../../Data/A
 import {
   cashAccounts,
   cashLedgerEntries,
+  cashTopUps,
   controlEvents,
   costCodes,
   goodsReceipts,
@@ -65,6 +72,7 @@ import {
   users,
 } from '../../Data/schema'
 import { ControlEventWriter } from '../ControlEventWriter'
+import { budgetReleaseStatesAsync, lockBudgetReleaseAsync, requireWithinBudget, type BudgetReleaseState } from './BudgetRelease'
 import { readCashBookStatement } from './CashBookStatementReader'
 
 type SupplierInvoiceRow = typeof supplierInvoices.$inferSelect
@@ -74,6 +82,9 @@ type CashAccountRow = typeof cashAccounts.$inferSelect
 const Serializable = { isolationLevel: IsolationLevel.Serializable } as const
 
 const capturedByUser = alias(users, 'captured_by_user')
+const topUpRequester = alias(users, 'top_up_requester')
+const topUpDecider = alias(users, 'top_up_decider')
+const TopUpMethods = new Set(['BankTransfer', 'MPesa', 'Cheque', 'Cash'])
 const reviewedByUser = alias(users, 'reviewed_by_user')
 
 /** A supplier invoice with the navigations InvoiceQuery() included. */
@@ -416,6 +427,7 @@ export class FinanceWorkflowService implements IFinanceWorkflowService {
     }
     const givenReference = InputNormalizer.optionalText(request.externalReference, 'ExternalReference', 100)?.toUpperCase() ?? null
     const evidence = InputNormalizer.optionalText(request.evidenceReference, 'EvidenceReference', 500)
+    const mpesaPaidTo = method === 'MPesa' ? InputNormalizer.optionalText(request.mpesaPaidTo, 'MpesaPaidTo', 120) : null
     const paymentId = await this.db.transaction(async (tx) => {
       const authorization = singleOrDefault(await tx
         .select({
@@ -434,8 +446,10 @@ export class FinanceWorkflowService implements IFinanceWorkflowService {
         throw new InvalidOperationError('This authorization is not available for payment.')
       }
       await this.requireProjectAccessAsync(tx, actorUserId, invoice.projectId)
+      const mpesa = settleMpesaCharge(method, request.mpesaChannel, authorization.authorization.amount, request.transactionCost)
+      // The cash account must hold the payment and its M-Pesa charge.
       const cashAccount = await resolveCashAccountForPostingAsync(
-        tx, invoice.projectId, request.cashAccountId, authorization.authorization.amount)
+        tx, invoice.projectId, request.cashAccountId, toNumber(dec(authorization.authorization.amount).plus(mpesa.charge)))
       const [alreadyPaid] = await tx
         .select({ id: payments.id })
         .from(payments)
@@ -472,11 +486,15 @@ export class FinanceWorkflowService implements IFinanceWorkflowService {
           evidenceReference: evidence,
           paidByUserId: actorUserId,
           paidAt: now,
+          mpesaChannel: mpesa.channel,
+          mpesaPaidTo,
+          transactionCost: mpesa.charge,
         })
         .returning()
       await tx.update(supplierInvoices).set({ status: InvoiceStatuses.Paid }).where(eq(supplierInvoices.id, invoice.id))
       if (cashAccount !== null) {
-        const balance = dec(cashAccount.balance).minus(payment!.amount)
+        const afterPayment = dec(cashAccount.balance).minus(payment!.amount)
+        const balance = afterPayment.minus(mpesa.charge)
         await tx
           .update(cashAccounts)
           .set({ balance: toNumber(balance), updatedAt: now })
@@ -486,7 +504,7 @@ export class FinanceWorkflowService implements IFinanceWorkflowService {
           cashAccountId: cashAccount.id,
           projectId: invoice.projectId,
           amountDelta: toNumber(dec(payment!.amount).negated()),
-          balanceAfter: toNumber(balance),
+          balanceAfter: toNumber(afterPayment),
           entryType: 'SupplierPayment',
           referenceType: 'Payment',
           referenceId: payment!.id,
@@ -495,6 +513,22 @@ export class FinanceWorkflowService implements IFinanceWorkflowService {
           postedAt: now,
           notes: `Supplier invoice ${invoice.invoiceNumber}`,
         })
+        if (mpesa.charge > 0) {
+          await tx.insert(cashLedgerEntries).values({
+            entryNumber: reference('CASH', now),
+            cashAccountId: cashAccount.id,
+            projectId: invoice.projectId,
+            amountDelta: toNumber(dec(mpesa.charge).negated()),
+            balanceAfter: toNumber(balance),
+            entryType: 'TransactionCost',
+            referenceType: 'Payment',
+            referenceId: payment!.id,
+            referenceNumber: payment!.paymentNumber,
+            postedByUserId: actorUserId,
+            postedAt: now,
+            notes: `M-Pesa ${mpesaChannelLabels[mpesa.channel!]} charge`,
+          })
+        }
       }
       const [receipt] = await tx
         .insert(paymentReceipts)
@@ -519,6 +553,9 @@ export class FinanceWorkflowService implements IFinanceWorkflowService {
         details: {
           Amount: payment!.amount,
           method,
+          mpesaChannel: mpesa.channel,
+          mpesaPaidTo,
+          transactionCost: mpesa.charge,
           externalReference: givenReference,
           ReceiptNumber: receipt!.receiptNumber,
           evidence,
@@ -590,6 +627,7 @@ export class FinanceWorkflowService implements IFinanceWorkflowService {
       .select({
         projectId: supplierInvoices.projectId,
         amount: payments.amount,
+        transactionCost: payments.transactionCost,
         supplierName: suppliers.name,
         invoiceNumber: supplierInvoices.invoiceNumber,
         materialName: sql<string | null>`(
@@ -641,6 +679,12 @@ export class FinanceWorkflowService implements IFinanceWorkflowService {
             eq(pettyCashReconciliations.status, PettyCashReconciliationStatuses.Approved))))),
         inArray(pettyCashRequests.projectId, projectIds)))
 
+    const handoverCostRows = await this.db
+      .select({ projectId: pettyCashRequests.projectId, amount: pettyCashDisbursements.transactionCost })
+      .from(pettyCashDisbursements)
+      .innerJoin(pettyCashRequests, eq(pettyCashDisbursements.pettyCashRequestId, pettyCashRequests.id))
+      .where(and(inArray(pettyCashRequests.projectId, projectIds), sql`${pettyCashDisbursements.transactionCost} > 0`))
+
     const purchaseCommitmentRows = await this.db
       .select({
         projectId: purchaseOrders.projectId,
@@ -681,7 +725,9 @@ export class FinanceWorkflowService implements IFinanceWorkflowService {
       const openCommitments = sum(purchaseCommitmentRows.filter(item => item.projectId === project.id).map(item => item.amount))
         .plus(sum(pettyCashCommitmentRows.filter(item => item.projectId === project.id).map(item => item.amount)))
       const allocatedBudget = dec(budgets.get(project.id) ?? project.budget)
-      const totalUsed = supplierPayments.plus(pettyCashSpent)
+      const transactionCosts = sum(projectSupplierRows.map(item => item.transactionCost))
+        .plus(sum(handoverCostRows.filter(item => item.projectId === project.id).map(item => item.amount)))
+      const totalUsed = supplierPayments.plus(pettyCashSpent).plus(transactionCosts)
 
       const entries: CashBookEntryResponseDto[] = [
         ...projectSupplierRows.map(item => ({
@@ -721,6 +767,7 @@ export class FinanceWorkflowService implements IFinanceWorkflowService {
         allocatedBudget: toNumber(allocatedBudget),
         supplierPayments: toNumber(supplierPayments),
         pettyCashSpent: toNumber(pettyCashSpent),
+        transactionCosts: toNumber(transactionCosts),
         openCommitments: toNumber(openCommitments),
         cashAwaitingAccountability: toNumber(cashAwaitingAccountability),
         totalUsed: toNumber(totalUsed),
@@ -1032,6 +1079,191 @@ export class FinanceWorkflowService implements IFinanceWorkflowService {
     await this.requireAnyRoleAsync(userId, claimedRole, requiredRole)
   }
 
+  // ------------------------------------------------------------------------------------------ cash top-ups
+
+  /** Top-ups from the last 90 days and everything still waiting, with how much of each budget has been released. */
+  async getCashTopUpsAsync(actorUserId: number, actorRole: string, projectId: number | null = null): Promise<CashTopUpListResponseDto> {
+    await this.requireAnyRoleAsync(actorUserId, actorRole, 'Finance Officer', 'CEO', 'Auditor')
+    const visible = await this.db.select({ id: projects.id }).from(projects)
+      .where(await this.projectScope(actorUserId, actorRole, projects.id))
+    const projectIds = visible.map(item => item.id).filter(id => projectId === null || id === projectId)
+    if (projectIds.length === 0) return { items: [], budgets: [] }
+    const items = await this.loadCashTopUpsAsync(this.db, and(
+      inArray(cashTopUps.projectId, projectIds),
+      sql`(${cashTopUps.status} = 'AwaitingApproval' OR ${cashTopUps.requestedAt} > now() - interval '90 days')`))
+    const states = await budgetReleaseStatesAsync(this.db, projectIds)
+    return { items, budgets: [...states.values()].sort((a, b) => a.projectName.localeCompare(b.projectName)).map(toBudgetReleaseDto) }
+  }
+
+  async requestCashTopUpAsync(request: RequestCashTopUpDto, actorUserId: number, actorRole: string): Promise<CashTopUpResponseDto> {
+    await this.requireAnyRoleAsync(actorUserId, actorRole, 'Finance Officer')
+    const projectId = InputNormalizer.positiveInt(request.projectId, 'ProjectId')
+    const accountName = InputNormalizer.requiredText(request.cashAccountName, 'CashAccountName', 2, 100).replace(/\s+/g, ' ')
+    const amount = InputNormalizer.positive(request.amount, 'Amount', 18, 2)
+    const method = InputNormalizer.requiredText(request.method, 'Method', 1, 30)
+    if (!TopUpMethods.has(method)) throw new ArgumentError('Method must be BankTransfer, MPesa, Cheque, or Cash.', 'Method')
+    const externalReference = InputNormalizer.optionalText(request.externalReference, 'ExternalReference', 100)?.toUpperCase() ?? null
+    const notes = InputNormalizer.optionalText(request.notes, 'Notes', 1_000)
+
+    const id = await this.db.transaction(async tx => {
+      await this.requireProjectAccessAsync(tx, actorUserId, projectId)
+      await lockBudgetReleaseAsync(tx, projectId)
+      const states = await budgetReleaseStatesAsync(tx, [projectId])
+      requireWithinBudget(states.get(projectId), amount)
+      // Use the existing account's own spelling, so the CEO approves into that account.
+      const [existing] = await tx.select({ name: cashAccounts.name }).from(cashAccounts)
+        .where(and(eq(cashAccounts.projectId, projectId), sql`lower(${cashAccounts.name}) = lower(${accountName})`)).limit(1)
+      const now = new Date()
+      const [topUp] = await tx.insert(cashTopUps).values({
+        topUpNumber: reference('TOP', now),
+        projectId,
+        cashAccountName: existing?.name ?? accountName,
+        amount,
+        method,
+        externalReference,
+        notes,
+        status: 'AwaitingApproval',
+        requestedByUserId: actorUserId,
+        requestedAt: now,
+      }).returning()
+      await this.events.appendAsync({
+        chainKey: `TOPUP-${topUp!.id}`,
+        requisitionId: null,
+        projectId,
+        entityType: 'CashTopUp',
+        entityId: topUp!.id,
+        referenceNumber: topUp!.topUpNumber,
+        eventType: 'CashTopUpRequested',
+        actorUserId,
+        actorRole,
+        details: { Amount: amount, cashAccountName: topUp!.cashAccountName, method, externalReference, notes },
+        occurredAt: now,
+      }, tx)
+      return topUp!.id
+    }, { isolationLevel: IsolationLevel.ReadCommitted })
+    return await this.requireCashTopUpAsync(id)
+  }
+
+  /** The CEO approves (the money reaches the cash account) or declines (with a reason) a top-up. */
+  async decideCashTopUpAsync(id: number, request: CashTopUpDecisionDto, actorUserId: number, actorRole: string): Promise<CashTopUpResponseDto> {
+    await this.requireAnyRoleAsync(actorUserId, actorRole, 'CEO')
+    InputNormalizer.positiveInt(id, 'Id')
+    const notes = request.approve
+      ? InputNormalizer.optionalText(request.notes, 'Notes', 1_000)
+      : InputNormalizer.requiredText(request.notes, 'Notes', 3, 1_000)
+
+    await this.db.transaction(async tx => {
+      const [found] = await tx.select({ projectId: cashTopUps.projectId }).from(cashTopUps).where(eq(cashTopUps.id, id)).limit(1)
+      if (!found) throw new KeyNotFoundError('The top-up was not found.')
+      await lockBudgetReleaseAsync(tx, found.projectId)
+      const [topUp] = await tx.select().from(cashTopUps).where(eq(cashTopUps.id, id)).for('update')
+      if (!topUp || topUp.status !== 'AwaitingApproval') throw new InvalidOperationError('This top-up already has a decision.')
+      if (topUp.requestedByUserId === actorUserId) throw new UnauthorizedAccessError('The person who recorded a top-up cannot approve it.')
+      await this.requireProjectAccessAsync(tx, actorUserId, topUp.projectId)
+      const now = new Date()
+
+      if (request.approve) {
+        const states = await budgetReleaseStatesAsync(tx, [topUp.projectId], { excludeTopUpId: topUp.id })
+        requireWithinBudget(states.get(topUp.projectId), topUp.amount)
+        const [account] = await tx.select().from(cashAccounts)
+          .where(and(eq(cashAccounts.projectId, topUp.projectId), sql`lower(${cashAccounts.name}) = lower(${topUp.cashAccountName})`))
+          .for('update')
+        let accountId: number
+        let balance: Decimal
+        if (account) {
+          balance = dec(account.balance).plus(topUp.amount)
+          accountId = account.id
+          await tx.update(cashAccounts).set({ balance: toNumber(balance), updatedAt: now }).where(eq(cashAccounts.id, account.id))
+        } else {
+          balance = dec(topUp.amount)
+          const [created] = await tx.insert(cashAccounts)
+            .values({ projectId: topUp.projectId, name: topUp.cashAccountName, balance: topUp.amount, updatedAt: now })
+            .returning({ id: cashAccounts.id })
+          accountId = created!.id
+        }
+        await tx.update(cashTopUps)
+          .set({ status: 'Approved', decidedByUserId: actorUserId, decidedAt: now, decisionNotes: notes })
+          .where(eq(cashTopUps.id, topUp.id))
+        await tx.insert(cashLedgerEntries).values({
+          entryNumber: reference('CASH', now),
+          cashAccountId: accountId,
+          projectId: topUp.projectId,
+          amountDelta: topUp.amount,
+          balanceAfter: toNumber(balance),
+          entryType: 'BudgetRelease',
+          referenceType: 'CashTopUp',
+          referenceId: topUp.id,
+          referenceNumber: topUp.topUpNumber,
+          postedByUserId: actorUserId,
+          postedAt: now,
+          notes: [topUp.externalReference && `Ref. ${topUp.externalReference}`, topUp.notes].filter(Boolean).join(' · ') || null,
+        })
+      } else {
+        await tx.update(cashTopUps)
+          .set({ status: 'Rejected', decidedByUserId: actorUserId, decidedAt: now, decisionNotes: notes })
+          .where(eq(cashTopUps.id, topUp.id))
+      }
+
+      await this.events.appendAsync({
+        chainKey: `TOPUP-${topUp.id}`,
+        requisitionId: null,
+        projectId: topUp.projectId,
+        entityType: 'CashTopUp',
+        entityId: topUp.id,
+        referenceNumber: topUp.topUpNumber,
+        eventType: request.approve ? 'CashTopUpApproved' : 'CashTopUpRejected',
+        actorUserId,
+        actorRole,
+        details: { Amount: topUp.amount, cashAccountName: topUp.cashAccountName, notes },
+        occurredAt: now,
+      }, tx)
+    }, { isolationLevel: IsolationLevel.ReadCommitted })
+    return await this.requireCashTopUpAsync(id)
+  }
+
+  private async requireCashTopUpAsync(id: number): Promise<CashTopUpResponseDto> {
+    const [item] = await this.loadCashTopUpsAsync(this.db, eq(cashTopUps.id, id))
+    if (!item) throw new KeyNotFoundError('The top-up was not found.')
+    return item
+  }
+
+  private async loadCashTopUpsAsync(db: DbExecutor, filter: SQL | undefined): Promise<CashTopUpResponseDto[]> {
+    const rows = await db.select({
+      topUp: cashTopUps,
+      projectName: projects.name,
+      requestedByName: topUpRequester.fullName,
+      decidedByName: topUpDecider.fullName,
+      accountExists: sql<boolean>`EXISTS (SELECT 1 FROM "CashAccounts" account
+        WHERE account."ProjectId" = ${cashTopUps.projectId} AND lower(account."Name") = lower(${cashTopUps.cashAccountName}))`,
+    })
+      .from(cashTopUps)
+      .innerJoin(projects, eq(cashTopUps.projectId, projects.id))
+      .innerJoin(topUpRequester, eq(cashTopUps.requestedByUserId, topUpRequester.id))
+      .leftJoin(topUpDecider, eq(cashTopUps.decidedByUserId, topUpDecider.id))
+      .where(filter)
+      .orderBy(desc(cashTopUps.requestedAt), desc(cashTopUps.id))
+      .limit(200)
+    return rows.map(({ topUp, projectName, requestedByName, decidedByName, accountExists }) => ({
+      id: topUp.id,
+      topUpNumber: topUp.topUpNumber,
+      projectId: topUp.projectId,
+      projectName,
+      cashAccountName: topUp.cashAccountName,
+      isNewAccount: topUp.status === 'AwaitingApproval' && !accountExists,
+      amount: topUp.amount,
+      method: topUp.method,
+      externalReference: topUp.externalReference,
+      notes: topUp.notes,
+      status: topUp.status as CashTopUpResponseDto['status'],
+      requestedByUserId: topUp.requestedByUserId,
+      requestedByName,
+      requestedAt: topUp.requestedAt,
+      decidedByName,
+      decidedAt: topUp.decidedAt,
+      decisionNotes: topUp.decisionNotes,
+    }))
+  }
+
   private async requireAnyRoleAsync(userId: number, claimedRole: string, ...allowed: string[]): Promise<void> {
     const actor = await this.roles.resolveAsync(userId)
     if (actor === null || actor.effectiveRole !== claimedRole || !allowed.includes(actor.effectiveRole)) {
@@ -1285,6 +1517,12 @@ async function loadAuthorizationsAsync(
       projectId: supplierInvoices.projectId,
       invoiceStatus: supplierInvoices.status,
       supplierName: suppliers.name,
+      supplierMpesa: {
+        phoneNumber: suppliers.mpesaNumber,
+        paybillNumber: suppliers.mpesaPaybillNumber,
+        paybillAccount: suppliers.mpesaPaybillAccount,
+        tillNumber: suppliers.mpesaTillNumber,
+      },
       projectName: projects.name,
       authorizedByName: users.fullName,
     })
@@ -1312,6 +1550,7 @@ async function loadAuthorizationsAsync(
     notes: row.authorization.notes,
     authorizedAt: row.authorization.authorizedAt,
     isPaid: row.invoiceStatus === InvoiceStatuses.Paid,
+    supplierMpesa: row.supplierMpesa,
   }))
 }
 
@@ -1358,6 +1597,9 @@ async function loadPaymentsAsync(db: DbExecutor, filter: SQL | undefined, page: 
     evidenceReference: item.evidenceReference,
     paidAt: item.paidAt,
     receiptNumber: receiptNumber ?? '',
+    mpesaChannel: item.mpesaChannel,
+    mpesaPaidTo: item.mpesaPaidTo,
+    transactionCost: item.transactionCost,
   }))
 }
 
@@ -1475,4 +1717,15 @@ function normalizeChainKey(chainKey: string | null): string | null {
 
 function pageOf<T>(items: T[], total: number, page: number, pageSize: number): PaginatedResult<T> {
   return createPaginatedResult({ items, totalCount: total, page, pageSize })
+}
+
+function toBudgetReleaseDto(state: BudgetReleaseState): BudgetReleaseDto {
+  return {
+    projectId: state.projectId,
+    projectName: state.projectName,
+    allocated: state.allocated.toFixed(2),
+    released: state.released.toFixed(2),
+    pending: state.pending.toFixed(2),
+    available: state.available.toFixed(2),
+  }
 }

@@ -255,6 +255,9 @@ export interface CreateSupplierRequest {
   email?: string | null
   kraPin?: string | null
   mpesaNumber?: string | null
+  mpesaPaybillNumber?: string | null
+  mpesaPaybillAccount?: string | null
+  mpesaTillNumber?: string | null
   category: string
 }
 
@@ -264,6 +267,9 @@ export interface Supplier extends SupplierSummary {
   email: string | null
   kraPin: string | null
   mpesaNumber: string | null
+  mpesaPaybillNumber: string | null
+  mpesaPaybillAccount: string | null
+  mpesaTillNumber: string | null
 }
 
 export interface SupplierWriteRequest {
@@ -273,6 +279,9 @@ export interface SupplierWriteRequest {
   email?: string | null
   kraPin?: string | null
   mpesaNumber?: string | null
+  mpesaPaybillNumber?: string | null
+  mpesaPaybillAccount?: string | null
+  mpesaTillNumber?: string | null
   category?: string | null
 }
 
@@ -817,6 +826,8 @@ export interface PaymentAuthorization {
   id: number; authorizationNumber: string; supplierInvoiceId: number; projectId: number; amount: number
   supplierName: string; projectName: string; authorizedByUserId: number; authorizedByName: string; notes: string | null
   authorizedAt: IsoDateTime; isPaid: boolean
+  /** How the supplier can be paid on M-Pesa, from the supplier register. */
+  supplierMpesa: { phoneNumber: string | null; paybillNumber: string | null; paybillAccount: string | null; tillNumber: string | null }
 }
 
 export interface Payment {
@@ -826,7 +837,25 @@ export interface Payment {
   requisitionId: number | null
   invoiceNumber: string; projectId: number; projectName: string; supplierName: string; materialName: string | null
   quantity: number; unit: string | null
+  mpesaChannel: MpesaChannel | null; mpesaPaidTo: string | null; transactionCost: number
 }
+
+export type MpesaChannel = 'Paybill' | 'Till' | 'SendMoney'
+
+/** Money released from a building's allocated budget into a cash account. */
+export interface CashTopUp {
+  id: number; topUpNumber: string; projectId: number; projectName: string; cashAccountName: string; isNewAccount: boolean
+  amount: number; method: string; externalReference: string | null; notes: string | null
+  status: 'AwaitingApproval' | 'Approved' | 'Rejected'
+  requestedByUserId: number; requestedByName: string; requestedAt: IsoDateTime
+  decidedByName: string | null; decidedAt: IsoDateTime | null; decisionNotes: string | null
+}
+
+export interface BudgetRelease {
+  projectId: number; projectName: string; allocated: string; released: string; pending: string; available: string
+}
+
+export interface CashTopUpList { items: CashTopUp[]; budgets: BudgetRelease[] }
 
 export interface CashBookEntry {
   entryType: 'Supplier payment' | 'Petty cash'
@@ -843,6 +872,7 @@ export interface CashBookProject {
   allocatedBudget: number
   supplierPayments: number
   pettyCashSpent: number
+  transactionCosts: number
   openCommitments: number
   cashAwaitingAccountability: number
   totalUsed: number
@@ -875,6 +905,7 @@ export type PettyCashStatus =
 
 export interface PettyCashDisbursement {
   id: number; disbursementNumber: string; amount: number; method: string
+  mpesaChannel: MpesaChannel | null; transactionCost: number
   externalReference: string; recipientName: string; recipientAcknowledgementReference: string
   evidenceReference: string; disbursedByUserId: number; disbursedByName: string; disbursedAt: IsoDateTime
 }

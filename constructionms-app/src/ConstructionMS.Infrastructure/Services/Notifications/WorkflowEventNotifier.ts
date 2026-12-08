@@ -99,6 +99,10 @@ export function noticeForEvent(event: WorkflowEvent): EventNotice | null {
       return event.variant === 'Cash'
         ? outcome('Opening cash not approved', `${ref} was not approved. Open it to see the reason.`, 'Your opening cash position was not approved.', '/opening-positions', 'Finance', 'Submitter')
         : outcome('Opening stock not approved', `${ref} was not approved. Open it to see the reason.`, 'Your opening stock was not approved.', '/opening-positions', 'Store', 'Submitter')
+    case 'ControlEvents:CashTopUpApproved':
+      return outcome('Top-up approved', `${ref} was approved and is now in the cash account.`, 'Your top-up from the budget was approved.', '/cash-book', 'Finance', 'Submitter')
+    case 'ControlEvents:CashTopUpRejected':
+      return outcome('Top-up not approved', `${ref} was not approved. Open it to see the reason.`, 'Your top-up from the budget was not approved.', '/cash-book', 'Finance', 'Submitter')
     case 'ControlEvents:CeoExceptionRejected':
       return outcome('Supplier invoice not approved', `Invoice ${ref} was not approved for payment.`, 'A supplier invoice you recorded was not approved.', '/finance', 'Finance', 'Submitter')
     case 'PurchaseOrderEvents:Rejected':
@@ -335,6 +339,7 @@ export class WorkflowEventNotifier {
                      WHEN 'StockCount' THEN stock_count."CountedByUserId"
                      WHEN 'OpeningPosition' THEN batch."SubmittedByUserId"
                      WHEN 'SupplierInvoice' THEN invoice."CapturedByUserId"
+                     WHEN 'CashTopUp' THEN top_up."RequestedByUserId"
                  END AS "RecipientUserId",
                  c."ActorUserId", c."ProjectId", p."Name" AS "ProjectName", c."ReferenceNumber" AS "Reference",
                  c."OccurredAt", batch."PositionType" AS "Variant", c."ActorRole"
@@ -345,10 +350,12 @@ export class WorkflowEventNotifier {
           LEFT JOIN "StockCounts" stock_count ON c."EntityType" = 'StockCount' AND stock_count."Id" = c."EntityId"
           LEFT JOIN "OpeningPositionBatches" batch ON c."EntityType" = 'OpeningPosition' AND batch."Id" = c."EntityId"
           LEFT JOIN "SupplierInvoices" invoice ON c."EntityType" = 'SupplierInvoice' AND invoice."Id" = c."EntityId"
+          LEFT JOIN "CashTopUps" top_up ON c."EntityType" = 'CashTopUp' AND top_up."Id" = c."EntityId"
           WHERE c."OccurredAt" >= ${since}::timestamptz
             AND c."EventType" IN ('PettyCashApproved', 'PettyCashRejected', 'PettyCashReconciled', 'StockCountApproved',
                                   'StockCountRejected', 'OpeningStockRejected', 'OpeningPositionApproved',
-                                  'OpeningPositionRejected', 'CeoExceptionRejected', 'PettyCashDisbursed', 'PaymentExecuted')
+                                  'OpeningPositionRejected', 'CeoExceptionRejected', 'PettyCashDisbursed', 'PaymentExecuted',
+                                  'CashTopUpApproved', 'CashTopUpRejected')
             AND ${unprocessed('c')}
           ORDER BY c."Id" LIMIT ${BatchSize}`)
         break

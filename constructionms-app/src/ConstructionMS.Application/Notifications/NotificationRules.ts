@@ -73,6 +73,7 @@ const taskTypeCategories: Readonly<Record<string, NotificationCategory>> = Objec
   PettyCashReconciliationReview: 'Finance',
   OperationalPeriodCloseDecision: 'Finance',
   ControlledCorrectionDecision: 'Finance',
+  CashTopUpDecision: 'Finance',
 })
 
 /** The category of a task from the task list. Opening positions are stock (Administrator) or cash (CEO). */
@@ -225,6 +226,7 @@ const taskPushBodies: Readonly<Record<string, string>> = Object.freeze({
   PettyCashReconciliationReview: 'Petty cash receipts need your review.',
   OperationalPeriodCloseDecision: 'A period close needs your decision.',
   ControlledCorrectionDecision: 'A correction needs your decision.',
+  CashTopUpDecision: 'Money from the budget is waiting for your approval.',
 })
 
 /** Removes amounts and long numbers that could reveal money or quantities, and trims to `max` characters. */

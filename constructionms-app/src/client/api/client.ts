@@ -76,6 +76,9 @@ import type {
   Payment,
   CashBook,
   CashAccount,
+  CashTopUp,
+  CashTopUpList,
+  MpesaChannel,
   PettyCashRequest,
   ControlEvent,
   ChangePasswordRequest,
@@ -1000,8 +1003,14 @@ export const financeApi = {
     request<SupplierInvoice>(`/finance/invoices/${id}/authorize`, { method: 'POST', body: { notes: notes || null }, signal }),
   authorizations: (unpaidOnly = false, signal?: AbortSignal, query: PageQuery = {}) =>
     request<PaginatedResult<PaymentAuthorization>>('/finance/authorizations', { signal }, { ...pageQuery({ page: 1, pageSize: 100, ...query }), unpaidOnly }),
-  pay: (id: number, body: { method: string; externalReference?: string | null; evidenceReference?: string | null; cashAccountId?: number | null }, signal?: AbortSignal) =>
+  pay: (id: number, body: { method: string; externalReference?: string | null; evidenceReference?: string | null; cashAccountId?: number | null; mpesaChannel?: MpesaChannel | null; mpesaPaidTo?: string | null; transactionCost?: number | null }, signal?: AbortSignal) =>
     request<Payment>(`/finance/authorizations/${id}/pay`, { method: 'POST', body, signal }),
+  cashTopUps: (projectId: number | null, signal?: AbortSignal) =>
+    request<CashTopUpList>('/finance/cash-top-ups', { signal }, projectId === null ? {} : { projectId }),
+  requestCashTopUp: (body: { projectId: number; cashAccountName: string; amount: number; method: string; externalReference?: string | null; notes?: string | null }, signal?: AbortSignal) =>
+    request<CashTopUp>('/finance/cash-top-ups', { method: 'POST', body, signal }),
+  decideCashTopUp: (id: number, body: { approve: boolean; notes?: string | null }, signal?: AbortSignal) =>
+    request<CashTopUp>(`/finance/cash-top-ups/${id}/decision`, { method: 'POST', body, signal }),
   payments: (signal?: AbortSignal, query: PageQuery = {}) => request<PaginatedResult<Payment>>('/finance/payments', { signal }, pageQuery({ page: 1, pageSize: 100, ...query })),
   cashBook: (signal?: AbortSignal) => request<CashBook>('/finance/cash-book', { signal }),
   cashBookStatement: (filters: CashBookStatementFilters, signal?: AbortSignal) =>
@@ -1018,7 +1027,7 @@ export const pettyCashApi = {
     request<PettyCashRequest>('/finance/petty-cash', { method: 'POST', body, signal }),
   decide: (id: number, body: { approve: boolean; amountApproved?: number | null; notes: string }, signal?: AbortSignal) =>
     request<PettyCashRequest>(`/finance/petty-cash/${id}/decision`, { method: 'POST', body, signal }),
-  disburse: (id: number, body: { method: string; recipientName: string; recipientAcknowledgementReference: string; evidenceReference: string; cashAccountId?: number | null }, signal?: AbortSignal) =>
+  disburse: (id: number, body: { method: string; recipientName: string; recipientAcknowledgementReference: string; evidenceReference: string; cashAccountId?: number | null; mpesaChannel?: MpesaChannel | null; transactionCost?: number | null }, signal?: AbortSignal) =>
     request<PettyCashRequest>(`/finance/petty-cash/${id}/disburse`, { method: 'POST', body, signal }),
   confirmReceipt: (id: number, body: { amountReceived: number; notes?: string | null }, signal?: AbortSignal) =>
     request<PettyCashRequest>(`/finance/petty-cash/${id}/receipt-confirmation`, { method: 'POST', body, signal }),

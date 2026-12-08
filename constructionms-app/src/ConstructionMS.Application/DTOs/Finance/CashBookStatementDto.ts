@@ -27,8 +27,18 @@ export interface CashBookMovement {
   balance: string | null
 }
 
+/** How much of the selected buildings' allocated budget has reached their cash accounts (all time, not per month). */
+export interface CashBookBudgetDto {
+  allocated: string
+  released: string
+  /** Top-ups and opening cash waiting for the CEO. */
+  pending: string
+  available: string
+}
+
 export interface CashBookStatementDto {
   month: string
+  budget: CashBookBudgetDto | null
   projects: { id: number; name: string }[]
   accounts: { id: number; projectId: number; name: string }[]
   openingBalance: string

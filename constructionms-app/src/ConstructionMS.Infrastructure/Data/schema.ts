@@ -141,6 +141,9 @@ export const suppliers = pgTable("Suppliers", {
 	email: varchar("Email", { length: 254 }),
 	kraPin: varchar("KraPin", { length: 20 }),
 	mpesaNumber: varchar("MpesaNumber", { length: 30 }),
+	mpesaPaybillNumber: varchar("MpesaPaybillNumber", { length: 10 }),
+	mpesaPaybillAccount: varchar("MpesaPaybillAccount", { length: 50 }),
+	mpesaTillNumber: varchar("MpesaTillNumber", { length: 10 }),
 	category: varchar("Category", { length: 100 }),
 	isBlacklisted: boolean("IsBlacklisted").notNull(),
 	createdAt: timestamp("CreatedAt", { withTimezone: true, mode: 'date' }).notNull(),
@@ -278,6 +281,9 @@ export const payments = pgTable("Payments", {
 	evidenceReference: varchar("EvidenceReference", { length: 500 }),
 	paidByUserId: integer("PaidByUserId").notNull(),
 	paidAt: timestamp("PaidAt", { withTimezone: true, mode: 'date' }).notNull(),
+	mpesaChannel: varchar("MpesaChannel", { length: 20 }),
+	mpesaPaidTo: varchar("MpesaPaidTo", { length: 120 }),
+	transactionCost: numeric("TransactionCost", { precision: 18, scale: 2, mode: 'number' }).notNull().default(0),
 });
 
 export const paymentReceipts = pgTable("PaymentReceipts", {
@@ -339,6 +345,8 @@ export const pettyCashDisbursements = pgTable("PettyCashDisbursements", {
 	evidenceReference: varchar("EvidenceReference", { length: 500 }).notNull(),
 	disbursedByUserId: integer("DisbursedByUserId").notNull(),
 	disbursedAt: timestamp("DisbursedAt", { withTimezone: true, mode: 'date' }).notNull(),
+	mpesaChannel: varchar("MpesaChannel", { length: 20 }),
+	transactionCost: numeric("TransactionCost", { precision: 18, scale: 2, mode: 'number' }).notNull().default(0),
 });
 
 export const pettyCashReconciliations = pgTable("PettyCashReconciliations", {
@@ -720,6 +728,24 @@ export const cashAccounts = pgTable("CashAccounts", {
 	name: varchar("Name", { length: 100 }).notNull(),
 	balance: numeric("Balance", { precision: 18, scale: 2, mode: 'number' }).notNull(),
 	updatedAt: timestamp("UpdatedAt", { withTimezone: true, mode: 'date' }).notNull(),
+});
+
+/** Money released from a building's allocated budget into one of its cash accounts, approved by the CEO. */
+export const cashTopUps = pgTable("CashTopUps", {
+	id: bigint("Id", { mode: "number" }).primaryKey().generatedByDefaultAsIdentity(),
+	topUpNumber: varchar("TopUpNumber", { length: 30 }).notNull(),
+	projectId: integer("ProjectId").notNull(),
+	cashAccountName: varchar("CashAccountName", { length: 100 }).notNull(),
+	amount: numeric("Amount", { precision: 18, scale: 2, mode: 'number' }).notNull(),
+	method: varchar("Method", { length: 30 }).notNull(),
+	externalReference: varchar("ExternalReference", { length: 100 }),
+	notes: varchar("Notes", { length: 1000 }),
+	status: varchar("Status", { length: 20 }).notNull(),
+	requestedByUserId: integer("RequestedByUserId").notNull(),
+	requestedAt: timestamp("RequestedAt", { withTimezone: true, mode: 'date' }).notNull(),
+	decidedByUserId: integer("DecidedByUserId"),
+	decidedAt: timestamp("DecidedAt", { withTimezone: true, mode: 'date' }),
+	decisionNotes: varchar("DecisionNotes", { length: 1000 }),
 });
 
 export const openingCashLines = pgTable("OpeningCashLines", {

@@ -4,6 +4,7 @@ import { dec, type Decimal } from '@/ConstructionMS.Application/Common/Money'
 import type { CashBookMovement, CashBookStatementDto, CashBookStatementFilters } from '@/ConstructionMS.Application/DTOs/Finance/CashBookStatementDto'
 import { PettyCashReconciliationStatuses } from '@/ConstructionMS.Domain/Entities/FinanceEntities'
 import { IsolationLevel, type AppDbContext, type DbExecutor } from '../../Data/AppDbContext'
+import { budgetReleaseStatesAsync } from './BudgetRelease'
 import {
   cashAccounts, cashLedgerEntries, paymentAuthorizations, payments, pettyCashDisbursements,
   pettyCashReconciliations, pettyCashRequests, projects, supplierInvoices, suppliers,
@@ -17,6 +18,8 @@ const descriptions: Record<string, string> = {
   PettyCashDisbursement: 'Petty cash disbursed',
   CashReturn: 'Petty cash returned',
   ControlledCorrection: 'Cash correction',
+  BudgetRelease: 'Money released from the budget',
+  TransactionCost: 'M-Pesa transaction cost',
 }
 
 function amountColumns(delta: Decimal) {
@@ -87,12 +90,18 @@ export async function readCashBookStatement(db: AppDbContext, filters: CashBookS
         if (delta.gt(0)) receipts = receipts.plus(delta)
         if (delta.lt(0)) paymentsTotal = paymentsTotal.minus(delta)
         const kind = descriptions[row.entryType] ?? row.entryType
+        // A transaction cost is named for what it is; the supplier or petty cash purpose it belongs to follows.
+        const named = row.entryType === 'TransactionCost'
+          ? { description: kind, detail: [row.description, row.notes].filter(Boolean).join(' · ') || null }
+          : {
+              description: row.description ?? kind,
+              detail: [row.description && kind, row.notes !== row.description && row.notes].filter(Boolean).join(' · ') || null,
+            }
         movements.push({
           id: `ledger-${row.id}`,
           reference: row.reference,
           occurredAt: row.occurredAt.toISOString(),
-          description: row.description ?? kind,
-          detail: [row.description && kind, row.notes !== row.description && row.notes].filter(Boolean).join(' · ') || null,
+          ...named,
           projectName: projectNames.get(row.projectId)!,
           accountName: accountNames.get(row.accountId)!,
           ...amountColumns(delta),
@@ -104,8 +113,17 @@ export async function readCashBookStatement(db: AppDbContext, filters: CashBookS
     // The posting workflows also support projects without configured cash accounts.
     const unassignedMovements = filters.cashAccountId === null && projectIds.length
       ? await readUnassignedMovements(tx, projectIds, projectNames, inMonth) : []
+    const budgetStates = [...(await budgetReleaseStatesAsync(tx, projectIds)).values()]
+    const total = (pick: (state: typeof budgetStates[number]) => ReturnType<typeof dec>) =>
+      budgetStates.reduce((sum, state) => sum.plus(pick(state)), dec(0)).toFixed(2)
+    const budget = budgetStates.length ? {
+      allocated: total(state => state.allocated),
+      released: total(state => state.released),
+      pending: total(state => state.pending),
+      available: total(state => state.available),
+    } : null
     return {
-      month: filters.month, projects: visibleProjects, accounts,
+      month: filters.month, budget, projects: visibleProjects, accounts,
       openingBalance: openingBalance.toFixed(2),
       totalReceipts: receipts.toFixed(2),
       totalPayments: paymentsTotal.toFixed(2),
@@ -150,6 +168,36 @@ async function readUnassignedMovements(
     .where(and(inArray(pettyCashRequests.projectId, projectIds), inMonth(pettyCashDisbursements.disbursedAt),
       missingPosting('PettyCashDisbursement', pettyCashDisbursements.id, 'PettyCashDisbursement')))
 
+  // M-Pesa charges on payments and handovers that were not taken from a cash account.
+  const supplierCostRows = await tx.select({
+    id: sql<string>`'payment-cost-' || ${payments.id}`,
+    projectId: supplierInvoices.projectId,
+    reference: payments.paymentNumber,
+    occurredAt: payments.paidAt,
+    description: sql<string>`'M-Pesa transaction cost'`,
+    detail: suppliers.name,
+    amount: sql<string>`(-${payments.transactionCost})::text`,
+  }).from(payments)
+    .innerJoin(paymentAuthorizations, eq(paymentAuthorizations.id, payments.paymentAuthorizationId))
+    .innerJoin(supplierInvoices, eq(supplierInvoices.id, paymentAuthorizations.supplierInvoiceId))
+    .innerJoin(suppliers, eq(suppliers.id, supplierInvoices.supplierId))
+    .where(and(inArray(supplierInvoices.projectId, projectIds), inMonth(payments.paidAt), gt(payments.transactionCost, 0),
+      missingPosting('Payment', payments.id, 'TransactionCost')))
+
+  const disbursementCostRows = await tx.select({
+    id: sql<string>`'disbursement-cost-' || ${pettyCashDisbursements.id}`,
+    projectId: pettyCashRequests.projectId,
+    reference: pettyCashDisbursements.disbursementNumber,
+    occurredAt: pettyCashDisbursements.disbursedAt,
+    description: sql<string>`'M-Pesa transaction cost'`,
+    detail: pettyCashRequests.purpose,
+    amount: sql<string>`(-${pettyCashDisbursements.transactionCost})::text`,
+  }).from(pettyCashDisbursements)
+    .innerJoin(pettyCashRequests, eq(pettyCashRequests.id, pettyCashDisbursements.pettyCashRequestId))
+    .where(and(inArray(pettyCashRequests.projectId, projectIds), inMonth(pettyCashDisbursements.disbursedAt),
+      gt(pettyCashDisbursements.transactionCost, 0),
+      missingPosting('PettyCashDisbursement', pettyCashDisbursements.id, 'TransactionCost')))
+
   const returnRows = await tx.select({
     id: sql<string>`'return-' || ${pettyCashReconciliations.id}`,
     projectId: pettyCashRequests.projectId,
@@ -165,7 +213,7 @@ async function readUnassignedMovements(
       gt(pettyCashReconciliations.amountReturned, 0),
       missingPosting('PettyCashReconciliation', pettyCashReconciliations.id, 'CashReturn')))
 
-  return [...supplierRows, ...disbursementRows, ...returnRows]
+  return [...supplierRows, ...supplierCostRows, ...disbursementRows, ...disbursementCostRows, ...returnRows]
     .flatMap(({ projectId, occurredAt, amount, ...row }) => occurredAt ? [{
       ...row,
       occurredAt: occurredAt.toISOString(),
