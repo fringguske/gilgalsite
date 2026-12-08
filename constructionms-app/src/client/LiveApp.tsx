@@ -96,10 +96,8 @@ const roleNavigation: Record<ConstructionRole, readonly NavItem[]> = {
     { to: '/', label: 'Overview', glyph: 'OV' },
     { to: '/tasks', label: 'My work', glyph: 'TK' },
     { to: '/sourcing', label: 'Buying', glyph: 'SO', activePaths: ['/purchase-orders', '/suppliers', '/requisitions'] },
-    { to: '/finance', label: 'Supplier payments', glyph: 'IN', activePaths: ['/inventory'] },
-    { to: '/petty-cash', label: 'Petty cash', glyph: 'PC' },
+    { to: '/finance', label: 'Supplier payments', glyph: 'IN', activePaths: ['/inventory', '/cash-book', '/petty-cash'] },
     materialHistoryNav,
-    { to: '/cash-book', label: 'Cashbook', glyph: 'CB' },
     { to: '/projects', label: 'Finance controls', glyph: 'PR', activePaths: ['/opening-positions'] },
   ],
   Auditor: [
@@ -127,7 +125,7 @@ const additionalRoleRoutes: Partial<Record<ConstructionRole, readonly string[]>>
   ],
   Engineer: ['/delivery-checks'],
   Storekeeper: ['/purchase-orders', '/opening-positions', '/requisitions', '/material-history'],
-  'Finance Officer': ['/purchase-orders', '/suppliers', '/requisitions', '/inventory', '/opening-positions'],
+  'Finance Officer': ['/purchase-orders', '/suppliers', '/requisitions', '/inventory', '/opening-positions', '/petty-cash', '/cash-book'],
   Auditor: [
     '/requisitions',
     '/sourcing',
