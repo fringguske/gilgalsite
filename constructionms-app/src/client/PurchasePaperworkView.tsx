@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, useParams, useSearchParams } from 'react-router'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import type { PurchasePaperDto, PurchasePaperKind, PurchasePaperworkDto } from '@/ConstructionMS.Application/DTOs/PurchaseOrders/PurchasePaperworkDto'
 import { requisitionsApi } from './api'
 import './purchase-paperwork.css'
@@ -18,6 +18,7 @@ export function PaperworkLink({ requisitionId, kind, id }: { requisitionId: numb
 export default function PurchasePaperworkView() {
   const { id } = useParams()
   const [search] = useSearchParams()
+  const navigate = useNavigate()
   const selected = search.get('record')
   const [paperwork, setPaperwork] = useState<PurchasePaperworkDto | null>(null)
   const [error, setError] = useState('')
@@ -49,7 +50,17 @@ export default function PurchasePaperworkView() {
   const showWaitingOn = paperwork && waitingOn && !paperwork.request.headline.toLowerCase().includes(waitingOn.toLowerCase())
 
   return <div className="lav-view paperwork-view">
-    <header className="lav-page-head"><div><h1>Related purchasing records</h1></div></header>
+    <header className="lav-page-head paperwork-head">
+      <div>
+        {/* Back to the page that opened these records; opened straight from a link, back to the overview. */}
+        <button type="button" className="paperwork-back" onClick={() => {
+          const index = (window.history.state as { idx?: number } | null)?.idx ?? 0
+          if (index > 0) navigate(-1)
+          else navigate('/')
+        }}>‹ Back</button>
+        <h1>Related purchasing records</h1>
+      </div>
+    </header>
     {error ? <p className="lav-notice error" role="alert">{error} <button type="button" onClick={() => setRetry(value => value + 1)}>Try again</button></p>
       : !paperwork ? <p role="status">Loading related records…</p>
         : <>

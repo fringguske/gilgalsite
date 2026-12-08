@@ -73,3 +73,21 @@
     gap: .3rem;
   }
 }
+
+.paperwork-back {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  margin: 0 0 .35rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--lav-forest, #1e4c43);
+  font: inherit;
+  font-size: .86rem;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.paperwork-back:hover { text-decoration: underline; text-underline-offset: .18em; }
+.paperwork-back:focus-visible { outline: 3px solid #c59a52; outline-offset: 2px; }
