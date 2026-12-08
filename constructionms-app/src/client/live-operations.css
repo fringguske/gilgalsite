@@ -71,8 +71,29 @@
   display: block;
 }
 
+/* Executed payments: each list is its own rounded section with clear space between them.
+   Rounded corners are an exception made for this page only; the rest of the app keeps square corners, which
+   live-shell.css enforces with border-radius: 0 !important, so this one rule needs !important to win. */
+.ops-payment-register {
+  padding: 1.1rem 1.2rem 1.25rem;
+  border: 1px solid #dbe3e0;
+  border-radius: 18px !important;
+  background: #fff;
+}
+
 .ops-payment-register + .ops-payment-register {
-  margin-top: 1.5rem;
+  margin-top: 2.5rem;
+}
+
+@media (max-width: 680px) {
+  .ops-payment-register {
+    padding: .9rem .85rem 1rem;
+    border-radius: 16px !important;
+  }
+
+  .ops-payment-register + .ops-payment-register {
+    margin-top: 1.75rem;
+  }
 }
 
 .ops-payment-register h3 {
