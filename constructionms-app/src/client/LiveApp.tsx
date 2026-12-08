@@ -187,11 +187,11 @@ const roleContextSections: Partial<Record<ConstructionRole, readonly ContextSect
     paths: ['/sourcing', '/purchase-orders', '/suppliers', '/requisitions'],
     label: 'Buying',
     links: [
+      { to: '/requisitions', label: 'Material requests' },
       { to: '/sourcing', label: 'To order' },
       { to: '/purchase-orders', label: 'Purchase orders' },
       { to: '/suppliers', label: 'Suppliers' },
       { to: '/sourcing?section=catalog', label: 'Material catalog' },
-      { to: '/requisitions', label: 'Request tracker' },
     ],
   }, {
     paths: ['/finance', '/cash-book', '/petty-cash', '/inventory'],

@@ -35,6 +35,8 @@ export interface WorkflowEvent {
   reference: string | null
   occurredAt: Date
   variant: string | null
+  /** Role of the person who acted, where the source records it. */
+  actorRole: string | null
 }
 
 export interface EventNotice {
@@ -128,6 +130,45 @@ export function noticeForEvent(event: WorkflowEvent): EventNotice | null {
   }
 }
 
+/** The role that oversees Finance's decisions and every money movement. */
+export const OversightRole = 'CEO'
+
+/**
+ * What the CEO hears about, as oversight: every new material request, what the Finance Officer approved or
+ * rejected, and every payment or petty cash handed out. Nothing here asks the CEO to act; decisions that are
+ * the CEO's own (purchase orders, supplier payments) come from the task list as before.
+ */
+export function oversightNoticeForEvent(event: WorkflowEvent): EventNotice | null {
+  const ref = event.reference ?? 'A request'
+  const project = event.projectName
+  const byFinance = event.actorRole !== OversightRole
+  const note = (title: string, message: string, pushBody: string, targetPath: string, category: NotificationCategory): EventNotice => ({
+    title, message: prefix(project, message), pushTitle: title, pushBody: prefix(project, pushBody), targetPath, category,
+    priority: 'Informational', reason: 'Oversight', notifySelf: false, requiresProjectAccess: true,
+  })
+
+  switch (`${event.source}:${event.eventType}`) {
+    case 'RequisitionApprovalEvents:Submitted':
+      return note('New material request', `${ref} was raised.`, 'A new material request was raised.', '/requisitions', 'Requisitions')
+    case 'RequisitionApprovalEvents:Approved':
+      return byFinance ? note('Material request approved by Finance', `${ref} was approved by the Finance Officer.`, 'The Finance Officer approved a material request.', '/requisitions?view=moving', 'Requisitions') : null
+    case 'RequisitionApprovalEvents:Rejected':
+      return byFinance ? note('Material request rejected by Finance', `${ref} was rejected by the Finance Officer.`, 'The Finance Officer rejected a material request.', '/requisitions?view=finished', 'Requisitions') : null
+    case 'ControlEvents:PettyCashApproved':
+      return byFinance ? note('Petty cash approved by Finance', `${ref} was approved by the Finance Officer.`, 'The Finance Officer approved petty cash.', '/petty-cash', 'Finance') : null
+    case 'ControlEvents:PettyCashRejected':
+      return byFinance ? note('Petty cash rejected by Finance', `${ref} was rejected by the Finance Officer.`, 'The Finance Officer rejected a petty cash request.', '/petty-cash', 'Finance') : null
+    case 'ControlEvents:PettyCashDisbursed':
+      return note('Petty cash given out', `${ref}: petty cash was handed over.`, 'Petty cash was given out.', '/petty-cash', 'Finance')
+    case 'ControlEvents:PettyCashReconciled':
+      return byFinance ? note('Petty cash receipts accepted by Finance', `${ref} was accepted by the Finance Officer.`, 'The Finance Officer accepted petty cash receipts.', '/petty-cash', 'Finance') : null
+    case 'ControlEvents:PaymentExecuted':
+      return note('Supplier paid', `${ref} was paid.`, 'A supplier payment was made.', '/finance?section=executed', 'Finance')
+    default:
+      return null
+  }
+}
+
 type EventRow = {
   SourceId: string | number
   EventType: string
@@ -138,6 +179,13 @@ type EventRow = {
   Reference: string | null
   OccurredAt: string | Date
   Variant: string | null
+  ActorRole: string | null
+}
+
+interface Oversight {
+  /** Only events from when oversight notices were switched on are sent, so old ones do not flood the CEO. */
+  since: Date
+  recipients: number[]
 }
 
 export class WorkflowEventNotifier {
@@ -148,6 +196,7 @@ export class WorkflowEventNotifier {
 
   async processAsync(baselineAt: Date, deadline: number, now = new Date()): Promise<{ events: number; created: number }> {
     const floor = new Date(Math.max(baselineAt.getTime(), now.getTime() - LookbackMs))
+    const oversight = await this.loadOversightAsync(now)
     let events = 0
     let created = 0
     for (const source of ['RequisitionApprovalEvents', 'ControlEvents', 'PurchaseOrderEvents', 'SecurityAuditEvents', 'ProjectAssigned', 'ProjectUnassigned'] as const) {
@@ -162,7 +211,7 @@ export class WorkflowEventNotifier {
       for (const event of pending) {
         if (Date.now() > deadline) break
         try {
-          created += await this.handleAsync(event)
+          created += await this.handleAsync(event, oversight)
           events += 1
         } catch (error) {
           // Left unprocessed, so the next run tries again. The business action itself is untouched.
@@ -173,36 +222,63 @@ export class WorkflowEventNotifier {
     return { events, created }
   }
 
-  private async handleAsync(event: WorkflowEvent): Promise<number> {
+  private async handleAsync(event: WorkflowEvent, oversight: Oversight): Promise<number> {
+    const deliveries: { notice: EventNotice; recipientId: number }[] = []
     const notice = noticeForEvent(event)
-    const recipientId = notice ? await this.eligibleRecipientAsync(event, notice) : null
+    const personId = notice ? await this.eligibleRecipientAsync(event, notice) : null
+    if (notice && personId !== null) deliveries.push({ notice, recipientId: personId })
+    const overseen = event.occurredAt.getTime() >= oversight.since.getTime() ? oversightNoticeForEvent(event) : null
+    if (overseen) {
+      for (const recipientId of oversight.recipients) {
+        if (recipientId === event.actorUserId || recipientId === personId) continue
+        deliveries.push({ notice: overseen, recipientId })
+      }
+    }
+
     return await this.db.transaction(async tx => {
       const receipt = await tx.execute(sql`
         INSERT INTO "NotificationEventReceipts" ("Source", "SourceId", "EventType", "RecipientCount", "ProcessedAt")
-        VALUES (${event.source}, ${event.sourceId}, ${event.eventType.slice(0, 60)}, ${recipientId === null ? 0 : 1}, now())
+        VALUES (${event.source}, ${event.sourceId}, ${event.eventType.slice(0, 60)}, ${deliveries.length}, now())
         ON CONFLICT ("Source", "SourceId") DO NOTHING
         RETURNING "Id"`)
-      if (receipt.length === 0 || !notice || recipientId === null) return 0
-      const saved = await this.writer.createAsync({
-        idempotencyKey: `event:${event.source}:${event.sourceId}:${recipientId}`,
-        recipientUserId: recipientId,
-        projectId: notice.requiresProjectAccess ? event.projectId : null,
-        taskKey: `event:${event.source}:${event.sourceId}`,
-        taskType: event.eventType.slice(0, 60),
-        title: notice.title,
-        message: notice.message,
-        targetPath: notice.targetPath,
-        taskOpenedAt: event.occurredAt,
-        taskDueAt: event.occurredAt,
-        kind: 'Event',
-        priority: notice.priority,
-        category: notice.category,
-        recipientReason: notice.reason,
-        pushTitle: notice.pushTitle,
-        pushBody: notice.pushBody,
-      }, 'send', tx)
-      return saved ? 1 : 0
+      if (receipt.length === 0) return 0
+      let created = 0
+      for (const { notice: item, recipientId } of deliveries) {
+        const saved = await this.writer.createAsync({
+          idempotencyKey: `event:${event.source}:${event.sourceId}:${recipientId}`,
+          recipientUserId: recipientId,
+          projectId: item.requiresProjectAccess ? event.projectId : null,
+          taskKey: `event:${event.source}:${event.sourceId}`,
+          taskType: event.eventType.slice(0, 60),
+          title: item.title,
+          message: item.message,
+          targetPath: item.targetPath,
+          taskOpenedAt: event.occurredAt,
+          taskDueAt: event.occurredAt,
+          kind: 'Event',
+          priority: item.priority,
+          category: item.category,
+          recipientReason: item.reason,
+          pushTitle: item.pushTitle,
+          pushBody: item.pushBody,
+        }, 'send', tx)
+        if (saved) created += 1
+      }
+      return created
     })
+  }
+
+  private async loadOversightAsync(now: Date): Promise<Oversight> {
+    const [state] = await this.db.execute<{ Since: string | Date | null }>(sql`
+      SELECT "OversightBaselineAt" AS "Since" FROM "NotificationDispatchState" WHERE "Id" = 1`)
+    const since = state?.Since ? new Date(state.Since) : now
+    const recipients = (await this.db
+      .select({ id: users.id })
+      .from(users)
+      .innerJoin(roles, eq(roles.id, users.roleId))
+      .where(and(eq(users.isActive, true), eq(roles.roleName, OversightRole))))
+      .map(user => user.id)
+    return { since, recipients }
   }
 
   /** The person must be active, must not be the one who acted (unless it is a security confirmation) and must still see the project. */
@@ -236,15 +312,17 @@ export class WorkflowEventNotifier {
     switch (source) {
       case 'RequisitionApprovalEvents':
         rows = await this.db.execute<EventRow>(sql`
-          SELECT e."Id" AS "SourceId", e."ToStatus" AS "EventType", r."RequestedByUserId" AS "RecipientUserId",
+          SELECT e."Id" AS "SourceId",
+                 CASE WHEN e."ToStatus" = 'AwaitingSupervisorDecision' THEN 'Submitted' ELSE e."ToStatus" END AS "EventType",
+                 r."RequestedByUserId" AS "RecipientUserId",
                  e."ActorUserId", r."ProjectId", p."Name" AS "ProjectName", 'REQ-' || r."Id" AS "Reference",
-                 e."OccurredAt", NULL AS "Variant"
+                 e."OccurredAt", NULL AS "Variant", e."ActorRole"
           FROM "RequisitionApprovalEvents" e
           JOIN "Requisitions" r ON r."Id" = e."RequisitionId"
           JOIN "Projects" p ON p."Id" = r."ProjectId"
           WHERE e."OccurredAt" >= ${since}::timestamptz
-            AND e."ToStatus" IN ('Approved', 'Rejected')
             AND e."FromStatus" IS DISTINCT FROM e."ToStatus"
+            AND e."ToStatus" IN ('Approved', 'Rejected', 'AwaitingSupervisorDecision')
             AND ${unprocessed('e')}
           ORDER BY e."Id" LIMIT ${BatchSize}`)
         break
@@ -259,7 +337,7 @@ export class WorkflowEventNotifier {
                      WHEN 'SupplierInvoice' THEN invoice."CapturedByUserId"
                  END AS "RecipientUserId",
                  c."ActorUserId", c."ProjectId", p."Name" AS "ProjectName", c."ReferenceNumber" AS "Reference",
-                 c."OccurredAt", batch."PositionType" AS "Variant"
+                 c."OccurredAt", batch."PositionType" AS "Variant", c."ActorRole"
           FROM "ControlEvents" c
           JOIN "Projects" p ON p."Id" = c."ProjectId"
           LEFT JOIN "PettyCashRequests" request ON c."EntityType" = 'PettyCashRequest' AND request."Id" = c."EntityId"
@@ -270,7 +348,7 @@ export class WorkflowEventNotifier {
           WHERE c."OccurredAt" >= ${since}::timestamptz
             AND c."EventType" IN ('PettyCashApproved', 'PettyCashRejected', 'PettyCashReconciled', 'StockCountApproved',
                                   'StockCountRejected', 'OpeningStockRejected', 'OpeningPositionApproved',
-                                  'OpeningPositionRejected', 'CeoExceptionRejected')
+                                  'OpeningPositionRejected', 'CeoExceptionRejected', 'PettyCashDisbursed', 'PaymentExecuted')
             AND ${unprocessed('c')}
           ORDER BY c."Id" LIMIT ${BatchSize}`)
         break
@@ -278,7 +356,7 @@ export class WorkflowEventNotifier {
         rows = await this.db.execute<EventRow>(sql`
           SELECT e."Id" AS "SourceId", e."ToStatus" AS "EventType", o."CreatedByUserId" AS "RecipientUserId",
                  e."ActorUserId", o."ProjectId", p."Name" AS "ProjectName", o."PurchaseOrderNumber" AS "Reference",
-                 e."OccurredAt", NULL AS "Variant"
+                 e."OccurredAt", NULL AS "Variant", e."ActorRole"
           FROM "PurchaseOrderEvents" e
           JOIN "PurchaseOrders" o ON o."Id" = e."PurchaseOrderId"
           JOIN "Projects" p ON p."Id" = o."ProjectId"
@@ -291,7 +369,7 @@ export class WorkflowEventNotifier {
       case 'SecurityAuditEvents':
         rows = await this.db.execute<EventRow>(sql`
           SELECT s."Id" AS "SourceId", s."EventType", s."TargetUserId" AS "RecipientUserId", s."ActorUserId",
-                 NULL::integer AS "ProjectId", NULL AS "ProjectName", NULL AS "Reference", s."OccurredAt", s."Source" AS "Variant"
+                 NULL::integer AS "ProjectId", NULL AS "ProjectName", NULL AS "Reference", s."OccurredAt", s."Source" AS "Variant", NULL AS "ActorRole"
           FROM "SecurityAuditEvents" s
           WHERE s."OccurredAt" >= ${since}::timestamptz
             AND s."EventType" IN ('PasswordChanged', 'PasswordReset', 'AdministratorPasswordReset', 'UsernameChanged', 'UserRoleChanged')
@@ -302,7 +380,7 @@ export class WorkflowEventNotifier {
         rows = await this.db.execute<EventRow>(sql`
           SELECT a."Id" AS "SourceId", 'ProjectAssigned' AS "EventType", a."UserId" AS "RecipientUserId",
                  a."AssignedByUserId" AS "ActorUserId", a."ProjectId", p."Name" AS "ProjectName", NULL AS "Reference",
-                 a."CreatedAt" AS "OccurredAt", NULL AS "Variant"
+                 a."CreatedAt" AS "OccurredAt", NULL AS "Variant", NULL AS "ActorRole"
           FROM "UserProjectAssignments" a
           JOIN "Projects" p ON p."Id" = a."ProjectId"
           WHERE a."CreatedAt" >= ${since}::timestamptz
@@ -314,7 +392,7 @@ export class WorkflowEventNotifier {
         rows = await this.db.execute<EventRow>(sql`
           SELECT a."Id" AS "SourceId", 'ProjectUnassigned' AS "EventType", a."UserId" AS "RecipientUserId",
                  NULL::integer AS "ActorUserId", a."ProjectId", p."Name" AS "ProjectName", NULL AS "Reference",
-                 a."EndedAt" AS "OccurredAt", NULL AS "Variant"
+                 a."EndedAt" AS "OccurredAt", NULL AS "Variant", NULL AS "ActorRole"
           FROM "UserProjectAssignments" a
           JOIN "Projects" p ON p."Id" = a."ProjectId"
           WHERE a."EndedAt" >= ${since}::timestamptz
@@ -334,6 +412,7 @@ export class WorkflowEventNotifier {
       reference: row.Reference,
       occurredAt: row.OccurredAt instanceof Date ? row.OccurredAt : new Date(row.OccurredAt),
       variant: row.Variant,
+      actorRole: row.ActorRole ?? null,
     }))
   }
 }

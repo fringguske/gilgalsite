@@ -4,7 +4,7 @@ import { PushNotificationOptions } from '../src/ConstructionMS.Application/Confi
 import { isSafeAppPath } from '../src/ConstructionMS.Application/Notifications/NotificationRules'
 import { buildPushPayload } from '../src/ConstructionMS.Infrastructure/Services/Notifications/PushDeliveryProcessor'
 import { isValidPushReceipt, pushReceiptToken } from '../src/ConstructionMS.Infrastructure/Services/Notifications/PushReceiptToken'
-import { noticeForEvent, type WorkflowEvent } from '../src/ConstructionMS.Infrastructure/Services/Notifications/WorkflowEventNotifier'
+import { noticeForEvent, oversightNoticeForEvent, type WorkflowEvent } from '../src/ConstructionMS.Infrastructure/Services/Notifications/WorkflowEventNotifier'
 
 process.env.AUTH_SECRET ??= 'test-only-secret-0123456789abcdef0123456789'
 const publicKey = `B${'A'.repeat(86)}`
@@ -64,7 +64,7 @@ test('the push payload holds lock-screen text and a safe link only', () => {
 
 const baseEvent: WorkflowEvent = {
   source: 'RequisitionApprovalEvents', sourceId: 1, eventType: 'Rejected', recipientUserId: 10, actorUserId: 20,
-  projectId: 2, projectName: 'Gilgal 3', reference: 'REQ-5', occurredAt: new Date(), variant: null,
+  projectId: 2, projectName: 'Gilgal 3', reference: 'REQ-5', occurredAt: new Date(), variant: null, actorRole: 'Finance Officer',
 }
 
 test('outcome notices go to the person who started the request, without amounts', () => {
@@ -104,4 +104,22 @@ test('receipt codes cannot be guessed or reused for another push', () => {
   assert.equal(isValidPushReceipt(7, ''), false)
   assert.equal(isValidPushReceipt(-1, token), false)
   assert.notEqual(pushReceiptToken(7, 'another-secret-0123456789abcdef0123456789'), token, 'a different server secret gives different codes')
+})
+
+test('the CEO is told about new requests, Finance decisions and money handed out, but not about their own decisions', () => {
+  const submitted = oversightNoticeForEvent({ ...baseEvent, eventType: 'Submitted', actorRole: 'Contractor' })
+  assert.equal(submitted?.reason, 'Oversight')
+  assert.equal(submitted?.pushBody, 'Gilgal 3: A new material request was raised.')
+  assert.equal(oversightNoticeForEvent({ ...baseEvent, eventType: 'Approved', actorRole: 'Finance Officer' })?.title, 'Material request approved by Finance')
+  assert.equal(oversightNoticeForEvent({ ...baseEvent, eventType: 'Approved', actorRole: 'CEO' }), null)
+  assert.equal(oversightNoticeForEvent({ ...baseEvent, eventType: 'Rejected', actorRole: 'CEO' }), null)
+  assert.equal(oversightNoticeForEvent({ ...baseEvent, source: 'ControlEvents', eventType: 'PettyCashApproved', actorRole: 'Finance Officer' })?.category, 'Finance')
+  assert.equal(oversightNoticeForEvent({ ...baseEvent, source: 'ControlEvents', eventType: 'PettyCashDisbursed', actorRole: 'Finance Officer' })?.title, 'Petty cash given out')
+  assert.equal(oversightNoticeForEvent({ ...baseEvent, source: 'ControlEvents', eventType: 'PaymentExecuted', actorRole: 'Finance Officer' })?.targetPath, '/finance?section=executed')
+  assert.equal(oversightNoticeForEvent({ ...baseEvent, source: 'ControlEvents', eventType: 'InvoiceCaptured', actorRole: 'Finance Officer' }), null)
+  for (const type of ['PettyCashDisbursed', 'PaymentExecuted', 'PettyCashApproved']) {
+    const body = oversightNoticeForEvent({ ...baseEvent, source: 'ControlEvents', eventType: type, actorRole: 'Finance Officer' })?.pushBody ?? ''
+    assert.ok(!/\d{2,}|KES/i.test(body.replace('Gilgal 3', '')), `${type} has no amounts`)
+  }
+  assert.equal(noticeForEvent({ ...baseEvent, eventType: 'Submitted' }), null, 'the requester is not told about their own request')
 })

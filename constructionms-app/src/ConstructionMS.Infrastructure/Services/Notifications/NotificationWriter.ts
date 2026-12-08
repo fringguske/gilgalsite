@@ -16,6 +16,7 @@ export type RecipientReason =
   | 'SecurityConfirmation'
   | 'Escalation'
   | 'SelfTest'
+  | 'Oversight'
 
 /** One notification for one person. The idempotency key makes a repeated event a no-op. */
 export interface NewNotification {

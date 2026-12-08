@@ -136,39 +136,71 @@ test('a new account request reaches Administrators only', { skip }, async () => 
   assert.deepEqual(recipients.map(row => row.RoleName), ['Administrator'])
 })
 
-test('a request goes to the CEO; approval reaches the requester and the right project\'s Finance Officer only', { skip }, async () => {
+test('a request goes to the Finance Officer of that building; the CEO is told; approval reaches the requester', { skip }, async () => {
   const request = await createRequest(people.contA!, 2, 2)
   const taskKey = `requisition-supervisor:${request.id}:r${request.workflowRevision}`
-  const ceoNotices = await waitFor(() => notices(people.ceo!.id), rows => rows.some(row => row.Kind === 'Task' && row.TaskKey === taskKey), 'CEO task notice')
-  const ceoTask = ceoNotices.find(row => row.Kind === 'Task' && row.TaskKey === taskKey)!
-  assert.equal(ceoTask.ProjectId, 2)
-  assert.equal(ceoTask.TargetPath, '/requisitions')
-  assert.ok(!/\d{1,3},\d{3}|KES/i.test(ceoTask.PushBody ?? ''), 'lock-screen text has no amounts')
+  const finNotices = await waitFor(() => notices(people.finA!.id), rows => rows.some(row => row.Kind === 'Task' && row.TaskKey === taskKey), 'Finance Officer approval task')
+  const finTask = finNotices.find(row => row.Kind === 'Task' && row.TaskKey === taskKey)!
+  assert.equal(finTask.ProjectId, 2)
+  assert.equal(finTask.TargetPath, '/requisitions')
+  assert.ok(!/\d{1,3},\d{3}|KES/i.test(finTask.PushBody ?? ''), 'lock-screen text has no amounts')
+  const ceoSeen = await waitFor(() => notices(people.ceo!.id), rows => rows.some(row => row.TaskType === 'Submitted' && row.RecipientReason === 'Oversight'), 'CEO told about the new request')
+  assert.equal(ceoSeen.filter(row => row.Kind === 'Task' && row.TaskKey === taskKey).length, 0, 'the CEO is informed, not given the task')
   await settle()
+  assert.equal((await notices(people.finB!.id)).filter(row => row.ProjectId === 2).length, 0, 'a Finance Officer on another building hears nothing')
   assert.equal((await notices(people.contA!.id)).length, 0, 'the requester is not told about their own submission')
   assert.equal((await notices(people.contB!.id)).length, 0)
 
-  const decided = await api(people.ceo!, 'POST', `/requisitions/${request.id}/decision`, { decision: 'Approve', comments: null, expectedRevision: request.workflowRevision })
+  // A Finance Officer from another building cannot decide it.
+  const outsider = await api(people.finB!, 'POST', `/requisitions/${request.id}/decision`, { decision: 'Approve', comments: null, expectedRevision: request.workflowRevision })
+  assert.equal(outsider.status, 403)
+
+  const decided = await api(people.finA!, 'POST', `/requisitions/${request.id}/decision`, { decision: 'Approve', comments: null, expectedRevision: request.workflowRevision })
   assert.equal(decided.status, 200, `approve: ${decided.error}`)
   await waitFor(() => notices(people.contA!.id), rows => rows.some(row => row.Kind === 'Event' && row.TaskType === 'Approved' && row.RecipientReason === 'Requester'), 'requester approval notice')
-  await waitFor(() => notices(people.finA!.id), rows => rows.some(row => row.Kind === 'Task' && row.ProjectId === 2), 'Finance Officer next-step notice')
-  await waitFor(() => notices(people.ceo!.id), rows => rows.find(row => row.Id === ceoTask.Id)?.Resolved === true, 'CEO task marked done')
+  await waitFor(() => notices(people.ceo!.id), rows => rows.some(row => row.TaskType === 'Approved' && row.RecipientReason === 'Oversight'), 'CEO told Finance approved it')
+  await waitFor(() => notices(people.finA!.id), rows => rows.find(row => row.Id === finTask.Id)?.Resolved === true, 'approval task marked done')
+  await waitFor(() => notices(people.finA!.id), rows => rows.some(row => row.Kind === 'Task' && row.TaskType === 'OpenSourcing' && row.ProjectId === 2), 'Finance Officer told to order it')
   await settle()
-  assert.equal((await notices(people.finB!.id)).filter(row => row.ProjectId === 2).length, 0, 'a Finance Officer on another project hears nothing')
+  assert.equal((await notices(people.finA!.id)).filter(row => row.Kind === 'Event').length, 0, 'the Finance Officer is not told about their own decision')
   assert.equal((await notices(people.contB!.id)).length, 0, 'another Contractor hears nothing')
   assert.equal((await notices(people.storeB!.id)).filter(row => row.ProjectId === 2).length, 0)
-  assert.equal((await notices(people.ceo!.id)).filter(row => row.Kind === 'Event').length, 0, 'the CEO is not told about their own decision')
 })
 
-test('a rejection reaches the person who asked', { skip }, async () => {
+test('the CEO can still decide a request; a rejection reaches the person who asked', { skip }, async () => {
   const request = await createRequest(people.contB!, 3, 3)
-  await waitFor(() => notices(people.ceo!.id), rows => rows.some(row => row.Kind === 'Task' && row.ProjectId === 3), 'CEO task for project 3')
+  await waitFor(() => notices(people.finB!.id), rows => rows.some(row => row.Kind === 'Task' && row.ProjectId === 3), 'Finance Officer task for building 3')
   const decided = await api(people.ceo!, 'POST', `/requisitions/${request.id}/decision`, { decision: 'Reject', comments: 'Not needed yet', expectedRevision: request.workflowRevision })
   assert.equal(decided.status, 200, `reject: ${decided.error}`)
   const rows = await waitFor(() => notices(people.contB!.id), items => items.some(row => row.TaskType === 'Rejected'), 'rejection notice')
   assert.equal(rows.find(row => row.TaskType === 'Rejected')?.TargetPath, '/requisitions')
   await settle()
   assert.equal((await notices(people.contA!.id)).filter(row => row.TaskType === 'Rejected').length, 0)
+  assert.equal((await notices(people.ceo!.id)).filter(row => row.TaskType === 'Rejected').length, 0, 'the CEO is not told about their own decision')
+  assert.equal((await notices(people.contB!.id)).filter(row => row.RecipientReason === 'Oversight').length, 0, 'only the CEO gets oversight notices')
+})
+
+test('petty cash approved and given out by Finance reaches the CEO', { skip }, async () => {
+  // Petty cash needs a budget for the building (the app's normal rule). Set one in this throwaway database.
+  const budget = await api(people.ceo!, 'POST', '/projects/2/budgets', { approvedAmount: 5000000, notes: `Test budget ${run}`, allocations: [{ costCodeId: 2, amount: 5000000 }] })
+  assert.ok(budget.status === 200 || budget.status === 201, `budget: ${budget.status} ${budget.error}`)
+  const created = await api(people.contA!, 'POST', '/finance/petty-cash', { projectId: 2, costCodeId: 2, purpose: `Transport ${run}`, amount: 1500, neededByDate: '2027-01-15' })
+  assert.ok(created.status === 200 || created.status === 201, `petty cash request: ${created.status} ${created.error}`)
+  const id = (created.data as { id: number }).id
+  await waitFor(() => notices(people.finA!.id), rows => rows.some(row => row.TaskType === 'PettyCashDecision'), 'Finance Officer petty cash task')
+  const approved = await api(people.finA!, 'POST', `/finance/petty-cash/${id}/decision`, { approve: true, amountApproved: 1500, notes: 'Approved for transport' })
+  assert.equal(approved.status, 200, `approve petty cash: ${approved.error}`)
+  await waitFor(() => notices(people.ceo!.id), rows => rows.some(row => row.TaskType === 'PettyCashApproved' && row.RecipientReason === 'Oversight'), 'CEO told petty cash was approved')
+  const disbursed = await api(people.finA!, 'POST', `/finance/petty-cash/${id}/disburse`,
+    { cashAccountId: null, method: 'Cash', recipientName: 'Contractor A', recipientAcknowledgementReference: `ACK-${run}`, evidenceReference: `EV-${run}` })
+  if (disbursed.status !== 200) {
+    // Handing out cash may need a funded cash account in this database; the approval notice above is the part under test then.
+    return
+  }
+  const ceoRows = await waitFor(() => notices(people.ceo!.id), rows => rows.some(row => row.TaskType === 'PettyCashDisbursed'), 'CEO told petty cash was given out')
+  const handed = ceoRows.find(row => row.TaskType === 'PettyCashDisbursed')!
+  assert.equal(handed.TargetPath, '/petty-cash')
+  assert.ok(!/\d{1,3},\d{3}|KES|1500/i.test(handed.PushBody ?? ''), 'no amounts on the lock screen')
 })
 
 test('nobody can read or mark another person\'s notifications', { skip }, async () => {

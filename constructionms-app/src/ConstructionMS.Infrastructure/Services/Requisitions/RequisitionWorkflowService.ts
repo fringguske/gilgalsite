@@ -41,6 +41,9 @@ const ContractorRole = 'Contractor'
 const StorekeeperRole = 'Storekeeper'
 const EngineerRole = 'Engineer'
 const CeoRole = 'CEO'
+const FinanceOfficerRole = 'Finance Officer'
+/** Who may approve or reject a material request: the Finance Officer for their buildings, or the CEO. */
+const DecisionRoles: readonly string[] = [FinanceOfficerRole, CeoRole]
 /** Both site roles can revise their existing site-use requests. */
 const RequesterRoles: readonly string[] = [ContractorRole, ForemanRole]
 const AuditorRole = 'Auditor'
@@ -599,7 +602,7 @@ export class RequisitionWorkflowService implements IRequisitionWorkflowService {
     requisitionId: number,
     request: SupervisorDecisionRequestDto,
   ): Promise<OperationResult<RequisitionWorkflowResponseDto>> {
-    const actorResult = await this.requireActorAsync(actorUserId, CeoRole)
+    const actorResult = await this.requireActorAsync(actorUserId, ...DecisionRoles)
     if (!actorResult.succeeded) {
       return failure(actorResult.errorKind, actorResult.error!)
     }
@@ -1045,7 +1048,8 @@ function canReadFullHistory(role: string): boolean {
 function progressVisibility(role: string): ProgressVisibility {
   return {
     names: canReadFullHistory(role),
-    notes: canReadFullHistory(role) || role === ForemanRole || role === EngineerRole || role === ContractorRole,
+    notes: canReadFullHistory(role) || role === ForemanRole || role === EngineerRole || role === ContractorRole
+      || role === FinanceOfficerRole,
   }
 }
 

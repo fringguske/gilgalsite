@@ -152,22 +152,27 @@ function buildProgress(source: ProgressSource, related: Related, visibility: Pro
     detail: revisions > 0 ? `Revised ${revisions} time${revisions === 1 ? '' : 's'}` : null,
   }))
 
-  journey.add({ key: 'approval', label: 'CEO approval', role: 'CEO' }, () => {
+  // The Finance Officer approves material requests for their buildings; the CEO may also decide them.
+  const decidedByCeo = decision?.actorRole === 'CEO'
+  journey.add({ key: 'approval', label: 'Approval', role: 'Finance Officer' }, () => {
     const reason = visibility.notes ? decision?.comments ?? null : null
+    const decider = decidedByCeo ? { role: 'CEO' } : {}
     switch (requisition.status) {
       case RequisitionWorkflowStates.Approved:
         return {
           kind: 'done',
           at: requisition.approvedAt ?? decision?.occurredAt ?? null,
           actorName: visibility.names ? source.approvedByUserName : null,
+          ...decider,
         }
       case RequisitionWorkflowStates.Rejected:
         return {
           kind: 'stopped',
-          headline: 'Rejected by the CEO',
+          headline: decidedByCeo ? 'Rejected by the CEO' : 'Rejected by the Finance Officer',
           at: requisition.approvedAt ?? decision?.occurredAt ?? requisition.updatedAt,
           actorName: visibility.names ? source.approvedByUserName : null,
           detail: reason,
+          ...decider,
         }
       case RequisitionWorkflowStates.ReturnedForRevision:
         return {
@@ -176,12 +181,13 @@ function buildProgress(source: ProgressSource, related: Related, visibility: Pro
           waitingOn: 'Contractor',
           since: decision?.occurredAt ?? requisition.updatedAt,
           detail: reason,
+          ...decider,
         }
       default:
         return {
           kind: 'current',
-          headline: 'Waiting for the CEO to approve',
-          waitingOn: 'CEO',
+          headline: 'Waiting for the Finance Officer to approve',
+          waitingOn: 'Finance Officer',
           since: source.approvalEvents.at(-1)?.occurredAt ?? requisition.updatedAt,
         }
     }

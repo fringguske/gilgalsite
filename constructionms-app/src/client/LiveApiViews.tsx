@@ -166,8 +166,8 @@ function initials(name: string): string {
 
 function statusLabel(status: RequisitionStatus): string {
   const labels: Record<RequisitionStatus, string> = {
-    AwaitingTechnicalCheck: 'Waiting for CEO',
-    AwaitingSupervisorDecision: 'Waiting for CEO',
+    AwaitingTechnicalCheck: 'Waiting for Finance Officer',
+    AwaitingSupervisorDecision: 'Waiting for Finance Officer',
     ReturnedForRevision: 'Waiting for Contractor',
     Approved: 'Approved',
     Rejected: 'Rejected',
@@ -1538,12 +1538,16 @@ export function LiveRequisitionsView({ currentUser }: LiveRequisitionsViewProps)
   const needsCurrentRole = (requisition: Requisition) => {
     if (requester) return requisition.status === 'ReturnedForRevision'
     if (currentUser.role === 'Engineer') return false
-    if (currentUser.role === 'CEO') return requisition.status === 'AwaitingSupervisorDecision' || requisition.status === 'AwaitingTechnicalCheck'
+    // The Finance Officer approves requests for their buildings; the CEO can decide them too.
+    if (currentUser.role === 'CEO' || currentUser.role === 'Finance Officer') {
+      return (requisition.status === 'AwaitingSupervisorDecision' || requisition.status === 'AwaitingTechnicalCheck')
+        && requisition.requestedByUserId !== currentUser.id
+    }
     return false
   }
-  // Stores and Finance act on requests from their own pages; here they only follow them.
-  const trackingOnly = currentUser.role === 'Storekeeper' || currentUser.role === 'Finance Officer'
-  const hasSimpleQueue = ['Foreman', 'Contractor', 'Engineer', 'CEO'].includes(currentUser.role) || trackingOnly
+  // The store acts on requests from its own pages; here it only follows them.
+  const trackingOnly = currentUser.role === 'Storekeeper'
+  const hasSimpleQueue = ['Foreman', 'Contractor', 'Engineer', 'CEO', 'Finance Officer'].includes(currentUser.role) || trackingOnly
   const requestedQueue = searchParams.get('view')
   const queueView = (requestedQueue === 'action' && !trackingOnly) || requestedQueue === 'moving' || requestedQueue === 'finished'
     ? requestedQueue
@@ -1564,7 +1568,7 @@ export function LiveRequisitionsView({ currentUser }: LiveRequisitionsViewProps)
       ? 'Track material requests'
       : currentUser.role === 'Engineer'
         ? 'Material checks'
-        : currentUser.role === 'CEO'
+        : currentUser.role === 'CEO' || currentUser.role === 'Finance Officer'
           ? 'Material approvals'
           : 'Requisitions'
 
@@ -1583,7 +1587,7 @@ export function LiveRequisitionsView({ currentUser }: LiveRequisitionsViewProps)
         <div>
           <h1>{pageTitle}</h1>
         </div>
-        {['Foreman', 'Contractor', 'Engineer', 'CEO'].includes(currentUser.role) && (
+        {['Foreman', 'Contractor', 'Engineer', 'CEO', 'Finance Officer'].includes(currentUser.role) && (
           <span className={`lav-count-chip ${queueCount > 0 ? 'attention' : ''}`}>
             {queueCount} for your action
           </span>
@@ -2044,7 +2048,8 @@ function RequisitionCard({
     requisition.requestedByUserId === currentUser.id
   const canCheck = false
   const canDecide =
-    (currentUser.role === 'CEO'
+    ((currentUser.role === 'CEO' || currentUser.role === 'Finance Officer')
+      && requisition.requestedByUserId !== currentUser.id
       && (requisition.status === 'AwaitingSupervisorDecision' || requisition.status === 'AwaitingTechnicalCheck'))
   const canSeeHistory = currentUser.role === 'CEO' || currentUser.role === 'Auditor'
 
@@ -2367,7 +2372,7 @@ function SupervisorDecisionForm({ requisition, onChanged }: WorkflowFormProps) {
     <form className="lav-workflow-form" onSubmit={submit}>
       <header>
         <div>
-          <span className="lav-kicker">CEO approval</span>
+          <span className="lav-kicker">Approval</span>
           <h3>Approve this request</h3>
         </div>
         <span className="lav-separation-note">{requisition.requestType === 'StockReplenishment' ? 'Store stock request' : 'Site request'}</span>

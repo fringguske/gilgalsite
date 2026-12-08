@@ -7111,6 +7111,28 @@ ALTER TABLE "NotificationDispatchState"
     ADD COLUMN IF NOT EXISTS "ReconcileCursor" integer NOT NULL DEFAULT 0;
 
 -- =============================================================================
+-- Finance approves material requests (upgrade-finance-approves-requests.sql): CEO oversight notices and
+-- the updated role descriptions.
+-- =============================================================================
+
+-- Notices the CEO receives to keep an eye on Finance are recorded as "Oversight".
+ALTER TABLE "InAppNotifications" DROP CONSTRAINT IF EXISTS "CK_InAppNotifications_RecipientReason";
+ALTER TABLE "InAppNotifications" ADD CONSTRAINT "CK_InAppNotifications_RecipientReason"
+    CHECK ("RecipientReason" IN ('TaskAssignee', 'Requester', 'Submitter', 'AffectedUser', 'SecurityConfirmation',
+                                 'Escalation', 'SelfTest', 'Oversight'));
+
+-- Only events from now on reach the CEO this way, so earlier ones do not arrive all at once.
+ALTER TABLE "NotificationDispatchState" ADD COLUMN IF NOT EXISTS "OversightBaselineAt" timestamp with time zone;
+UPDATE "NotificationDispatchState" SET "OversightBaselineAt" = now() WHERE "Id" = 1 AND "OversightBaselineAt" IS NULL;
+
+-- The role descriptions shown when giving someone access.
+UPDATE "Roles" SET "Description" = CASE "RoleName"
+    WHEN 'CEO' THEN 'Approves purchase orders and payments, can also approve material requests, and can record payments'
+    WHEN 'Finance Officer' THEN 'Approves material requests, places purchase orders, records and matches supplier invoices, and pays once the CEO approves'
+    ELSE "Description" END
+WHERE "RoleName" IN ('CEO', 'Finance Officer');
+
+-- =============================================================================
 -- Supabase hardening
 -- =============================================================================
 

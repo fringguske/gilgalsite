@@ -147,6 +147,7 @@ export class MyTasksService implements IMyTasksService {
         await this.addStorekeeperTasksAsync(tasks, actor.userId, projectIds)
         break
       case 'Finance Officer':
+        await this.addRequisitionDecisionTasksAsync(tasks, projectIds)
         await this.addProcurementTasksAsync(tasks, actor.userId, projectIds)
         await this.addFinanceTasksAsync(tasks, projectIds)
         break
@@ -309,7 +310,11 @@ export class MyTasksService implements IMyTasksService {
   }
 
   /** The approvals the Supervisor used to make, now the CEO's. */
-  private async addApprovalTasksAsync(tasks: MyTaskResponseDto[], projectIds: number[]): Promise<void> {
+  /**
+   * Material requests waiting for a decision. The Finance Officer approves them for the buildings they are
+   * assigned to; the CEO may also decide them from the requests page and is told about each one.
+   */
+  private async addRequisitionDecisionTasksAsync(tasks: MyTaskResponseDto[], projectIds: number[]): Promise<void> {
     const requisitionRows = await this.db
       .select({
         id: requisitions.id,
@@ -331,11 +336,13 @@ export class MyTasksService implements IMyTasksService {
       this.add(tasks, {
         key: `requisition-supervisor:${item.id}:r${item.workflowRevision}`, type: 'RequisitionApproval',
         title: 'Decide material request', detail: `${quantity(item.quantity)} ${item.unit} of ${item.materialName}`,
-        requiredRole: 'CEO', projectId: item.projectId, projectName: item.projectName,
+        requiredRole: 'Finance Officer', projectId: item.projectId, projectName: item.projectName,
         sourceType: 'Requisition', sourceId: item.id, targetPath: '/requisitions', openedAt: item.updatedAt,
       })
     }
+  }
 
+  private async addApprovalTasksAsync(tasks: MyTaskResponseDto[], projectIds: number[]): Promise<void> {
     const orders = await this.db
       .select({
         id: purchaseOrders.id,
