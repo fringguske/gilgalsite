@@ -14,7 +14,7 @@ import type { LiveDestination } from './LiveApiViews'
 import PublicLandingView from './PublicLandingView'
 import { PendingVerification } from './pendingVerification'
 import { exactDestination, isSafeAppPath } from '@/ConstructionMS.Application/Notifications/NotificationRules'
-import { disablePush, listenToServiceWorker, registerServiceWorker, syncPushOnSignIn, type ForegroundPush } from './notifications/pushClient'
+import { disablePush, listenToServiceWorker, registerServiceWorker, syncPushOnSignIn } from './notifications/pushClient'
 import { playNotificationSound, unlockAudioOnFirstGesture } from './notifications/notificationSound'
 import { captureInstallPrompt } from './notifications/installPrompt'
 import { categoryLabel, formatNoticeTime, priorityLabel } from './notifications/notificationLabels'
@@ -404,7 +404,6 @@ function NotificationMenu({ role, onNavigate }: { role: ConstructionRole; onNavi
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [refresh, setRefresh] = useState(0)
-  const [toast, setToast] = useState<ForegroundPush | null>(null)
   const newestSeen = useRef<number | null>(null)
 
   useEffect(() => {
@@ -430,23 +429,14 @@ function NotificationMenu({ role, onNavigate }: { role: ConstructionRole; onNavi
     return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', check) }
   }, [])
 
-  // A push arrived while the app is open: refresh the bell; the tab in front shows a banner and plays the sound.
+  // A push arrived while the app is open. The phone shows it (and plays its own sound); the bell refreshes.
   useEffect(() => listenToServiceWorker({
-    onPush: (push, info) => {
+    onPush: push => {
       if (push.id !== null) newestSeen.current = Math.max(newestSeen.current ?? 0, push.id)
       setRefresh(value => value + 1)
-      if (!info.focused) return
-      playNotificationSound(push.priority, push.id, { systemShown: info.systemShown })
-      if (!info.systemShown) setToast(push)
     },
     onNavigate: () => undefined,
   }), [])
-
-  useEffect(() => {
-    if (!toast || toast.priority === 'Urgent') return
-    const timer = window.setTimeout(() => setToast(null), 8_000)
-    return () => window.clearTimeout(timer)
-  }, [toast])
 
   async function openItem(item: AppNotification) {
     try {
@@ -472,16 +462,9 @@ function NotificationMenu({ role, onNavigate }: { role: ConstructionRole; onNavi
     } catch (cause) { setError(errorMessage(cause)) }
   }
 
-  function openToast() {
-    const url = toast?.url
-    setToast(null)
-    if (url && isSafeAppPath(url)) onNavigate(url)
-  }
-
   return <div className="notification-menu">
     <button className="notification-trigger" aria-label={unreadCount ? `Notifications, ${unreadCount} unread` : 'Notifications'} aria-expanded={open} onClick={() => { if (!open) setRefresh(value => value + 1); setOpen(value => !value) }}><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 20h4"/></svg>{Boolean(unreadCount) && <b>{unreadCount > 99 ? '99+' : unreadCount}</b>}</button>
     {open && <section className="notification-popover" role="dialog" aria-modal="false" aria-label="Notifications"><header><h2>Notifications</h2>{Boolean(unreadCount) && <button onClick={() => void readAll()}>Mark all read</button>}</header>{loading ? <div className="notification-state">Loading…</div> : error ? <div className="notification-state error"><span>{error}</span><button onClick={() => { setLoading(true); setRefresh(value => value + 1) }}>Try again</button></div> : items.length ? <div className="notification-list">{items.map(item => <button className={`${item.isRead ? '' : 'unread'}${item.isResolved ? ' resolved' : ''}`} key={item.id} onClick={() => void openItem(item)}><span><b>{item.title}</b>{item.projectName && <small>{item.projectName}</small>}</span><span className="notice-tags">{noticeTag(item)}<small>{categoryLabel(item.category)}</small></span><p>{notificationMessage(item)}</p><time dateTime={item.createdAt}>{formatNoticeTime(item.createdAt)}</time></button>)}</div> : <div className="notification-state">No notifications</div>}<footer><button onClick={() => { setOpen(false); onNavigate('/notifications') }}>All notifications and settings</button></footer></section>}
-    {toast && <div className={`notice-toast${toast.priority === 'Urgent' ? ' urgent' : ''}`} role="status" aria-live="polite"><strong>{toast.title}</strong><p>{toast.body}</p><div><button onClick={openToast}>Open</button><button onClick={() => setToast(null)}>Dismiss</button></div></div>}
   </div>
 }
 

@@ -58,6 +58,21 @@ export class InAppNotificationService implements IInAppNotificationService {
         resolutionId: inAppNotificationResolutionReceipts.id,
         resolvedAt: inAppNotificationResolutionReceipts.resolvedAt,
         openedAt: inAppNotificationInteractions.occurredAt,
+        // The best outcome across the person's devices for this notice.
+        pushStatus: sql<string | null>`(
+          SELECT CASE
+              WHEN bool_or(d."Status" = 'Delivered') THEN 'Delivered'
+              WHEN bool_or(d."Status" IN ('Queued', 'Sending', 'Retrying')) THEN 'Sending'
+              WHEN bool_or(d."Status" = 'Accepted') THEN 'Sent'
+              WHEN bool_or(d."Status" = 'Unconfirmed') THEN 'Unconfirmed'
+              WHEN bool_or(d."Status" IN ('Failed', 'Expired')) THEN 'Failed'
+              WHEN bool_or(d."Status" = 'Skipped') THEN 'Skipped'
+          END
+          FROM "PushDeliveries" d WHERE d."InAppNotificationId" = ${inAppNotifications.id})`,
+        pushDeliveredAt: sql<string | null>`(
+          SELECT max(d."DeliveredAt")::text FROM "PushDeliveries" d WHERE d."InAppNotificationId" = ${inAppNotifications.id})`,
+        pushSkipReason: sql<string | null>`(
+          SELECT min(d."SkipReason") FROM "PushDeliveries" d WHERE d."InAppNotificationId" = ${inAppNotifications.id})`,
       })
       .from(inAppNotifications)
       .leftJoin(inAppNotificationResolutionReceipts,
@@ -73,7 +88,7 @@ export class InAppNotificationService implements IInAppNotificationService {
       .limit(pagination.pageSize)
 
     return createPaginatedResult({
-      items: rows.map(({ notification: item, projectName, readReceiptId, readAt, resolutionId, resolvedAt, openedAt }) => {
+      items: rows.map(({ notification: item, projectName, readReceiptId, readAt, resolutionId, resolvedAt, openedAt, pushStatus, pushDeliveredAt, pushSkipReason }) => {
         const isResolved = resolutionId !== null
         return {
           id: item.id,
@@ -95,6 +110,9 @@ export class InAppNotificationService implements IInAppNotificationService {
           resolvedAt: isResolved ? resolvedAt : null,
           isActionRequired: !isResolved && (ActionKinds as readonly string[]).includes(item.kind),
           openedAt: openedAt ?? null,
+          pushStatus: pushStatus ?? null,
+          pushDeliveredAt: pushDeliveredAt ? new Date(pushDeliveredAt) : null,
+          pushSkipReason: pushStatus === 'Skipped' ? pushSkipReason ?? null : null,
         }
       }),
       totalCount: total,

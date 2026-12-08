@@ -36,7 +36,12 @@ export interface TaskReconcileResult {
   usersFailed: number
   created: number
   resolved: number
+  /** The last person checked when the time ran out, or 0 after everyone was checked. The next run starts after them. */
+  nextCursor: number
 }
+
+/** People checked at the same time. Kept below the database pool size (5). */
+const Concurrency = 3
 
 interface PendingNotice { item: NewNotification; pushable: boolean; priority: NotificationPriority }
 
@@ -58,7 +63,7 @@ export class TaskNotificationReconciler {
     private readonly options: PushNotificationOptions,
   ) {}
 
-  async reconcileAllAsync(baselineAt: Date, deadline: number, now = new Date()): Promise<TaskReconcileResult> {
+  async reconcileAllAsync(baselineAt: Date, deadline: number, startAfterUserId = 0, now = new Date()): Promise<TaskReconcileResult> {
     const activeUsers: ActiveUser[] = (await this.db
       .select({ id: users.id, role: roles.roleName })
       .from(users)
@@ -66,22 +71,40 @@ export class TaskNotificationReconciler {
       .where(eq(users.isActive, true))
       .orderBy(asc(users.id)))
 
-    const result: TaskReconcileResult = { usersChecked: 0, usersFailed: 0, created: 0, resolved: 0 }
+    // Start after the person the last run stopped at, so a run that runs out of time never leaves the same
+    // people out every time.
+    const ordered = [
+      ...activeUsers.filter(user => user.id > startAfterUserId),
+      ...activeUsers.filter(user => user.id <= startAfterUserId),
+    ]
+    const result: TaskReconcileResult = { usersChecked: 0, usersFailed: 0, created: 0, resolved: 0, nextCursor: 0 }
     const tasksByUser = new Map<number, MyTaskResponseDto[]>()
-    for (const user of activeUsers) {
-      if (Date.now() > deadline) break
-      try {
-        const tasks = (await this.myTasks.getMyTasksAsync(user.id, null, null, false)).items
-        tasksByUser.set(user.id, tasks)
-        const counts = await this.reconcileUserAsync(user, tasks, baselineAt, now)
-        result.created += counts.created
-        result.resolved += counts.resolved
-        result.usersChecked += 1
-      } catch (error) {
-        // One person's failure must not stop everyone else's notices.
-        result.usersFailed += 1
-        logger.warning('Task notices could not be updated for one user.', { userId: user.id }, error)
-      }
+    let index = 0
+    let lastChecked = 0
+    while (index < ordered.length && Date.now() < deadline) {
+      const batch = ordered.slice(index, index + Concurrency)
+      index += batch.length
+      await Promise.all(batch.map(async user => {
+        try {
+          const tasks = (await this.myTasks.getMyTasksAsync(user.id, null, null, false)).items
+          tasksByUser.set(user.id, tasks)
+          const counts = await this.reconcileUserAsync(user, tasks, baselineAt, now)
+          result.created += counts.created
+          result.resolved += counts.resolved
+          result.usersChecked += 1
+        } catch (error) {
+          // One person's failure must not stop everyone else's notices.
+          result.usersFailed += 1
+          logger.warning('Task notices could not be updated for one user.', { userId: user.id }, error)
+        }
+      }))
+      lastChecked = batch[batch.length - 1]!.id
+    }
+    result.nextCursor = index >= ordered.length ? 0 : lastChecked
+    if (index < ordered.length) {
+      logger.warning('Ran out of time before every user was checked; the next run continues from here.', {
+        checked: index, total: ordered.length,
+      })
     }
 
     if (this.options.escalationAfterHours > 0) {

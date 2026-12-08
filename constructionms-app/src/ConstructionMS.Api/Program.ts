@@ -129,8 +129,11 @@ export class ServiceScope {
       this.db,
       new TaskNotificationReconciler(this.db, this.myTasksService, this.notificationWriter, pushNotificationOptions()),
       new WorkflowEventNotifier(this.db, this.notificationWriter),
-      new PushDeliveryProcessor(this.db, pushSender(), pushNotificationOptions()),
+      this.pushDeliveryProcessor,
       pushNotificationOptions()))
+  }
+  get pushDeliveryProcessor() {
+    return this.once('pushDeliveries', () => new PushDeliveryProcessor(this.db, pushSender(), pushNotificationOptions()))
   }
   get pushSubscriptionService() {
     return this.once('pushSubscriptions', () => new PushSubscriptionService(

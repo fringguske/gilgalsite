@@ -23,6 +23,33 @@ function message(cause: unknown): string {
   return cause instanceof ApiError || cause instanceof Error ? cause.message : 'Something went wrong. Try again.'
 }
 
+const skipReasons: Record<string, string> = {
+  CategoryOff: 'Not sent to your devices: that category is turned off',
+  Batched: 'Not sent to your devices: too many at once',
+  TaskDone: 'Not sent: it was already done',
+  Stale: 'Not sent: too late to be useful',
+  DeviceOff: 'Not sent: the device was removed',
+  DeviceReassigned: 'Not sent: the device now belongs to someone else',
+  RecipientInactive: 'Not sent: the account is not active',
+  AttemptsUsed: 'Could not be sent to your devices',
+}
+
+/** What happened to the phone notification for this notice. */
+function DeliveryLine({ item }: { item: AppNotification }) {
+  let text: string | null = null
+  switch (item.pushStatus) {
+    case 'Delivered': text = `Reached your device${item.pushDeliveredAt ? ` ${formatNoticeTime(item.pushDeliveredAt)}` : ''}`; break
+    case 'Sent': text = 'Sent, waiting for your device to confirm'; break
+    case 'Sending': text = 'Sending to your device'; break
+    case 'Unconfirmed': text = 'Sent several times, but your device did not confirm it'; break
+    case 'Failed': text = 'Could not be sent to your device'; break
+    case 'Skipped': text = skipReasons[item.pushSkipReason ?? ''] ?? 'Not sent to your devices'; break
+    default: text = null
+  }
+  if (!text) return null
+  return <small className={`notice-delivery ${(item.pushStatus ?? '').toLowerCase()}`}>{text}</small>
+}
+
 function NoticeState({ item }: { item: AppNotification }) {
   if (item.isResolved) return <em className="notice-state done">Done</em>
   if (item.isActionRequired) return <em className={`notice-state ${item.priority === 'Urgent' ? 'urgent' : 'action'}`}>{priorityLabel(item)}</em>
@@ -104,6 +131,7 @@ function NotificationHistory({ currentUser }: { currentUser: CurrentUser }) {
         </div>
         <strong>{item.title}</strong>
         <p>{item.message}</p>
+        <DeliveryLine item={item}/>
         <div className="notice-actions">
           <button onClick={() => void open(item)}>{item.isResolved ? 'View' : item.isActionRequired ? 'Open task' : 'Open'}</button>
           {!item.isRead && <button className="notices-link" onClick={() => void markRead(item)}>Mark read</button>}
@@ -115,24 +143,12 @@ function NotificationHistory({ currentUser }: { currentUser: CurrentUser }) {
   </section>
 }
 
-function InstallHelp({ isIos, standalone }: { isIos: boolean; standalone: boolean }) {
+function InstallButton({ standalone }: { standalone: boolean }) {
   const [canInstall, setCanInstall] = useState(installPromptAvailable())
   useEffect(() => subscribeToInstallPrompt(setCanInstall), [])
   if (standalone) return <p className="notices-note">Gilgal Site is installed on this device.</p>
-  return <div className="notices-install">
-    {canInstall && <button onClick={() => void promptInstall()}>Install Gilgal Site</button>}
-    <details open={isIos}>
-      <summary>How to install</summary>
-      <dl>
-        <dt>iPhone or iPad (Safari)</dt>
-        <dd>Tap the Share button, then <b>Add to Home Screen</b>. Open Gilgal Site from the new icon, sign in, then turn notifications on here. iPhone needs iOS 16.4 or later.</dd>
-        <dt>Android (Chrome)</dt>
-        <dd>Tap the menu (three dots), then <b>Install app</b> or <b>Add to Home screen</b>. Notifications also work in the browser without installing.</dd>
-        <dt>Computer (Chrome or Edge)</dt>
-        <dd>Click the install icon at the right of the address bar, or open the menu and choose <b>Install Gilgal Site</b>.</dd>
-      </dl>
-    </details>
-  </div>
+  if (!canInstall) return null
+  return <div className="notices-install"><button onClick={() => void promptInstall()}>Install Gilgal Site</button></div>
 }
 
 function NotificationSettings({ currentUser }: { currentUser: CurrentUser }) {
@@ -181,9 +197,9 @@ function NotificationSettings({ currentUser }: { currentUser: CurrentUser }) {
   const sendTest = () => run('test', async () => {
     const result = await notificationsApi.sendTest()
     if (result.devices === 0) setNote('Test saved in the bell. No device has notifications turned on yet.')
-    else if (result.delivery.accepted > 0) setNote(`Test sent to ${result.delivery.accepted} device${result.delivery.accepted === 1 ? '' : 's'}. It should appear in a few seconds.`)
+    else if (result.delivery.accepted > 0) setNote(`Test sent to ${result.delivery.accepted} device${result.delivery.accepted === 1 ? '' : 's'}. It should appear in a few seconds; the history shows when each device confirms it.`)
     else if (result.delivery.expired > 0) setNote('A device no longer accepts notifications and was removed. Turn notifications on again on that device.')
-    else setNote('The test could not be sent right now. It will be retried.')
+    else setNote('The test could not be sent right now. It will be tried again automatically.')
   })
   const removeDevice = (device: PushDevice) => run(`remove-${device.id}`, async () => {
     if (device.endpointHash === thisDeviceHash) await disablePush()
@@ -223,8 +239,7 @@ function NotificationSettings({ currentUser }: { currentUser: CurrentUser }) {
         {thisDevice && <button disabled={busy !== null} onClick={() => void turnOff()}>{busy === 'off' ? 'Turning off…' : 'Turn off on this device'}</button>}
         <button disabled={busy !== null} onClick={() => void sendTest()}>{busy === 'test' ? 'Sending…' : 'Send test notification'}</button>
       </div>
-      <p className="notices-note">Work you need to do always shows in the bell and in My work, even with notifications off. Phone notifications show a short title only; open the app to see amounts and details.</p>
-      <InstallHelp isIos={support.isIos} standalone={support.standalone}/>
+      <InstallButton standalone={support.standalone}/>
     </div>
 
     <div className="notices-block">
@@ -232,7 +247,7 @@ function NotificationSettings({ currentUser }: { currentUser: CurrentUser }) {
       {devices.length === 0 ? <p className="notices-note">None yet.</p> : <ul className="notices-devices">
         {devices.map(device => <li key={device.id}>
           <div><strong>{device.deviceLabel}{device.endpointHash === thisDeviceHash ? ' (this device)' : ''}</strong>
-            <small>Added {formatNoticeTime(device.createdAt)}{device.lastSuccessAt ? ` · last sent ${formatNoticeTime(device.lastSuccessAt)}` : ''}</small></div>
+            <small>Added {formatNoticeTime(device.createdAt)}{device.lastReceiptAt ? ` · last confirmed ${formatNoticeTime(device.lastReceiptAt)}` : device.lastSuccessAt ? ` · last sent ${formatNoticeTime(device.lastSuccessAt)}` : ''}</small></div>
           <button disabled={busy !== null} onClick={() => void removeDevice(device)}>Remove</button>
         </li>)}
       </ul>}
@@ -262,7 +277,6 @@ function NotificationSettings({ currentUser }: { currentUser: CurrentUser }) {
         <button disabled={!sound.enabled} onClick={() => void previewSound(false, sound.volume)}>Play normal</button>
         <button disabled={!sound.enabled} onClick={() => void previewSound(true, sound.volume)}>Play urgent</button>
       </div>
-      <p className="notices-note">This sound only plays while Gilgal Site is open in front of you. When it is closed, your phone uses its own notification sound, volume and Do Not Disturb settings.</p>
     </div>
   </section>
 }

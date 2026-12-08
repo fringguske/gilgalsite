@@ -24,6 +24,10 @@ export interface PushNotificationOptions {
   maxPushesPerUserPerRun: number
   /** A queued push older than this is not sent; the bell still shows it. */
   pushMaxAgeHours: number
+  /** Minutes to wait for the phone to confirm a push before sending it again. */
+  resendAfterMinutes: number
+  /** How many times an unconfirmed push is sent again before it is marked "not confirmed". */
+  maxResends: number
   extraPushHosts: string[]
 }
 
@@ -45,7 +49,8 @@ export const PushNotificationOptions = Object.freeze({
   /**
    * Env: NEXT_PUBLIC_VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT (mailto: or https: address),
    * NOTIFY_ESCALATION_AFTER_HOURS, NOTIFY_ESCALATION_ROLE, NOTIFY_REMINDER_REPEAT_HOURS, NOTIFY_MAX_REMINDERS,
-   * NOTIFY_MAX_PUSHES_PER_RUN, NOTIFY_PUSH_MAX_AGE_HOURS, PUSH_ALLOWED_HOSTS.
+   * NOTIFY_MAX_PUSHES_PER_RUN, NOTIFY_PUSH_MAX_AGE_HOURS, NOTIFY_RESEND_AFTER_MINUTES, NOTIFY_MAX_RESENDS,
+   * PUSH_ALLOWED_HOSTS.
    */
   fromEnvironment(env: NodeJS.ProcessEnv = process.env): PushNotificationOptions {
     const publicKey = clean(env.NEXT_PUBLIC_VAPID_PUBLIC_KEY)
@@ -68,8 +73,10 @@ export const PushNotificationOptions = Object.freeze({
       escalationRole: clean(env.NOTIFY_ESCALATION_ROLE) ?? 'CEO',
       reminderRepeatHours: readInt(env, 'NOTIFY_REMINDER_REPEAT_HOURS', 0, 0, 720),
       maxReminders: readInt(env, 'NOTIFY_MAX_REMINDERS', 3, 1, 20),
-      maxPushesPerUserPerRun: readInt(env, 'NOTIFY_MAX_PUSHES_PER_RUN', 3, 1, 50),
-      pushMaxAgeHours: readInt(env, 'NOTIFY_PUSH_MAX_AGE_HOURS', 12, 1, 168),
+      maxPushesPerUserPerRun: readInt(env, 'NOTIFY_MAX_PUSHES_PER_RUN', 10, 1, 50),
+      pushMaxAgeHours: readInt(env, 'NOTIFY_PUSH_MAX_AGE_HOURS', 24, 1, 168),
+      resendAfterMinutes: readInt(env, 'NOTIFY_RESEND_AFTER_MINUTES', 10, 2, 720),
+      maxResends: readInt(env, 'NOTIFY_MAX_RESENDS', 3, 0, 10),
       extraPushHosts: parseExtraPushHosts(env.PUSH_ALLOWED_HOSTS),
     }
   },

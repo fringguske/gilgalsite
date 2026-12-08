@@ -1,9 +1,11 @@
 /* Gilgal Site service worker.
  *
- * It only shows push notifications and opens the right page when one is tapped. It has no fetch handler and
- * keeps no caches, so pages, API responses and financial records are never stored by it.
+ * It only shows push notifications, tells the server each one arrived, and opens the right page when one is
+ * tapped. It has no fetch handler and keeps no caches, so pages, API responses and financial records are never
+ * stored by it. The only thing it stores is the ids of notices it already showed, so a re-sent push is not shown
+ * twice.
  */
-const SW_VERSION = '2026-12-07.1'
+const SW_VERSION = '2026-12-08.1'
 const ORIGIN = self.location.origin
 const APP_PATHS = new Set([
   '/', '/tasks', '/notifications', '/projects', '/requisitions', '/sourcing', '/purchase-orders', '/access',
@@ -47,8 +49,11 @@ function readPayload(event) {
   try { raw = event.data.json() } catch { return null }
   if (!raw || typeof raw !== 'object' || raw.v !== 1) return null
   const id = Number(raw.id)
+  const did = Number(raw.did)
   return {
     id: Number.isSafeInteger(id) && id > 0 ? id : null,
+    did: Number.isSafeInteger(did) && did > 0 ? did : null,
+    rt: typeof raw.rt === 'string' && /^[A-Za-z0-9_-]{32}$/.test(raw.rt) ? raw.rt : null,
     title: text(raw.title, 120, 'Gilgal Site'),
     body: text(raw.body, 200, 'Open Gilgal Site for details.'),
     url: safePath(raw.url),
@@ -63,10 +68,61 @@ function readPayload(event) {
   }
 }
 
-/** Apple requires every push to show a notification, so the foreground hand-off is skipped there. */
-function mustAlwaysShow() {
-  const ua = self.navigator.userAgent || ''
-  return /iPhone|iPad|Macintosh/.test(ua) && /Safari\//.test(ua) && !/Chrome\/|Chromium\/|Edg\/|Firefox\//.test(ua)
+// --- Notices already shown (so a push sent again after a lost receipt is not shown twice) -------------------
+function openShownStore() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open('gilgal-push', 1)
+    request.onupgradeneeded = () => request.result.createObjectStore('shown')
+    request.onsuccess = () => resolve(request.result)
+    request.onerror = () => reject(request.error)
+  })
+}
+
+async function alreadyShown(id) {
+  if (!id) return false
+  try {
+    const db = await openShownStore()
+    return await new Promise(resolve => {
+      const request = db.transaction('shown').objectStore('shown').get(id)
+      request.onsuccess = () => resolve(request.result !== undefined)
+      request.onerror = () => resolve(false)
+    })
+  } catch { return false }
+}
+
+async function rememberShown(id) {
+  if (!id) return
+  try {
+    const db = await openShownStore()
+    await new Promise(resolve => {
+      const tx = db.transaction('shown', 'readwrite')
+      const store = tx.objectStore('shown')
+      store.put(Date.now(), id)
+      // Keep the most recent few hundred.
+      const keys = store.getAllKeys()
+      keys.onsuccess = () => { const all = keys.result; for (const key of all.slice(0, Math.max(0, all.length - 300))) store.delete(key) }
+      tx.oncomplete = () => resolve()
+      tx.onerror = () => resolve()
+    })
+  } catch { /* not fatal */ }
+}
+
+/** Tell the server this push reached the device. It works without a session; the code in the push proves it. */
+async function sendReceipt(payload) {
+  if (!payload.did || !payload.rt) return
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      const response = await fetch('/api/v1/push-receipts', {
+        method: 'POST',
+        credentials: 'omit',
+        keepalive: true,
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ deliveryId: payload.did, token: payload.rt }),
+      })
+      if (response.ok || (response.status >= 400 && response.status < 500 && response.status !== 429)) return
+    } catch { /* offline for a moment */ }
+    await new Promise(resolve => setTimeout(resolve, 2000 * (attempt + 1)))
+  }
 }
 
 self.addEventListener('push', event => {
@@ -78,34 +134,37 @@ self.addEventListener('push', event => {
       return
     }
 
-    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
-    const focused = windows.find(client => client.focused && client.visibilityState === 'visible')
-    const alwaysShow = mustAlwaysShow()
-    for (const client of windows) {
-      // Open tabs refresh the bell; the focused tab shows a small banner and plays the in-app sound.
-      client.postMessage({ type: 'gilgal-push', payload, systemShown: alwaysShow || !focused, focused: client === focused })
-    }
-    if (focused && !alwaysShow) return
-
+    // Always show the notification, also when the app is open: phones (iPhone especially) stop delivering
+    // pushes to a site that receives them without showing anything.
+    // A push sent again (because the first receipt was lost) quietly replaces the notice already in the tray
+    // instead of alerting a second time.
+    const repeat = await alreadyShown(payload.id)
     const options = {
       body: payload.body,
       icon: '/icons/icon-192.png',
       badge: '/icons/badge-96.png',
       tag: payload.tag,
-      renotify: payload.renotify,
+      renotify: repeat ? false : payload.renotify,
       requireInteraction: payload.requireInteraction,
       silent: false,
       timestamp: Date.now(),
       data: { url: payload.url, id: payload.id },
       actions: [{ action: 'open', title: payload.action }],
     }
-    if (payload.vibrate && payload.vibrate.length) options.vibrate = payload.vibrate
+    if (!repeat && payload.vibrate && payload.vibrate.length) options.vibrate = payload.vibrate
     try {
       await self.registration.showNotification(payload.title, options)
     } catch {
       // Older browsers reject unknown options (actions, renotify without tag). Fall back to the basics.
       await self.registration.showNotification(payload.title, { body: payload.body, icon: '/icons/icon-192.png', tag: payload.tag, data: options.data })
     }
+    if (!repeat) await rememberShown(payload.id)
+
+    // Open tabs refresh the bell straight away.
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+    for (const client of windows) client.postMessage({ type: 'gilgal-push', payload, systemShown: true, focused: client.focused === true })
+
+    await sendReceipt(payload)
   })())
 })
 

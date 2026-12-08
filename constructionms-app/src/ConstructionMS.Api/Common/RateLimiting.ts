@@ -9,6 +9,7 @@ export type RateLimitPolicyName =
   | 'push-device'
   | 'push-test'
   | 'notification-interaction'
+  | 'push-receipt'
 
 interface Policy {
   permitLimit: number
@@ -50,6 +51,12 @@ const policies: Record<RateLimitPolicyName, Policy> = {
     permitLimit: 3,
     windowMs: 5 * 60_000,
     partitionKey: context => context.user?.findFirstValue(ClaimTypes.NameIdentifier) ?? context.remoteIpAddress,
+  },
+  // Phones confirming pushes; several people can share one office network address.
+  'push-receipt': {
+    permitLimit: 600,
+    windowMs: 60_000,
+    partitionKey: context => context.remoteIpAddress,
   },
   'notification-interaction': {
     permitLimit: 120,

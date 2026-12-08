@@ -10,7 +10,7 @@ import {
 import { describeDevice, validatePushSubscription } from '@/ConstructionMS.Application/Notifications/PushSubscriptionValidation'
 import type { AppDbContext, DbExecutor } from '../../Data/AppDbContext'
 import { pushSubscriptions, userNotificationPreferences, users } from '../../Data/schema'
-import type { DeliveryRunResult } from './PushDeliveryProcessor'
+import { emptyDeliveryResult, type DeliveryRunResult } from './PushDeliveryProcessor'
 import type { NotificationDispatcher } from './NotificationDispatcher'
 import type { NotificationWriter } from './NotificationWriter'
 
@@ -30,6 +30,8 @@ export interface PushDeviceDto {
   lastSeenAt: Date
   lastSuccessAt: Date | null
   lastFailureAt: Date | null
+  /** When this device last confirmed that a notification reached it. */
+  lastReceiptAt: Date | null
   failureCount: number
 }
 
@@ -85,6 +87,7 @@ export class PushSubscriptionService {
       lastSeenAt: row.lastSeenAt,
       lastSuccessAt: row.lastSuccessAt,
       lastFailureAt: row.lastFailureAt,
+      lastReceiptAt: row.lastReceiptAt,
       failureCount: row.failureCount,
     }))
   }
@@ -255,7 +258,7 @@ export class PushSubscriptionService {
     await this.auditAsync(this.db, 'TestRequested', userId, null, { devices: devices.length })
     const delivery = created && created.queuedDeliveries > 0
       ? await this.dispatcher().deliverNowAsync(created.id)
-      : { attempted: 0, accepted: 0, retrying: 0, failed: 0, expired: 0, skipped: 0 }
+      : emptyDeliveryResult()
     return { devices: devices.length, delivery }
   }
 

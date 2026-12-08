@@ -484,6 +484,7 @@ export const pushSubscriptions = pgTable("PushSubscriptions", {
 	isActive: boolean("IsActive").notNull().default(true),
 	deactivatedAt: timestamp("DeactivatedAt", { withTimezone: true, mode: 'date' }),
 	deactivationReason: varchar("DeactivationReason", { length: 40 }),
+	lastReceiptAt: timestamp("LastReceiptAt", { withTimezone: true, mode: 'date' }),
 });
 
 export const pushDeliveries = pgTable("PushDeliveries", {
@@ -500,6 +501,8 @@ export const pushDeliveries = pgTable("PushDeliveries", {
 	queuedAt: timestamp("QueuedAt", { withTimezone: true, mode: 'date' }).notNull(),
 	acceptedAt: timestamp("AcceptedAt", { withTimezone: true, mode: 'date' }),
 	completedAt: timestamp("CompletedAt", { withTimezone: true, mode: 'date' }),
+	deliveredAt: timestamp("DeliveredAt", { withTimezone: true, mode: 'date' }),
+	resendCount: integer("ResendCount").notNull().default(0),
 });
 
 export const inAppNotificationInteractions = pgTable("InAppNotificationInteractions", {

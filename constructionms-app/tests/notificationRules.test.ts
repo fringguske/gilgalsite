@@ -77,8 +77,9 @@ test('display and transport options per priority; nothing is silent', () => {
   assert.equal(displayOptionsFor('Informational').vibrate, null)
   assert.ok((displayOptionsFor('ActionRequired').vibrate ?? []).length > 0)
   assert.equal(pushTransportFor('Urgent').urgency, 'high')
-  assert.equal(pushTransportFor('ActionRequired').urgency, 'normal')
-  assert.equal(pushTransportFor('Informational').urgency, 'low')
+  assert.equal(pushTransportFor('ActionRequired').urgency, 'high', 'work to do must wake a sleeping phone')
+  assert.equal(pushTransportFor('Informational').urgency, 'normal')
+  assert.ok(pushTransportFor('Urgent').ttlSeconds >= 12 * 3600)
 })
 
 test('categories come from the task type', () => {

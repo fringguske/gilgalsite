@@ -13,6 +13,7 @@ import type {
 import type { PushSubscriptionService } from '@/ConstructionMS.Infrastructure/Services/Notifications/PushSubscriptionService'
 import { ApiResponse } from '../Common/ApiResponse'
 import { ControllerBase, type ActionResult, type ControllerMetadata } from '../Common/ControllerBase'
+import { schedulePushQueueRun } from '../Workers/NotificationTrigger'
 
 /**
  * The signed-in person's notifications, devices and settings. Every action works on the session's own user;
@@ -38,6 +39,8 @@ export class NotificationsControllerImpl extends ControllerBase {
     const body: NotificationCountResponseDto = {
       unreadCount: await this.notifications.getUnreadCountAsync(this.currentUserId()),
     }
+    // The bell asks every minute while the app is open; use that to send pushes that are due again.
+    schedulePushQueueRun()
     return this.ok(ApiResponse.ok(body))
   }
 

@@ -12,7 +12,9 @@ import { NotificationWriter, type NewNotification } from '../src/ConstructionMS.
 import { PushDeliveryProcessor } from '../src/ConstructionMS.Infrastructure/Services/Notifications/PushDeliveryProcessor'
 import type { IPushSender, PushSendResult } from '../src/ConstructionMS.Infrastructure/Services/Notifications/PushSender'
 import { endpointHash } from '../src/ConstructionMS.Infrastructure/Services/Notifications/PushSubscriptionService'
+import { isValidPushReceipt, pushReceiptToken } from '../src/ConstructionMS.Infrastructure/Services/Notifications/PushReceiptToken'
 
+process.env.AUTH_SECRET ??= 'test-only-secret-0123456789abcdef0123456789'
 const databaseUrl = process.env.TEST_DATABASE_URL
 const skip = databaseUrl ? false : 'TEST_DATABASE_URL is not set'
 
@@ -70,8 +72,24 @@ async function delivery(notificationId: number) {
   return row
 }
 
-async function processOnly(sender: IPushSender, notificationId: number) {
-  return await new PushDeliveryProcessor(db, sender, options).processDueAsync(Date.now() + 10_000, notificationId)
+/** A short budget leaves no time for on-the-spot retries; a long one allows them. */
+async function processOnly(sender: IPushSender, notificationId: number, budgetMs = 10_000) {
+  return await new PushDeliveryProcessor(db, sender, options).processDueAsync(Date.now() + budgetMs, notificationId)
+}
+
+/** The whole queue (re-sends included), as the scheduled runs do it. */
+async function processQueue(sender: IPushSender) {
+  return await new PushDeliveryProcessor(db, sender, options).processDueAsync(Date.now() + 10_000)
+}
+
+async function endpointOf(deviceId: number): Promise<string> {
+  const [row] = await db.execute<{ Endpoint: string }>(sql`SELECT "Endpoint" FROM "PushSubscriptions" WHERE "Id" = ${deviceId}`)
+  return row!.Endpoint
+}
+
+async function deliveryId(notificationId: number): Promise<number> {
+  const [row] = await db.execute<{ Id: number }>(sql`SELECT "Id" FROM "PushDeliveries" WHERE "InAppNotificationId" = ${notificationId}`)
+  return Number(row!.Id)
 }
 
 before(() => {
@@ -113,6 +131,20 @@ test('the database refuses a push to another person\'s device', { skip }, async 
   await assert.rejects(db.execute(sql`
     INSERT INTO "PushDeliveries" ("InAppNotificationId", "PushSubscriptionId", "Status", "NextAttemptAt", "QueuedAt")
     VALUES (${created!.id}, ${strangerDevice}, 'Queued', now(), now())`))
+})
+
+test('a brief hiccup is retried on the spot and recorded', { skip }, async () => {
+  const user = await createUser('quick')
+  await createDevice(user)
+  const created = await writer.createAsync(notice(user, 'quick'), 'send')
+  const sender = new ScriptedSender([{ statusCode: null, retryAfter: null, error: 'Push service could not be reached (ECONNRESET).' }])
+  assert.equal((await processOnly(sender, created!.id, 60_000)).accepted, 1)
+  assert.equal(sender.calls.length, 2)
+  const done = await delivery(created!.id)
+  assert.equal(done?.Status, 'Accepted')
+  assert.equal(done?.AttemptCount, 2)
+  const attempts = await db.execute<{ Outcome: string }>(sql`SELECT a."Outcome" FROM "PushDeliveryAttempts" a JOIN "PushDeliveries" d ON d."Id" = a."PushDeliveryId" WHERE d."InAppNotificationId" = ${created!.id} ORDER BY a."Id"`)
+  assert.deepEqual(attempts.map(row => row.Outcome), ['Retry', 'Accepted'])
 })
 
 test('temporary failures back off and retry; success after a retry is recorded', { skip }, async () => {
@@ -231,4 +263,85 @@ test('with push off, notifications are still stored for the bell but nothing is 
   assert.ok(created)
   assert.equal(created.queuedDeliveries, 0)
   assert.equal(await delivery(created.id), undefined)
+})
+
+test('the phone confirms a push with its receipt code; the push is then Delivered', { skip }, async () => {
+  const user = await createUser('receipt')
+  const device = await createDevice(user)
+  const created = await writer.createAsync(notice(user, 'receipt'), 'send')
+  assert.equal((await processOnly(new ScriptedSender([]), created!.id)).accepted, 1)
+  const id = await deliveryId(created!.id)
+  assert.equal(isValidPushReceipt(id, pushReceiptToken(id)), true)
+  assert.equal(isValidPushReceipt(id, pushReceiptToken(id + 1)), false, 'a code only fits its own push')
+  const processor = new PushDeliveryProcessor(db, new ScriptedSender([]), options)
+  assert.equal(await processor.recordReceiptAsync(id), true)
+  assert.equal(await processor.recordReceiptAsync(id), true, 'a repeated receipt is harmless')
+  const row = await delivery(created!.id)
+  assert.equal(row?.Status, 'Delivered')
+  const [subscription] = await db.execute<{ LastReceiptAt: Date | null }>(sql`SELECT "LastReceiptAt" FROM "PushSubscriptions" WHERE "Id" = ${device}`)
+  assert.ok(subscription?.LastReceiptAt)
+  assert.equal(await processor.recordReceiptAsync(999_999_999), false)
+})
+
+test('a receipt that arrives before the push service replies is not overwritten', { skip }, async () => {
+  const user = await createUser('race')
+  await createDevice(user)
+  const created = await writer.createAsync(notice(user, 'race'), 'send')
+  const id = await deliveryId(created!.id)
+  // The phone answers while the server is still waiting for the push service's reply.
+  const racing: IPushSender = {
+    sendAsync: async () => {
+      await new PushDeliveryProcessor(db, new ScriptedSender([]), options).recordReceiptAsync(id)
+      return { statusCode: 201, retryAfter: null, error: null }
+    },
+  }
+  await processOnly(racing, created!.id)
+  assert.equal((await delivery(created!.id))?.Status, 'Delivered')
+})
+
+test('a push the phone never confirmed is sent again, then marked not confirmed', { skip }, async () => {
+  const user = await createUser('resend')
+  const device = await createDevice(user)
+  // The device has confirmed pushes before, so it is known to send receipts.
+  await db.execute(sql`UPDATE "PushSubscriptions" SET "LastReceiptAt" = now() - interval '1 day' WHERE "Id" = ${device}`)
+  const created = await writer.createAsync(notice(user, 'resend'), 'send')
+  const sender = new ScriptedSender([])
+  await processOnly(sender, created!.id)
+  for (let round = 1; round <= options.maxResends; round += 1) {
+    await db.execute(sql`UPDATE "PushDeliveries" SET "AcceptedAt" = now() - interval '1 hour' WHERE "InAppNotificationId" = ${created!.id}`)
+    const result = await processQueue(sender)
+    assert.ok(result.resent >= 1, `round ${round} re-sent`)
+    const row = await delivery(created!.id)
+    assert.equal(row?.Status, 'Accepted')
+  }
+  const endpoint = await endpointOf(device)
+  const sendsHere = () => sender.calls.filter(call => call === endpoint).length
+  assert.equal(sendsHere(), 1 + options.maxResends)
+  await db.execute(sql`UPDATE "PushDeliveries" SET "AcceptedAt" = now() - interval '1 hour' WHERE "InAppNotificationId" = ${created!.id}`)
+  assert.ok((await processQueue(sender)).unconfirmed >= 1)
+  assert.equal((await delivery(created!.id))?.Status, 'Unconfirmed')
+  assert.equal(sendsHere(), 1 + options.maxResends, 'no more sends after giving up')
+})
+
+test('no re-send to a device that never confirmed anything, or for a finished task', { skip }, async () => {
+  const user = await createUser('noresend')
+  await createDevice(user)
+  const created = await writer.createAsync(notice(user, 'noresend'), 'send')
+  const sender = new ScriptedSender([])
+  await processOnly(sender, created!.id)
+  await db.execute(sql`UPDATE "PushDeliveries" SET "AcceptedAt" = now() - interval '1 hour' WHERE "InAppNotificationId" = ${created!.id}`)
+  await processQueue(sender)
+  assert.equal((await delivery(created!.id))?.Status, 'Accepted', 'older app versions cannot confirm, so they are not re-sent to')
+
+  const other = await createUser('doneresend')
+  const device = await createDevice(other)
+  await db.execute(sql`UPDATE "PushSubscriptions" SET "LastReceiptAt" = now() WHERE "Id" = ${device}`)
+  const finished = await writer.createAsync(notice(other, 'doneresend'), 'send')
+  await processOnly(sender, finished!.id)
+  await writer.resolveAsync([finished!.id], 'TaskCompleted')
+  await db.execute(sql`UPDATE "PushDeliveries" SET "AcceptedAt" = now() - interval '1 hour' WHERE "InAppNotificationId" = ${finished!.id}`)
+  const endpoint = await endpointOf(device)
+  const before = sender.calls.filter(call => call === endpoint).length
+  await processQueue(sender)
+  assert.equal(sender.calls.filter(call => call === endpoint).length, before, 'a finished task is not sent again')
 })

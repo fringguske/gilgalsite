@@ -3,13 +3,13 @@ import { sql } from 'drizzle-orm'
 import type { PushNotificationOptions } from '@/ConstructionMS.Application/Configuration/PushNotificationOptions'
 import { createLogger } from '@/ConstructionMS.Application/Common/Logger'
 import type { AppDbContext } from '../../Data/AppDbContext'
-import type { DeliveryRunResult, PushDeliveryProcessor } from './PushDeliveryProcessor'
+import { emptyDeliveryResult, type DeliveryRunResult, type PushDeliveryProcessor } from './PushDeliveryProcessor'
 import type { TaskNotificationReconciler, TaskReconcileResult } from './TaskNotificationReconciler'
 import type { WorkflowEventNotifier } from './WorkflowEventNotifier'
 
 const logger = createLogger('NotificationDispatcher')
 const LeaseMs = 55_000
-const MaxPasses = 3
+const MaxPasses = 6
 
 export interface DispatchSummary {
   ran: boolean
@@ -19,16 +19,21 @@ export interface DispatchSummary {
   deliveries: DeliveryRunResult
 }
 
-const emptyTasks = (): TaskReconcileResult => ({ usersChecked: 0, usersFailed: 0, created: 0, resolved: 0 })
-const emptyDeliveries = (): DeliveryRunResult => ({ attempted: 0, accepted: 0, retrying: 0, failed: 0, expired: 0, skipped: 0 })
+const emptyTasks = (): TaskReconcileResult => ({ usersChecked: 0, usersFailed: 0, created: 0, resolved: 0, nextCursor: 0 })
+const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
+
+function addDeliveries(into: DeliveryRunResult, from: DeliveryRunResult) {
+  for (const key of Object.keys(from) as (keyof DeliveryRunResult)[]) into[key] += from[key]
+}
 
 /**
- * Runs the whole notification pipeline once: task notices, outcome notices, then the push queue.
- * Everything it reads and writes is in the database, so it needs no long-running server: it is started after
- * a successful change (Next.js `after()`), by Vercel Cron, or by the optional Supabase pg_cron schedule.
+ * Runs the whole notification pipeline: pushes already due, outcome notices, task notices, then the pushes those
+ * created. Everything it reads and writes is in the database, so it needs no long-running server: it is started
+ * after a successful change (Next.js `after()`), by Vercel Cron, or by the optional Supabase pg_cron schedule.
  *
- * Only one run works at a time (a lease row with an expiry, safe with the Supabase transaction pooler). A
- * request that arrives while a run is busy leaves a mark, and the busy run does one more pass for it.
+ * Only one run works at a time (a lease row with an expiry, safe with the Supabase transaction pooler). A change
+ * that arrives while a run is busy waits until a pass that started after it has begun (that pass sees the change),
+ * or runs one itself when the busy run finishes, so no change is left without a pass.
  */
 export class NotificationDispatcher {
   constructor(
@@ -42,40 +47,52 @@ export class NotificationDispatcher {
   async runAsync(reason: string, budgetMs = 45_000): Promise<DispatchSummary> {
     const deadline = Date.now() + budgetMs
     const owner = randomUUID()
-    const summary: DispatchSummary = { ran: false, passes: 0, tasks: emptyTasks(), events: { events: 0, created: 0 }, deliveries: emptyDeliveries() }
+    const summary: DispatchSummary = { ran: false, passes: 0, tasks: emptyTasks(), events: { events: 0, created: 0 }, deliveries: emptyDeliveryResult() }
 
-    await this.db.execute(sql`UPDATE "NotificationDispatchState" SET "RequestedAt" = clock_timestamp() WHERE "Id" = 1`)
-    const lease = await this.db.execute<{ BaselineAt: string | Date }>(sql`
-      UPDATE "NotificationDispatchState"
-      SET "LeaseOwner" = ${owner}::uuid, "LeaseUntil" = clock_timestamp() + ${`${LeaseMs} milliseconds`}::interval,
-          "LastRunStartedAt" = clock_timestamp()
-      WHERE "Id" = 1 AND ("LeaseUntil" IS NULL OR "LeaseUntil" < clock_timestamp())
-      RETURNING "BaselineAt"`)
-    const leased = lease[0]
-    if (!leased) return summary
+    const [mark] = await this.db.execute<{ RequestedAt: string }>(sql`
+      UPDATE "NotificationDispatchState" SET "RequestedAt" = clock_timestamp() WHERE "Id" = 1 RETURNING "RequestedAt"::text AS "RequestedAt"`)
+    const requestedAt = mark?.RequestedAt ?? new Date().toISOString()
+
+    let leased: { BaselineAt: string | Date; ReconcileCursor: number } | undefined
+    while (!leased) {
+      leased = (await this.db.execute<{ BaselineAt: string | Date; ReconcileCursor: number }>(sql`
+        UPDATE "NotificationDispatchState"
+        SET "LeaseOwner" = ${owner}::uuid, "LeaseUntil" = clock_timestamp() + ${`${LeaseMs} milliseconds`}::interval,
+            "LastRunStartedAt" = clock_timestamp()
+        WHERE "Id" = 1 AND ("LeaseUntil" IS NULL OR "LeaseUntil" < clock_timestamp())
+        RETURNING "BaselineAt", "ReconcileCursor"`))[0]
+      if (leased) break
+      // Busy. If a pass began after this change, that pass covers it; otherwise wait for the lease.
+      const [state] = await this.db.execute<{ Covered: boolean }>(sql`
+        SELECT COALESCE("LastPassStartedAt" >= ${requestedAt}::timestamptz, FALSE) AS "Covered"
+        FROM "NotificationDispatchState" WHERE "Id" = 1`)
+      if (state?.Covered || Date.now() > deadline - 20_000) return summary
+      await sleep(1_000)
+    }
 
     summary.ran = true
     const baselineAt = leased.BaselineAt instanceof Date ? leased.BaselineAt : new Date(leased.BaselineAt)
+    let cursor = Number(leased.ReconcileCursor ?? 0)
     let lastError: string | null = null
     try {
-      for (let pass = 1; pass <= MaxPasses && Date.now() < deadline; pass += 1) {
-        const [{ PassStartedAt: passStartedAt } = { PassStartedAt: new Date().toISOString() }] = await this.db.execute<{ PassStartedAt: string }>(
-          sql`SELECT clock_timestamp()::text AS "PassStartedAt"`)
+      for (let pass = 1; pass <= MaxPasses && Date.now() < deadline - 5_000; pass += 1) {
+        const [{ PassStartedAt: passStartedAt } = { PassStartedAt: new Date().toISOString() }] = await this.db.execute<{ PassStartedAt: string }>(sql`
+          UPDATE "NotificationDispatchState"
+          SET "LastPassStartedAt" = clock_timestamp(), "LeaseUntil" = clock_timestamp() + ${`${LeaseMs} milliseconds`}::interval
+          WHERE "Id" = 1 AND "LeaseOwner" = ${owner}::uuid
+          RETURNING "LastPassStartedAt"::text AS "PassStartedAt"`)
         summary.passes = pass
-        await this.runPassAsync(summary, baselineAt, deadline)
+        cursor = await this.runPassAsync(summary, baselineAt, cursor, deadline)
 
         // Release only if nobody asked for a run while this pass was busy; otherwise go round again.
         const released = await this.db.execute(sql`
           UPDATE "NotificationDispatchState"
-          SET "LeaseOwner" = NULL, "LeaseUntil" = NULL, "LastRunFinishedAt" = clock_timestamp(), "LastRunError" = NULL
+          SET "LeaseOwner" = NULL, "LeaseUntil" = NULL, "LastRunFinishedAt" = clock_timestamp(), "LastRunError" = NULL,
+              "ReconcileCursor" = ${cursor}
           WHERE "Id" = 1 AND "LeaseOwner" = ${owner}::uuid
             AND ("RequestedAt" IS NULL OR "RequestedAt" <= ${passStartedAt}::timestamptz)
           RETURNING "Id"`)
         if (released.length > 0) return await this.auditAsync(summary, reason)
-        await this.db.execute(sql`
-          UPDATE "NotificationDispatchState"
-          SET "LeaseUntil" = clock_timestamp() + ${`${LeaseMs} milliseconds`}::interval
-          WHERE "Id" = 1 AND "LeaseOwner" = ${owner}::uuid`)
       }
     } catch (error) {
       lastError = error instanceof Error ? error.message.slice(0, 300) : 'Unknown error'
@@ -83,7 +100,8 @@ export class NotificationDispatcher {
     }
     await this.db.execute(sql`
       UPDATE "NotificationDispatchState"
-      SET "LeaseOwner" = NULL, "LeaseUntil" = NULL, "LastRunFinishedAt" = clock_timestamp(), "LastRunError" = ${lastError}
+      SET "LeaseOwner" = NULL, "LeaseUntil" = NULL, "LastRunFinishedAt" = clock_timestamp(), "LastRunError" = ${lastError},
+          "ReconcileCursor" = ${cursor}
       WHERE "Id" = 1 AND "LeaseOwner" = ${owner}::uuid`)
     return await this.auditAsync(summary, reason)
   }
@@ -93,38 +111,58 @@ export class NotificationDispatcher {
     return await this.deliveries.processDueAsync(Date.now() + budgetMs, notificationId)
   }
 
-  private async runPassAsync(summary: DispatchSummary, baselineAt: Date, deadline: number): Promise<void> {
+  /**
+   * Only the push queue: retries that are due and pushes a phone has not confirmed. Cheap, and safe to run often
+   * and in parallel (rows are claimed with SKIP LOCKED), so it runs while people have the app open and from the
+   * optional every-minute schedule.
+   */
+  async processQueueAsync(budgetMs = 20_000): Promise<DeliveryRunResult> {
+    if (!this.options.enabled) return emptyDeliveryResult()
+    return await this.deliveries.processDueAsync(Date.now() + budgetMs)
+  }
+
+  private async runPassAsync(summary: DispatchSummary, baselineAt: Date, cursor: number, deadline: number): Promise<number> {
     // Each stage keeps going on its own; one failing stage does not stop the others.
-    try {
-      const tasks = await this.tasks.reconcileAllAsync(baselineAt, deadline - 10_000)
-      summary.tasks.usersChecked += tasks.usersChecked
-      summary.tasks.usersFailed += tasks.usersFailed
-      summary.tasks.created += tasks.created
-      summary.tasks.resolved += tasks.resolved
-    } catch (error) {
-      logger.warning('Task notices failed in this pass.', {}, error)
+    if (this.options.enabled) {
+      try {
+        addDeliveries(summary.deliveries, await this.deliveries.processDueAsync(Math.min(deadline, Date.now() + 10_000)))
+      } catch (error) {
+        logger.warning('Push sending failed in this pass.', {}, error)
+      }
     }
     try {
-      const events = await this.events.processAsync(baselineAt, deadline - 8_000)
+      const events = await this.events.processAsync(baselineAt, deadline - 12_000)
       summary.events.events += events.events
       summary.events.created += events.created
     } catch (error) {
       logger.warning('Outcome notices failed in this pass.', {}, error)
     }
+    let next = cursor
+    try {
+      const tasks = await this.tasks.reconcileAllAsync(baselineAt, deadline - 10_000, cursor)
+      summary.tasks.usersChecked += tasks.usersChecked
+      summary.tasks.usersFailed += tasks.usersFailed
+      summary.tasks.created += tasks.created
+      summary.tasks.resolved += tasks.resolved
+      next = tasks.nextCursor
+    } catch (error) {
+      logger.warning('Task notices failed in this pass.', {}, error)
+    }
     if (this.options.enabled) {
       try {
-        const sent = await this.deliveries.processDueAsync(deadline)
-        for (const key of Object.keys(sent) as (keyof DeliveryRunResult)[]) summary.deliveries[key] += sent[key]
+        addDeliveries(summary.deliveries, await this.deliveries.processDueAsync(deadline))
       } catch (error) {
         logger.warning('Push sending failed in this pass.', {}, error)
       }
     }
+    return next
   }
 
   private async auditAsync(summary: DispatchSummary, reason: string): Promise<DispatchSummary> {
     const created = summary.tasks.created + summary.events.created
     const changed = created + summary.tasks.resolved + summary.deliveries.attempted + summary.deliveries.skipped
-    if (changed > 0) {
+      + summary.deliveries.resent + summary.deliveries.unconfirmed
+    if (changed > 0 || summary.tasks.usersFailed > 0) {
       try {
         await this.db.execute(sql`
           INSERT INTO "NotificationAuditEvents" ("EventType", "DetailsJson", "OccurredAt")

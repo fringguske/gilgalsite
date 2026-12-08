@@ -231,3 +231,34 @@ test('a test notification goes only to the person asking, and is kept in their b
   assert.equal(rows.filter(row => row.Kind === 'Test').length, 1)
   assert.equal((await notices(people.finA!.id)).filter(row => row.Kind === 'Test').length, 0)
 })
+
+test('a phone confirms a push without signing in; wrong codes are refused', { skip }, async () => {
+  assert.equal((await api(null, 'POST', '/push-receipts', { deliveryId: 1, token: 'A'.repeat(32) })).status, 400)
+  assert.equal((await api(null, 'POST', '/push-receipts', { deliveryId: 1, token: 'short' })).status, 400)
+
+  // With the server's AUTH_SECRET (local rehearsal only) a real receipt can be made for a push in the database.
+  const secret = process.env.TEST_AUTH_SECRET
+  if (!secret) return
+  const { pushReceiptToken } = await import('../src/ConstructionMS.Infrastructure/Services/Notifications/PushReceiptToken')
+  const device = fakeDevice()
+  assert.equal((await api(people.finA!, 'POST', '/notifications/push/devices', device)).status, 200)
+  const [row] = await sql<{ Id: number }[]>`
+    WITH notice AS (
+      INSERT INTO "InAppNotifications" ("IdempotencyKey", "RecipientUserId", "TaskKey", "TaskType", "Title", "Message", "TargetPath",
+                                       "TaskOpenedAt", "TaskDueAt", "CreatedAt", "Kind", "Priority", "Category", "RecipientReason")
+      VALUES (${`receipt-test:${run}`}, ${people.finA!.id}, ${`receipt-test:${run}`}, 'Test', 'Receipt test', 'Receipt test', '/notifications',
+              now(), now(), now(), 'Test', 'ActionRequired', 'Account', 'SelfTest')
+      RETURNING "Id")
+    INSERT INTO "PushDeliveries" ("InAppNotificationId", "PushSubscriptionId", "Status", "NextAttemptAt", "QueuedAt", "AcceptedAt")
+    SELECT notice."Id", s."Id", 'Accepted', now(), now(), now()
+    FROM notice, "PushSubscriptions" s WHERE s."UserId" = ${people.finA!.id} AND s."IsActive"
+    RETURNING "Id"`
+  const id = Number(row!.Id)
+  assert.equal((await api(null, 'POST', '/push-receipts', { deliveryId: id, token: pushReceiptToken(id, secret) })).status, 204)
+  const [after] = await sql<{ Status: string; DeliveredAt: Date | null }[]>`SELECT "Status", "DeliveredAt" FROM "PushDeliveries" WHERE "Id" = ${id}`
+  assert.equal(after?.Status, 'Delivered')
+  assert.ok(after?.DeliveredAt)
+  const list = await api(people.finA!, 'GET', '/notifications?includeResolved=true&pageSize=50')
+  const item = (list.data as { items: { title: string; pushStatus: string | null }[] }).items.find(entry => entry.title === 'Receipt test')
+  assert.equal(item?.pushStatus, 'Delivered', 'the history shows that it reached the device')
+})

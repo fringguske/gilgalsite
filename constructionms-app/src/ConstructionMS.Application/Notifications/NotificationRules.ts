@@ -91,17 +91,23 @@ export function priorityForTask(kind: 'Task' | 'Overdue' | 'Escalation', task: {
 }
 
 export interface PushTransport {
-  /** Seconds the push service keeps the message for an offline device. */
+  /** Seconds the push service keeps the message for a device that is off or offline. */
   ttlSeconds: number
-  /** The Web Push Urgency header. It affects delivery timing on battery-saving devices, not loudness. */
+  /**
+   * The Web Push Urgency header. It decides whether a sleeping phone is woken to receive the message (Android
+   * holds back "normal" and "low" messages in battery saving), not how loud it is.
+   */
   urgency: 'low' | 'normal' | 'high'
 }
 
+/** Work someone has to do wakes the phone; plain updates arrive at the next normal check. */
 export function pushTransportFor(priority: NotificationPriority): PushTransport {
   switch (priority) {
-    case 'Urgent': return { ttlSeconds: 12 * 3600, urgency: 'high' }
-    case 'ActionRequired': return { ttlSeconds: 24 * 3600, urgency: 'normal' }
-    default: return { ttlSeconds: 24 * 3600, urgency: 'low' }
+    case 'Urgent':
+    case 'ActionRequired':
+      return { ttlSeconds: 24 * 3600, urgency: 'high' }
+    default:
+      return { ttlSeconds: 24 * 3600, urgency: 'normal' }
   }
 }
 

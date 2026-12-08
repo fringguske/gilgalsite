@@ -931,6 +931,9 @@ export interface AppNotification {
   resolvedAt: IsoDateTime | null
   isActionRequired: boolean
   openedAt: IsoDateTime | null
+  pushStatus: 'Sending' | 'Sent' | 'Delivered' | 'Unconfirmed' | 'Failed' | 'Skipped' | null
+  pushDeliveredAt: IsoDateTime | null
+  pushSkipReason: string | null
 }
 
 export interface PushConfig {
@@ -947,6 +950,7 @@ export interface PushDevice {
   lastSeenAt: IsoDateTime
   lastSuccessAt: IsoDateTime | null
   lastFailureAt: IsoDateTime | null
+  lastReceiptAt: IsoDateTime | null
   failureCount: number
 }
 
@@ -962,7 +966,7 @@ export interface NotificationPreferences {
 
 export interface PushTestResult {
   devices: number
-  delivery: { attempted: number; accepted: number; retrying: number; failed: number; expired: number; skipped: number }
+  delivery: { attempted: number; accepted: number; retrying: number; failed: number; expired: number; skipped: number; resent: number; unconfirmed: number }
 }
 
 export interface NotificationCount {

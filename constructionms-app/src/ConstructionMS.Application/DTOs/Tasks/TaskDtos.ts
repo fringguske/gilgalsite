@@ -49,6 +49,13 @@ export interface InAppNotificationResponseDto {
   /** Open work for this person (a task, reminder or escalation that is not done yet). */
   isActionRequired: boolean
   openedAt: Date | null
+  /**
+   * What happened to the phone notification: Sending, Sent (push service took it), Delivered (the device
+   * confirmed), Unconfirmed, Failed, Skipped, or null when the person has no device with notifications on.
+   */
+  pushStatus: string | null
+  pushDeliveredAt: Date | null
+  pushSkipReason: string | null
 }
 
 export interface NotificationCountResponseDto {

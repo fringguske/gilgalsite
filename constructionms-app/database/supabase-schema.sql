@@ -7087,6 +7087,30 @@ CREATE TRIGGER "TR_PushDeliveries_Validate"
     FOR EACH ROW EXECUTE FUNCTION constructionms_validate_push_delivery();
 
 -- =============================================================================
+-- Phone notification receipts (upgrade-push-delivery-receipts.sql): when each push reached the device,
+-- re-sends of unconfirmed pushes, and where the sender stopped last time.
+-- =============================================================================
+
+ALTER TABLE "PushDeliveries"
+    ADD COLUMN IF NOT EXISTS "DeliveredAt" timestamp with time zone,
+    ADD COLUMN IF NOT EXISTS "ResendCount" integer NOT NULL DEFAULT 0;
+
+ALTER TABLE "PushDeliveries" DROP CONSTRAINT IF EXISTS "CK_PushDeliveries_Status";
+ALTER TABLE "PushDeliveries" ADD CONSTRAINT "CK_PushDeliveries_Status"
+    CHECK ("Status" IN ('Queued', 'Sending', 'Retrying', 'Accepted', 'Delivered', 'Unconfirmed', 'Failed', 'Expired', 'Skipped'));
+ALTER TABLE "PushDeliveries" DROP CONSTRAINT IF EXISTS "CK_PushDeliveries_ResendCount";
+ALTER TABLE "PushDeliveries" ADD CONSTRAINT "CK_PushDeliveries_ResendCount" CHECK ("ResendCount" >= 0);
+
+CREATE INDEX IF NOT EXISTS "IX_PushDeliveries_AwaitingReceipt"
+    ON "PushDeliveries" ("AcceptedAt") WHERE "Status" = 'Accepted';
+
+ALTER TABLE "PushSubscriptions" ADD COLUMN IF NOT EXISTS "LastReceiptAt" timestamp with time zone;
+
+ALTER TABLE "NotificationDispatchState"
+    ADD COLUMN IF NOT EXISTS "LastPassStartedAt" timestamp with time zone,
+    ADD COLUMN IF NOT EXISTS "ReconcileCursor" integer NOT NULL DEFAULT 0;
+
+-- =============================================================================
 -- Supabase hardening
 -- =============================================================================
 

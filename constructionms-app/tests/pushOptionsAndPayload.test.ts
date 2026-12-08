@@ -3,8 +3,10 @@ import assert from 'node:assert/strict'
 import { PushNotificationOptions } from '../src/ConstructionMS.Application/Configuration/PushNotificationOptions'
 import { isSafeAppPath } from '../src/ConstructionMS.Application/Notifications/NotificationRules'
 import { buildPushPayload } from '../src/ConstructionMS.Infrastructure/Services/Notifications/PushDeliveryProcessor'
+import { isValidPushReceipt, pushReceiptToken } from '../src/ConstructionMS.Infrastructure/Services/Notifications/PushReceiptToken'
 import { noticeForEvent, type WorkflowEvent } from '../src/ConstructionMS.Infrastructure/Services/Notifications/WorkflowEventNotifier'
 
+process.env.AUTH_SECRET ??= 'test-only-secret-0123456789abcdef0123456789'
 const publicKey = `B${'A'.repeat(86)}`
 const privateKey = 'A'.repeat(43)
 
@@ -35,6 +37,7 @@ test('valid VAPID settings switch push on; reminder settings have safe defaults'
 
 test('the push payload holds lock-screen text and a safe link only', () => {
   const payload = buildPushPayload({
+    deliveryId: 44,
     notificationId: 15,
     kind: 'Task',
     priority: 'Urgent',
@@ -52,7 +55,10 @@ test('the push payload holds lock-screen text and a safe link only', () => {
   assert.ok(!/\d{2,3},\d{3}|KES/i.test(`${payload.title} ${payload.body}`))
   assert.equal(payload.requireInteraction, true)
   assert.equal(payload.priority, 'Urgent')
-  const unsafe = buildPushPayload({ ...payload, notificationId: 16, kind: 'Event', priority: 'Informational', category: 'Account', taskKey: 'x', taskType: 'x', targetPath: '//evil.test', pushTitle: null, pushBody: null, title: 'Hello', roleName: null })
+  assert.equal(payload.did, 44)
+  assert.equal(isValidPushReceipt(44, payload.rt), true, 'the push carries its own receipt code')
+  assert.equal(isValidPushReceipt(45, payload.rt), false)
+  const unsafe = buildPushPayload({ ...payload, deliveryId: 45, notificationId: 16, kind: 'Event', priority: 'Informational', category: 'Account', taskKey: 'x', taskType: 'x', targetPath: '//evil.test', pushTitle: null, pushBody: null, title: 'Hello', roleName: null })
   assert.equal(unsafe.url, '/tasks?n=16')
 })
 
@@ -87,4 +93,15 @@ test('events that the task list already covers produce no outcome notice', () =>
   assert.equal(noticeForEvent({ ...baseEvent, source: 'ControlEvents', eventType: 'InvoiceCaptured' }), null)
   assert.equal(noticeForEvent({ ...baseEvent, eventType: 'ReturnedForRevision' }), null)
   assert.equal(noticeForEvent({ ...baseEvent, source: 'ControlEvents', eventType: 'OpeningStockVerified' }), null)
+})
+
+test('receipt codes cannot be guessed or reused for another push', () => {
+  const token = pushReceiptToken(7)
+  assert.equal(token.length, 32)
+  assert.equal(isValidPushReceipt(7, token), true)
+  assert.equal(isValidPushReceipt(8, token), false)
+  assert.equal(isValidPushReceipt(7, `${token.slice(0, 31)}x`), false)
+  assert.equal(isValidPushReceipt(7, ''), false)
+  assert.equal(isValidPushReceipt(-1, token), false)
+  assert.notEqual(pushReceiptToken(7, 'another-secret-0123456789abcdef0123456789'), token, 'a different server secret gives different codes')
 })

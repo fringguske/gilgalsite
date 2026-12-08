@@ -31,3 +31,10 @@ export const NotificationOpenedRequestDto = dto({
   source: f.string().regex('^(Push|Bell|Page)$', 'Source must be Push, Bell or Page.'),
 })
 export type NotificationOpenedRequestDto = InferDto<typeof NotificationOpenedRequestDto>
+
+/** Sent by the phone's service worker when it shows a push, so the server knows the push reached the device. */
+export const PushReceiptRequestDto = dto({
+  deliveryId: f.long().range(1, Number.MAX_SAFE_INTEGER),
+  token: f.string().stringLength(32, 32).regex('^[A-Za-z0-9_-]+$', 'The receipt is not valid.'),
+})
+export type PushReceiptRequestDto = InferDto<typeof PushReceiptRequestDto>

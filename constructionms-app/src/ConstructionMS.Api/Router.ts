@@ -21,6 +21,7 @@ import { PettyCashController } from './Controllers/PettyCashController'
 import { HistoryRecordsController, MaterialHistoryController } from './Controllers/MaterialHistoryController'
 import { ProjectsController } from './Controllers/ProjectsController'
 import { PurchaseOrdersController } from './Controllers/PurchaseOrdersController'
+import { PushReceiptsController } from './Controllers/PushReceiptsController'
 import { RolesController } from './Controllers/RolesController'
 import { SourcingRoundsController } from './Controllers/SourcingRoundsController'
 import { SuppliersController } from './Controllers/SuppliersController'
@@ -36,7 +37,7 @@ const controllers: readonly AnyController[] = [
   AccessRequestsController, AuthController, ControlWorkspaceController, DashboardController,
   EvidenceController, FinanceController, InventoryController, MaterialCatalogRequestsController,
   MaterialsController, MyTasksController, NotificationsController, PettyCashController,
-  MaterialHistoryController, HistoryRecordsController, ProjectsController, PurchaseOrdersController, RolesController, SourcingRoundsController,
+  MaterialHistoryController, HistoryRecordsController, ProjectsController, PurchaseOrdersController, PushReceiptsController, RolesController, SourcingRoundsController,
   SuppliersController, UserProjectAssignmentsController,
   UsersController, RequisitionsController,
 ]
