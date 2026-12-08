@@ -7189,12 +7189,13 @@ CREATE TABLE IF NOT EXISTS "CashTopUps" (
     CONSTRAINT "PK_CashTopUps" PRIMARY KEY ("Id"),
     CONSTRAINT "CK_CashTopUps_Amount" CHECK ("Amount" > 0),
     CONSTRAINT "CK_CashTopUps_Method" CHECK ("Method" IN ('BankTransfer', 'MPesa', 'Cheque', 'Cash')),
-    CONSTRAINT "CK_CashTopUps_Status" CHECK ("Status" IN ('AwaitingApproval', 'Approved', 'Rejected')),
+    CONSTRAINT "CK_CashTopUps_Status" CHECK ("Status" IN ('AwaitingApproval', 'Approved', 'Rejected', 'Released')),
     CONSTRAINT "CK_CashTopUps_AccountName" CHECK (btrim("CashAccountName") <> ''),
     CONSTRAINT "CK_CashTopUps_Decision" CHECK (
         ("Status" = 'AwaitingApproval' AND "DecidedByUserId" IS NULL AND "DecidedAt" IS NULL)
-        OR ("Status" <> 'AwaitingApproval' AND "DecidedByUserId" IS NOT NULL AND "DecidedAt" IS NOT NULL
-            AND "DecidedByUserId" <> "RequestedByUserId" AND "DecidedAt" >= "RequestedAt")),
+        OR ("Status" IN ('Approved', 'Rejected') AND "DecidedByUserId" IS NOT NULL AND "DecidedAt" IS NOT NULL
+            AND "DecidedByUserId" <> "RequestedByUserId" AND "DecidedAt" >= "RequestedAt")
+        OR ("Status" = 'Released' AND "DecidedByUserId" = "RequestedByUserId" AND "DecidedAt" = "RequestedAt")),
     CONSTRAINT "FK_CashTopUps_Projects_ProjectId" FOREIGN KEY ("ProjectId") REFERENCES "Projects" ("Id") ON DELETE RESTRICT,
     CONSTRAINT "FK_CashTopUps_Users_RequestedByUserId" FOREIGN KEY ("RequestedByUserId") REFERENCES "Users" ("Id") ON DELETE RESTRICT,
     CONSTRAINT "FK_CashTopUps_Users_DecidedByUserId" FOREIGN KEY ("DecidedByUserId") REFERENCES "Users" ("Id") ON DELETE RESTRICT
@@ -7204,7 +7205,7 @@ CREATE INDEX IF NOT EXISTS "IX_CashTopUps_ProjectId_Status" ON "CashTopUps" ("Pr
 CREATE INDEX IF NOT EXISTS "IX_CashTopUps_RequestedByUserId" ON "CashTopUps" ("RequestedByUserId");
 CREATE INDEX IF NOT EXISTS "IX_CashTopUps_DecidedByUserId" ON "CashTopUps" ("DecidedByUserId");
 
--- A top-up is decided once; what was asked for never changes and nothing is deleted.
+-- A released top-up is final when recorded; one waiting is decided once. Nothing is changed or deleted after.
 CREATE OR REPLACE FUNCTION constructionms_guard_cash_top_up()
 RETURNS trigger AS $$
 BEGIN
@@ -7212,8 +7213,8 @@ BEGIN
         RAISE EXCEPTION 'Cash top-ups cannot be deleted';
     END IF;
     IF TG_OP = 'INSERT' THEN
-        IF NEW."Status" <> 'AwaitingApproval' THEN
-            RAISE EXCEPTION 'A cash top-up starts waiting for approval';
+        IF NEW."Status" NOT IN ('AwaitingApproval', 'Released') THEN
+            RAISE EXCEPTION 'A cash top-up starts waiting for approval or released';
         END IF;
         RETURN NEW;
     END IF;
@@ -7402,7 +7403,7 @@ BEGIN
             INTO source_project_id, source_amount, source_actor, source_at, source_number, source_account_name
             FROM "CashTopUps" top_up
             WHERE top_up."Id" = NEW."ReferenceId"
-              AND top_up."Status" = 'Approved';
+              AND top_up."Status" IN ('Approved', 'Released');
             source_found := FOUND;
             SELECT COUNT(*) INTO source_count
             FROM "CashLedgerEntries"
@@ -7416,7 +7417,7 @@ BEGIN
                OR NEW."PostedAt" <> source_at
                OR NEW."ReferenceNumber" <> source_number
                OR lower(btrim(account_record."Name")) <> lower(btrim(source_account_name)) THEN
-                RAISE EXCEPTION 'Budget-release cash entry does not match its approved top-up';
+                RAISE EXCEPTION 'Budget-release cash entry does not match its top-up';
             END IF;
         ELSIF NEW."EntryType" = 'TransactionCost'
               AND NEW."ReferenceType" = 'Payment' THEN

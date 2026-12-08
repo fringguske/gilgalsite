@@ -846,7 +846,7 @@ export type MpesaChannel = 'Paybill' | 'Till' | 'SendMoney'
 export interface CashTopUp {
   id: number; topUpNumber: string; projectId: number; projectName: string; cashAccountName: string; isNewAccount: boolean
   amount: number; method: string; externalReference: string | null; notes: string | null
-  status: 'AwaitingApproval' | 'Approved' | 'Rejected'
+  status: 'AwaitingApproval' | 'Approved' | 'Rejected' | 'Released'
   requestedByUserId: number; requestedByName: string; requestedAt: IsoDateTime
   decidedByName: string | null; decidedAt: IsoDateTime | null; decisionNotes: string | null
 }

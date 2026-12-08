@@ -21,7 +21,7 @@ function messageOf(cause: unknown, fallback: string) {
 /**
  * Budgets & funding: what each building was allocated, how much of it has been released into its cash accounts,
  * what those accounts hold, and what has been spent or committed. Top-ups are recorded here by the Finance
- * Officer; the CEO decides them under My decisions.
+ * Officer and go straight into the cash account; the CEO is notified of each one.
  */
 export function BudgetsFunding({ cashBook, currentUser }: { cashBook: CashBook; currentUser: CurrentUser }) {
   const [funding, setFunding] = useState<CashTopUpList | null>(null)
@@ -154,8 +154,8 @@ function TopUpTable({ items }: { items: CashTopUp[] }) {
       </td>
       <td className="num" data-label="Amount">{kes(item.amount)}</td>
       <td data-label="Status">
-        {item.status === 'AwaitingApproval' ? 'Waiting for the CEO' : item.status === 'Approved' ? 'Approved' : 'Not approved'}
-        {item.decidedByName && <small>{item.decidedByName}{item.decisionNotes && `: ${item.decisionNotes}`}</small>}
+        {item.status === 'AwaitingApproval' ? 'Waiting for the CEO' : item.status === 'Released' ? 'Added' : item.status === 'Approved' ? 'Approved' : 'Not approved'}
+        {item.status !== 'Released' && item.decidedByName && <small>{item.decidedByName}{item.decisionNotes && `: ${item.decisionNotes}`}</small>}
       </td>
     </tr>)}</tbody>
   </table></div>
@@ -244,11 +244,11 @@ function TopUpForm({ budgets, projects, onCancel, onSaved }: {
       </label>
     </div>
     {projectId !== null && budget && <p className={tooMuch ? 'funding-error' : 'funding-note'}>
-      {projectName} can still release KES {kes(available)} from its budget{Number(budget.pending) > 0 ? ` (KES ${kes(budget.pending)} already waiting for the CEO)` : ''}.
+      {projectName} can still release KES {kes(available)} from its budget{Number(budget.pending) > 0 ? ` (KES ${kes(budget.pending)} waiting for the CEO)` : ''}. The CEO is notified.
     </p>}
     {error && <p className="funding-error" role="alert">{error}</p>}
     <div className="funding-actions">
-      <button className="lav-button primary" disabled={busy || projectId === null || !accountName || !(value > 0) || tooMuch}>{busy ? 'Sending…' : 'Send to the CEO'}</button>
+      <button className="lav-button primary" disabled={busy || projectId === null || !accountName || !(value > 0) || tooMuch}>{busy ? 'Saving…' : 'Add to cash account'}</button>
       <button type="button" className="lav-button secondary" disabled={busy} onClick={onCancel}>Cancel</button>
     </div>
   </form>

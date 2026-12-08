@@ -1119,10 +1119,11 @@ export class FinanceWorkflowService implements IFinanceWorkflowService {
       await lockBudgetReleaseAsync(tx, projectId)
       const states = await budgetReleaseStatesAsync(tx, [projectId])
       requireWithinBudget(states.get(projectId), amount)
-      // Use the existing account's own spelling, so the CEO approves into that account.
-      const [existing] = await tx.select({ name: cashAccounts.name }).from(cashAccounts)
-        .where(and(eq(cashAccounts.projectId, projectId), sql`lower(${cashAccounts.name}) = lower(${accountName})`)).limit(1)
+      // The money goes straight into the account, using the existing account's own spelling (or a new account).
       const now = new Date()
+      const [existing] = await tx.select().from(cashAccounts)
+        .where(and(eq(cashAccounts.projectId, projectId), sql`lower(${cashAccounts.name}) = lower(${accountName})`))
+        .for('update')
       const [topUp] = await tx.insert(cashTopUps).values({
         topUpNumber: reference('TOP', now),
         projectId,
@@ -1131,10 +1132,40 @@ export class FinanceWorkflowService implements IFinanceWorkflowService {
         method,
         externalReference,
         notes,
-        status: 'AwaitingApproval',
+        status: 'Released',
         requestedByUserId: actorUserId,
         requestedAt: now,
+        decidedByUserId: actorUserId,
+        decidedAt: now,
       }).returning()
+      let accountId: number
+      let balance: Decimal
+      if (existing) {
+        balance = dec(existing.balance).plus(amount)
+        accountId = existing.id
+        await tx.update(cashAccounts).set({ balance: toNumber(balance), updatedAt: now }).where(eq(cashAccounts.id, existing.id))
+      } else {
+        balance = dec(amount)
+        const [created] = await tx.insert(cashAccounts)
+          .values({ projectId, name: topUp!.cashAccountName, balance: amount, updatedAt: now })
+          .returning({ id: cashAccounts.id })
+        accountId = created!.id
+      }
+      await tx.insert(cashLedgerEntries).values({
+        entryNumber: reference('CASH', now),
+        cashAccountId: accountId,
+        projectId,
+        amountDelta: amount,
+        balanceAfter: toNumber(balance),
+        entryType: 'BudgetRelease',
+        referenceType: 'CashTopUp',
+        referenceId: topUp!.id,
+        referenceNumber: topUp!.topUpNumber,
+        postedByUserId: actorUserId,
+        postedAt: now,
+        notes: [externalReference && `Ref. ${externalReference}`, notes].filter(Boolean).join(' · ') || null,
+      })
+      // The CEO is told about every top-up (see WorkflowEventNotifier: CashTopUpReleased).
       await this.events.appendAsync({
         chainKey: `TOPUP-${topUp!.id}`,
         requisitionId: null,
@@ -1142,7 +1173,7 @@ export class FinanceWorkflowService implements IFinanceWorkflowService {
         entityType: 'CashTopUp',
         entityId: topUp!.id,
         referenceNumber: topUp!.topUpNumber,
-        eventType: 'CashTopUpRequested',
+        eventType: 'CashTopUpReleased',
         actorUserId,
         actorRole,
         details: { Amount: amount, cashAccountName: topUp!.cashAccountName, method, externalReference, notes },
@@ -1153,7 +1184,10 @@ export class FinanceWorkflowService implements IFinanceWorkflowService {
     return await this.requireCashTopUpAsync(id)
   }
 
-  /** The CEO approves (the money reaches the cash account) or declines (with a reason) a top-up. */
+  /**
+   * A top-up recorded before top-ups went straight through still waits: the CEO approves it (the money reaches the
+   * cash account) or declines it with a reason.
+   */
   async decideCashTopUpAsync(id: number, request: CashTopUpDecisionDto, actorUserId: number, actorRole: string): Promise<CashTopUpResponseDto> {
     await this.requireAnyRoleAsync(actorUserId, actorRole, 'CEO')
     InputNormalizer.positiveInt(id, 'Id')

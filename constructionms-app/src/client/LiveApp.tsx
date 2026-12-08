@@ -168,7 +168,6 @@ const roleContextSections: Partial<Record<ConstructionRole, readonly ContextSect
     label: 'My decisions',
     links: [
       { to: '/tasks', label: 'Waiting decisions' },
-      { to: '/funding-approvals', label: 'Funding approvals' },
       { to: '/opening-positions', label: 'Starting balances' },
       { to: '/custody-close-out', label: 'Handover differences' },
     ],

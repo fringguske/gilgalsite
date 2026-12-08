@@ -168,6 +168,8 @@ export function oversightNoticeForEvent(event: WorkflowEvent): EventNotice | nul
       return byFinance ? note('Petty cash receipts accepted by Finance', `${ref} was accepted by the Finance Officer.`, 'The Finance Officer accepted petty cash receipts.', '/petty-cash', 'Finance') : null
     case 'ControlEvents:PaymentExecuted':
       return note('Supplier paid', `${ref} was paid.`, 'A supplier payment was made.', '/finance?section=executed', 'Finance')
+    case 'ControlEvents:CashTopUpReleased':
+      return note('Money released from the budget', `${ref}: the Finance Officer moved money from the budget into a cash account.`, 'Money was released from the budget into a cash account.', '/finance?section=summary', 'Finance')
     default:
       return null
   }
@@ -355,7 +357,7 @@ export class WorkflowEventNotifier {
             AND c."EventType" IN ('PettyCashApproved', 'PettyCashRejected', 'PettyCashReconciled', 'StockCountApproved',
                                   'StockCountRejected', 'OpeningStockRejected', 'OpeningPositionApproved',
                                   'OpeningPositionRejected', 'CeoExceptionRejected', 'PettyCashDisbursed', 'PaymentExecuted',
-                                  'CashTopUpApproved', 'CashTopUpRejected')
+                                  'CashTopUpApproved', 'CashTopUpRejected', 'CashTopUpReleased')
             AND ${unprocessed('c')}
           ORDER BY c."Id" LIMIT ${BatchSize}`)
         break

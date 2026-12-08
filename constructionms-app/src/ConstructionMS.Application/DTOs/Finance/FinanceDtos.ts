@@ -221,7 +221,8 @@ export interface CashTopUpResponseDto {
   method: string
   externalReference: string | null
   notes: string | null
-  status: 'AwaitingApproval' | 'Approved' | 'Rejected'
+  /** Released: recorded by the Finance Officer and in the account at once. The others are top-ups recorded earlier. */
+  status: 'AwaitingApproval' | 'Approved' | 'Rejected' | 'Released'
   requestedByUserId: number
   requestedByName: string
   requestedAt: Date
