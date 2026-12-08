@@ -46,6 +46,7 @@ import { CeoMaterialsInventory } from './CeoMaterialsInventory'
 import { HistoryStockSummary } from './HistoryStockSummary'
 import { EvidenceFiles } from './EvidenceReferenceField'
 import { PaperworkLink } from './PurchasePaperworkView'
+import { BudgetsFunding } from './BudgetsFunding'
 import { ScrollableTable } from './ScrollableTable'
 import { statusText } from './statusLabels'
 import './flat-records.css'
@@ -913,7 +914,7 @@ export function LiveFinanceView({ currentUser }: { currentUser: CurrentUser }) {
     {showInvoices && <section className="lav-panel ops-panel"><header className="lav-panel-head"><div><h2>{role === 'Finance Officer' && !showAllInvoiceRecords ? 'Invoices to match' : 'Supplier invoices'}</h2></div>{role === 'Finance Officer' && invoiceId === null ? <button type="button" className="ops-text-action" onClick={() => { if (showAllInvoiceRecords) { const next = new URLSearchParams(searchParams); next.delete('view'); setSearchParams(next, { replace: true }); setShowAllInvoices(false) } else setShowAllInvoices(true) }}>{showAllInvoiceRecords ? 'Show invoices to match' : 'View all invoices'}</button> : <strong>{invoiceRecords.length} records</strong>}</header>{invoiceRecords.length ? <div className="ops-invoice-grid">{invoiceRecords.map(invoice => <InvoiceCard key={invoice.id} invoice={invoice} technicalAcceptances={technicalAcceptances.filter(item => item.purchaseOrderId === invoice.purchaseOrderId && item.technicalAcceptanceId !== null)} currentUser={currentUser} run={run}/>)}</div> : <Empty>{role === 'CEO' ? 'No supplier invoice is recorded.' : role === 'Finance Officer' && !showAllInvoiceRecords ? 'No invoice needs matching.' : 'No supplier invoice recorded.'}</Empty>}</section>}
     {financeSection === 'summary' && cashBookLoading && <section className="lav-panel ops-panel"><Loading>Loading project budgets…</Loading></section>}
     {financeSection === 'summary' && cashBookError && <section className="lav-panel ops-panel"><Notice tone="error">{cashBookError} <button type="button" onClick={() => setRefresh(value => value + 1)}>Try again</button></Notice></section>}
-    {financeSection === 'summary' && cashBook && <CashBookPanel cashBook={cashBook}/>}
+    {financeSection === 'summary' && cashBook && <BudgetsFunding cashBook={cashBook} currentUser={currentUser}/>}
     {(role === 'Finance Officer' || role === 'CEO') && financeSection === 'authorized' && <FinancePaymentActions authorizations={authorizationId === null ? authorizations : authorizations.filter(item => item.id === authorizationId)} run={run}/>}
     {showExecutedPayments && <section className="lav-panel ops-panel">
       <header className="lav-panel-head"><h2>Executed payments</h2>
@@ -924,55 +925,6 @@ export function LiveFinanceView({ currentUser }: { currentUser: CurrentUser }) {
     </section>}
     </>}
   </div>
-}
-
-function CashBookPanel({ cashBook }: { cashBook: CashBook }) {
-  const title = 'Project budgets and spending'
-  const [openProjectId, setOpenProjectId] = useState<number | null>(null)
-  const openProject = cashBook.projects.find(project => project.projectId === openProjectId)
-  useEffect(() => {
-    if (openProjectId === null) return
-    const previousOverflow = document.body.style.overflow
-    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpenProjectId(null) }
-    document.body.style.overflow = 'hidden'
-    document.addEventListener('keydown', closeOnEscape)
-    return () => {
-      document.body.style.overflow = previousOverflow
-      document.removeEventListener('keydown', closeOnEscape)
-    }
-  }, [openProjectId])
-
-  return <section className="lav-panel ops-panel cashbook-panel">
-    <header className="lav-panel-head"><div><h2>{title}</h2></div><strong>{cashBook.projects.length} projects</strong></header>
-    <ScrollableTable className="cashbook-table" label={title}>
-      <div className="cashbook-row head"><span>Project</span><span>Allocated budget</span><span>Used</span><span>Committed</span><span>Waiting</span><span>Available</span></div>
-      {cashBook.projects.map(project => {
-        const isOpen = project.projectId === openProjectId
-        return <article className={isOpen ? 'open' : ''} key={project.projectId}>
-          <button type="button" className="cashbook-row" aria-expanded={isOpen} onClick={() => setOpenProjectId(isOpen ? null : project.projectId)}>
-            <span className="cashbook-project" data-label="Project"><b>{project.projectName}</b><i aria-hidden="true">{isOpen ? '−' : '+'}</i></span>
-            <span data-label="Allocated budget"><b>{money(project.allocatedBudget)}</b></span>
-            <span data-label="Used"><b>{money(project.totalUsed)}</b><small>{money(project.supplierPayments)} suppliers · {money(project.pettyCashSpent)} petty cash{project.transactionCosts > 0 && ` · ${money(project.transactionCosts)} M-Pesa charges`}</small></span>
-            <span data-label="Committed"><b>{money(project.openCommitments)}</b></span>
-            <span data-label="Waiting"><b>{money(project.cashAwaitingAccountability)}</b><small>Accountability</small></span>
-            <span className={project.budgetAvailable < 0 ? 'over' : ''} data-label="Available"><b>{money(project.budgetAvailable)}</b></span>
-          </button>
-        </article>
-      })}
-    </ScrollableTable>
-    {openProject && <div className="ops-modal-wrap cashbook-modal-wrap" role="presentation">
-      <button type="button" className="ops-modal-backdrop" aria-label="Close money use" onClick={() => setOpenProjectId(null)}/>
-      <div className="cashbook-sheet cashbook-floating-card" role="dialog" aria-modal="true" aria-labelledby="cashbook-money-use-title">
-        <header><div><span>{openProject.projectName} · latest {openProject.recentEntries.length} of {openProject.entryCount}</span><h3 id="cashbook-money-use-title">Money use</h3></div><button type="button" onClick={() => setOpenProjectId(null)}>Close</button></header>
-        {openProject.recentEntries.length ? <div className="cashbook-entries">{openProject.recentEntries.map((entry, index) => <div className="cashbook-entry" key={`${entry.occurredAt}-${entry.entryType}-${index}`}>
-          <time dateTime={entry.occurredAt}>{new Intl.DateTimeFormat('en-KE', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(entry.occurredAt))}</time>
-          <span><b>{entry.title}</b><small>{entry.detail}</small></span>
-          <span><b>{entry.entryType}</b><small>{entry.state}</small></span>
-          <strong>{money(entry.amount)}</strong>
-        </div>)}</div> : <Empty>No recorded use for this project.</Empty>}
-      </div>
-    </div>}
-  </section>
 }
 
 function InvoiceCapture({ orders, receipts, invoices, preferredOrderId, onRun }: { orders: PurchaseOrder[]; receipts: GoodsReceipt[]; invoices: SupplierInvoice[]; preferredOrderId: number | null; onRun: (action: () => Promise<unknown>, text: string) => Promise<boolean> }) {

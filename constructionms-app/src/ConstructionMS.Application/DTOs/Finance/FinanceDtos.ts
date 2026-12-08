@@ -240,6 +240,8 @@ export interface BudgetReleaseDto {
   pending: string
   /** What can still be released. Negative when the budget was lowered below what was already released. */
   available: string
+  /** What the building's cash accounts hold now. */
+  cashInHand: string
 }
 
 export interface CashTopUpListResponseDto {

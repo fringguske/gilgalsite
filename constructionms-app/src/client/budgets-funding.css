@@ -1,0 +1,66 @@
+/* Budgets & funding: one plain table per question, the app's white and green, square corners. */
+.funding { display: grid; gap: .85rem; }
+.funding-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; }
+.funding-head h2 { margin: 0; color: var(--lav-ink, #1d2a27); font-size: 1rem; font-weight: 750; }
+.funding-callout { margin: 0; padding: .6rem .75rem; border-left: 3px solid var(--lav-forest, #1e4c43); background: var(--lav-green-soft, #e8f2ee); color: var(--lav-ink, #1d2a27); font-size: .84rem; }
+.funding-callout a { color: var(--lav-forest, #1e4c43); font-weight: 750; }
+.funding-error { margin: 0; color: var(--lav-red, #a64742); font-size: .84rem; }
+.funding-error button { border: 0; background: none; color: inherit; font-weight: 750; text-decoration: underline; cursor: pointer; padding: 0; }
+.funding-note { margin: 0; color: var(--lav-muted, #687771); font-size: .78rem; }
+
+.funding-table-wrap { overflow-x: auto; border: 1px solid var(--lav-line, #dfe5e1); background: #fff; }
+.funding-table { width: 100%; border-collapse: collapse; font-size: .84rem; font-variant-numeric: tabular-nums; }
+.funding-table :is(th, td) { padding: .6rem .7rem; border-bottom: 1px solid var(--lav-soft-line, #e9edea); text-align: left; vertical-align: top; }
+.funding-table thead th { background: var(--lav-canvas, #f5f7f5); color: var(--lav-muted, #687771); font-size: .74rem; font-weight: 700; white-space: nowrap; }
+.funding-table .num { text-align: right; white-space: nowrap; }
+.funding-table .strong { font-weight: 750; color: var(--lav-ink, #1d2a27); }
+.funding-table .over { color: var(--lav-red, #a64742); }
+.funding-table tbody th { font-weight: 650; }
+.funding-table tbody th button { display: inline-flex; gap: .4rem; align-items: baseline; padding: 0; border: 0; background: none; color: var(--lav-ink, #1d2a27); font: inherit; font-weight: 650; text-align: left; cursor: pointer; }
+.funding-table tbody th button span { color: var(--lav-muted, #687771); font-size: .72rem; }
+.funding-table tbody th button:focus-visible { outline: 3px solid #c59a52; outline-offset: 2px; }
+.funding-table tr.open > * { background: #fafcfb; }
+.funding-table tfoot :is(th, td) { border-bottom: 0; border-top: 1px solid var(--lav-line, #dfe5e1); font-weight: 750; }
+.funding-table small { display: block; margin-top: .15rem; color: var(--lav-muted, #687771); font-size: .76rem; }
+.funding-table.compact :is(th, td) { padding: .5rem .7rem; }
+
+.funding-detail > td { background: #fafcfb; }
+.funding-detail dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: .5rem 1.2rem; margin: 0 0 .4rem; }
+.funding-detail dt { color: var(--lav-muted, #687771); font-size: .74rem; }
+.funding-detail dd { margin: .1rem 0 0; font-weight: 650; }
+.funding-detail-title { margin: .5rem 0 .3rem; color: var(--lav-muted, #687771); font-size: .74rem; font-weight: 700; }
+.funding-uses { display: grid; margin: 0; padding: 0; list-style: none; }
+.funding-uses li { display: grid; grid-template-columns: 7rem minmax(0, 1fr) auto; gap: .75rem; padding: .35rem 0; border-top: 1px solid var(--lav-soft-line, #e9edea); }
+.funding-uses li > span:first-child { color: var(--lav-muted, #687771); }
+
+.funding-block { display: grid; gap: .5rem; }
+.funding-block h3 { margin: 0; color: var(--lav-ink, #1d2a27); font-size: .88rem; font-weight: 750; }
+.funding-history > summary { color: var(--lav-forest, #1e4c43); cursor: pointer; font-size: .84rem; font-weight: 750; }
+.funding-history[open] > summary { margin-bottom: .2rem; }
+
+.funding-form { display: grid; gap: .7rem; padding: .85rem; border: 1px solid var(--lav-line, #dfe5e1); background: var(--lav-canvas, #f5f7f5); }
+.funding-form-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .65rem; }
+.funding-form-grid .wide { grid-column: 1 / -1; }
+.funding-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+
+@media (max-width: 720px) {
+  .funding-form-grid { grid-template-columns: 1fr; }
+  .funding-actions .lav-button { flex: 1 1 auto; }
+  /* The table becomes one block per building: the name, then its figures in two columns. */
+  .funding-table-wrap { border: 0; background: transparent; overflow: visible; }
+  .funding-table, .funding-table tbody, .funding-table tfoot { display: block; }
+  .funding-table thead { display: none; }
+  .funding-table tr { display: grid; grid-template-columns: 1fr 1fr; gap: .1rem .9rem; padding: .7rem .8rem; border: 1px solid var(--lav-line, #dfe5e1); border-bottom: 0; background: #fff; }
+  .funding-table tbody tr:last-child, .funding-table tfoot tr { border-bottom: 1px solid var(--lav-line, #dfe5e1); }
+  .funding-table :is(th, td) { padding: .2rem 0; border: 0; background: transparent !important; }
+  .funding-table tr.open, .funding-table tr.funding-detail { background: #fafcfb; }
+  .funding-table tr > th { grid-column: 1 / -1; padding-bottom: .35rem; }
+  .funding-table td.num { display: flex; justify-content: space-between; gap: .5rem; text-align: right; }
+  .funding-table td[data-label]::before { content: attr(data-label); color: var(--lav-muted, #687771); font-size: .74rem; text-align: left; white-space: normal; }
+  .funding-table td:not(.num)[data-label] { grid-column: 1 / -1; }
+  .funding-table td:not(.num)[data-label]::before { display: block; }
+  .funding-table tr.funding-detail { display: block; }
+  .funding-table tr.funding-detail > td { display: block; padding: .3rem 0; }
+  .funding-uses li { grid-template-columns: minmax(0, 1fr) auto; }
+  .funding-uses li > span:first-child { grid-column: 1 / -1; }
+}

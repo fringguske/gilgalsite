@@ -138,7 +138,7 @@ export function actionLabelFor(priority: NotificationPriority): string {
 export const AppRoutePaths: ReadonlySet<string> = new Set([
   '/', '/tasks', '/notifications', '/projects', '/requisitions', '/sourcing', '/purchase-orders', '/access',
   '/suppliers', '/inventory', '/delivery-checks', '/finance', '/petty-cash', '/material-history', '/cash-book',
-  '/opening-positions', '/custody-close-out', '/period-close', '/audit',
+  '/opening-positions', '/custody-close-out', '/period-close', '/audit', '/funding-approvals',
 ])
 
 /**

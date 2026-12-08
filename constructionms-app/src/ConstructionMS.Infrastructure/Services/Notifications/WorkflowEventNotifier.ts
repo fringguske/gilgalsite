@@ -100,9 +100,9 @@ export function noticeForEvent(event: WorkflowEvent): EventNotice | null {
         ? outcome('Opening cash not approved', `${ref} was not approved. Open it to see the reason.`, 'Your opening cash position was not approved.', '/opening-positions', 'Finance', 'Submitter')
         : outcome('Opening stock not approved', `${ref} was not approved. Open it to see the reason.`, 'Your opening stock was not approved.', '/opening-positions', 'Store', 'Submitter')
     case 'ControlEvents:CashTopUpApproved':
-      return outcome('Top-up approved', `${ref} was approved and is now in the cash account.`, 'Your top-up from the budget was approved.', '/cash-book', 'Finance', 'Submitter')
+      return outcome('Top-up approved', `${ref} was approved and is now in the cash account.`, 'Your top-up from the budget was approved.', '/finance?section=summary', 'Finance', 'Submitter')
     case 'ControlEvents:CashTopUpRejected':
-      return outcome('Top-up not approved', `${ref} was not approved. Open it to see the reason.`, 'Your top-up from the budget was not approved.', '/cash-book', 'Finance', 'Submitter')
+      return outcome('Top-up not approved', `${ref} was not approved. Open it to see the reason.`, 'Your top-up from the budget was not approved.', '/finance?section=summary', 'Finance', 'Submitter')
     case 'ControlEvents:CeoExceptionRejected':
       return outcome('Supplier invoice not approved', `Invoice ${ref} was not approved for payment.`, 'A supplier invoice you recorded was not approved.', '/finance', 'Finance', 'Submitter')
     case 'PurchaseOrderEvents:Rejected':

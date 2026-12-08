@@ -853,6 +853,7 @@ export interface CashTopUp {
 
 export interface BudgetRelease {
   projectId: number; projectName: string; allocated: string; released: string; pending: string; available: string
+  cashInHand: string
 }
 
 export interface CashTopUpList { items: CashTopUp[]; budgets: BudgetRelease[] }

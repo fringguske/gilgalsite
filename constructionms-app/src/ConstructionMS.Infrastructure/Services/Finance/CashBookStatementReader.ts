@@ -22,6 +22,12 @@ const descriptions: Record<string, string> = {
   TransactionCost: 'M-Pesa transaction cost',
 }
 
+const SourceTypes = new Set(['Payment', 'PettyCashDisbursement', 'PettyCashReconciliation', 'CashTopUp', 'OpeningPosition', 'ControlledCorrection'])
+
+function sourceTypeOf(referenceType: string): CashBookMovement['sourceType'] {
+  return SourceTypes.has(referenceType) ? referenceType as CashBookMovement['sourceType'] : null
+}
+
 function amountColumns(delta: Decimal) {
   return {
     cashIn: delta.gt(0) ? delta.toFixed(2) : null,
@@ -69,6 +75,8 @@ export async function readCashBookStatement(db: AppDbContext, filters: CashBookS
         reference: ledger.referenceNumber,
         occurredAt: ledger.postedAt,
         entryType: ledger.entryType,
+        referenceType: ledger.referenceType,
+        referenceId: ledger.referenceId,
         amount: sql<string>`${ledger.amountDelta}::text`,
         notes: ledger.notes,
         description: sql<string | null>`coalesce(${suppliers.name}, ${pettyCashRequests.purpose}, ${returnRequest.purpose})`,
@@ -106,6 +114,9 @@ export async function readCashBookStatement(db: AppDbContext, filters: CashBookS
           accountName: accountNames.get(row.accountId)!,
           ...amountColumns(delta),
           balance: balance.toFixed(2),
+          sourceType: sourceTypeOf(row.referenceType),
+          sourceId: row.referenceId,
+          kind,
         })
       }
     }
@@ -142,6 +153,9 @@ async function readUnassignedMovements(
 
   const supplierRows = await tx.select({
     id: sql<string>`'payment-' || ${payments.id}`,
+    sourceType: sql<'Payment'>`'Payment'`,
+    sourceId: payments.id,
+    kind: sql<string>`'Supplier payment'`,
     projectId: supplierInvoices.projectId,
     reference: payments.paymentNumber,
     occurredAt: payments.paidAt,
@@ -157,6 +171,9 @@ async function readUnassignedMovements(
 
   const disbursementRows = await tx.select({
     id: sql<string>`'disbursement-' || ${pettyCashDisbursements.id}`,
+    sourceType: sql<'PettyCashDisbursement'>`'PettyCashDisbursement'`,
+    sourceId: pettyCashDisbursements.id,
+    kind: sql<string>`'Petty cash disbursed'`,
     projectId: pettyCashRequests.projectId,
     reference: pettyCashDisbursements.disbursementNumber,
     occurredAt: pettyCashDisbursements.disbursedAt,
@@ -171,6 +188,9 @@ async function readUnassignedMovements(
   // M-Pesa charges on payments and handovers that were not taken from a cash account.
   const supplierCostRows = await tx.select({
     id: sql<string>`'payment-cost-' || ${payments.id}`,
+    sourceType: sql<'Payment'>`'Payment'`,
+    sourceId: payments.id,
+    kind: sql<string>`'M-Pesa transaction cost'`,
     projectId: supplierInvoices.projectId,
     reference: payments.paymentNumber,
     occurredAt: payments.paidAt,
@@ -186,6 +206,9 @@ async function readUnassignedMovements(
 
   const disbursementCostRows = await tx.select({
     id: sql<string>`'disbursement-cost-' || ${pettyCashDisbursements.id}`,
+    sourceType: sql<'PettyCashDisbursement'>`'PettyCashDisbursement'`,
+    sourceId: pettyCashDisbursements.id,
+    kind: sql<string>`'M-Pesa transaction cost'`,
     projectId: pettyCashRequests.projectId,
     reference: pettyCashDisbursements.disbursementNumber,
     occurredAt: pettyCashDisbursements.disbursedAt,
@@ -200,6 +223,9 @@ async function readUnassignedMovements(
 
   const returnRows = await tx.select({
     id: sql<string>`'return-' || ${pettyCashReconciliations.id}`,
+    sourceType: sql<'PettyCashReconciliation'>`'PettyCashReconciliation'`,
+    sourceId: pettyCashReconciliations.id,
+    kind: sql<string>`'Petty cash returned'`,
     projectId: pettyCashRequests.projectId,
     reference: pettyCashReconciliations.reconciliationNumber,
     occurredAt: pettyCashReconciliations.reviewedAt,

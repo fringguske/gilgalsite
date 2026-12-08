@@ -1092,7 +1092,16 @@ export class FinanceWorkflowService implements IFinanceWorkflowService {
       inArray(cashTopUps.projectId, projectIds),
       sql`(${cashTopUps.status} = 'AwaitingApproval' OR ${cashTopUps.requestedAt} > now() - interval '90 days')`))
     const states = await budgetReleaseStatesAsync(this.db, projectIds)
-    return { items, budgets: [...states.values()].sort((a, b) => a.projectName.localeCompare(b.projectName)).map(toBudgetReleaseDto) }
+    const balances = await this.db
+      .select({ projectId: cashAccounts.projectId, total: sql<string>`COALESCE(SUM(${cashAccounts.balance}), 0)::text` })
+      .from(cashAccounts).where(inArray(cashAccounts.projectId, projectIds)).groupBy(cashAccounts.projectId)
+    const cashInHand = new Map(balances.map(row => [row.projectId, dec(row.total)]))
+    return {
+      items,
+      budgets: [...states.values()]
+        .sort((a, b) => a.projectName.localeCompare(b.projectName))
+        .map(state => toBudgetReleaseDto(state, cashInHand.get(state.projectId) ?? dec(0))),
+    }
   }
 
   async requestCashTopUpAsync(request: RequestCashTopUpDto, actorUserId: number, actorRole: string): Promise<CashTopUpResponseDto> {
@@ -1719,8 +1728,9 @@ function pageOf<T>(items: T[], total: number, page: number, pageSize: number): P
   return createPaginatedResult({ items, totalCount: total, page, pageSize })
 }
 
-function toBudgetReleaseDto(state: BudgetReleaseState): BudgetReleaseDto {
+function toBudgetReleaseDto(state: BudgetReleaseState, cashInHand: Decimal): BudgetReleaseDto {
   return {
+    cashInHand: cashInHand.toFixed(2),
     projectId: state.projectId,
     projectName: state.projectName,
     allocated: state.allocated.toFixed(2),

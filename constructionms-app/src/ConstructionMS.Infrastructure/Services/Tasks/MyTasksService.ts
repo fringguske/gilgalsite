@@ -288,7 +288,7 @@ export class MyTasksService implements IMyTasksService {
         key: `cash-top-up-decision:${item.id}`, type: 'CashTopUpDecision', title: 'Approve money from the budget',
         detail: `${item.cashAccountName} · KES ${money(item.amount)} · ${item.topUpNumber}`, requiredRole: 'CEO',
         projectId: item.projectId, projectName: item.projectName, sourceType: 'CashTopUp', sourceId: item.id,
-        targetPath: '/cash-book', openedAt: item.requestedAt, urgent: true,
+        targetPath: '/funding-approvals', openedAt: item.requestedAt, urgent: true,
       })
     }
 

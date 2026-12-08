@@ -1,17 +1,36 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { Fragment, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { formatNumber } from '@/ConstructionMS.Application/Common/Money'
 import {
   cashBookMonthPattern, currentCashBookMonth, type CashBookMovement, type CashBookStatementDto,
 } from '@/ConstructionMS.Application/DTOs/Finance/CashBookStatementDto'
-import { financeApi, type CashTopUp, type CashTopUpList, type CurrentUser } from './api'
-import { ScrollableTable } from './ScrollableTable'
+import { financeApi, type CurrentUser } from './api'
 import './live-cash-book.css'
 
-const day = new Intl.DateTimeFormat('en-KE', { timeZone: 'Africa/Nairobi', month: 'short', day: 'numeric' })
+/**
+ * The cashbook shows cash only: each cash account's opening balance, money in, money out and closing balance for
+ * a month, and every movement in between. Budgets and top-ups live under Budgets & funding.
+ */
 
-function money(amount: string | null) {
-  return amount === null ? '—' : formatNumber(amount).replace(/\.00$/, '')
+const PageSize = 50
+const day = new Intl.DateTimeFormat('en-KE', { timeZone: 'Africa/Nairobi', day: 'numeric', month: 'short' })
+const dateTime = new Intl.DateTimeFormat('en-KE', { timeZone: 'Africa/Nairobi', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+const monthName = new Intl.DateTimeFormat('en-KE', { timeZone: 'Africa/Nairobi', month: 'long', year: 'numeric' })
+
+function amount(value: string | null) {
+  return value === null ? '' : formatNumber(value).replace(/\.00$/, '')
+}
+
+/** Where the record behind a line can be opened, with its documents. */
+function recordLink(row: CashBookMovement): { to: string; label: string } | null {
+  switch (row.sourceType) {
+    case 'Payment': return row.sourceId ? { to: `/finance?section=executed&paymentId=${row.sourceId}`, label: 'Open the payment and its files' } : null
+    case 'PettyCashDisbursement':
+    case 'PettyCashReconciliation': return { to: '/petty-cash', label: 'Open petty cash' }
+    case 'CashTopUp': return { to: '/finance?section=summary', label: 'Open Budgets & funding' }
+    case 'OpeningPosition': return { to: '/opening-positions', label: 'Open opening cash' }
+    default: return null
+  }
 }
 
 export default function LiveCashBookView({ currentUser }: { currentUser: CurrentUser }) {
@@ -22,8 +41,6 @@ export default function LiveCashBookView({ currentUser }: { currentUser: Current
   const [refresh, setRefresh] = useState(0)
   const [loaded, setLoaded] = useState<{ key: string; data: CashBookStatementDto } | null>(null)
   const [failure, setFailure] = useState<{ key: string; refresh: number; message: string } | null>(null)
-  const [topUps, setTopUps] = useState<CashTopUpList | null>(null)
-  const [topUpError, setTopUpError] = useState<string | null>(null)
   const filterKey = `${month}/${projectId ?? ''}/${cashAccountId ?? ''}`
   const statement = loaded?.key === filterKey ? loaded.data : null
   const error = failure?.key === filterKey && failure.refresh === refresh ? failure.message : null
@@ -31,12 +48,7 @@ export default function LiveCashBookView({ currentUser }: { currentUser: Current
   useEffect(() => {
     const controller = new AbortController()
     financeApi.cashBookStatement({ month, projectId, cashAccountId }, controller.signal)
-      .then(data => {
-        if (!controller.signal.aborted) {
-          setLoaded({ key: filterKey, data })
-          setFailure(null)
-        }
-      })
+      .then(data => { if (!controller.signal.aborted) { setLoaded({ key: filterKey, data }); setFailure(null) } })
       .catch(cause => {
         if (!controller.signal.aborted) {
           setFailure({ key: filterKey, refresh, message: cause instanceof Error ? cause.message : 'The cashbook could not be loaded.' })
@@ -44,14 +56,6 @@ export default function LiveCashBookView({ currentUser }: { currentUser: Current
       })
     return () => controller.abort()
   }, [month, projectId, cashAccountId, filterKey, refresh])
-
-  useEffect(() => {
-    const controller = new AbortController()
-    financeApi.cashTopUps(projectId, controller.signal)
-      .then(data => { if (!controller.signal.aborted) { setTopUps(data); setTopUpError(null) } })
-      .catch(cause => { if (!controller.signal.aborted) setTopUpError(cause instanceof Error ? cause.message : 'Top-ups could not be loaded.') })
-    return () => controller.abort()
-  }, [projectId, refresh])
 
   useEffect(() => {
     const updateWhenVisible = () => { if (!document.hidden) setRefresh(value => value + 1) }
@@ -67,337 +71,161 @@ export default function LiveCashBookView({ currentUser }: { currentUser: Current
   const projectNames = new Map(projectOptions.map(project => [project.id, project.name]))
   const accountOptions = (loaded?.data.accounts ?? []).filter(account => projectId === null || account.projectId === projectId)
   const hasAccount = accountOptions.some(account => cashAccountId === null || account.id === cashAccountId)
+  const showAccount = cashAccountId === null && accountOptions.length > 1
 
-  return <section className="cash-statement" aria-labelledby="cash-statement-title">
-    <header className="cash-statement-header">
-      <h1 id="cash-statement-title">Cashbook</h1>
-      <button type="button" onClick={() => setRefresh(value => value + 1)}>Refresh</button>
-    </header>
-    <div className="cash-statement-filters" role="group" aria-label="Cashbook filters">
-      <label>Project
-        <select value={projectId ?? ''} onChange={event => {
-          setProjectId(Number(event.currentTarget.value) || null)
-          setCashAccountId(null)
-        }}>
-          <option value="">All projects</option>
-          {projectOptions.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
-        </select>
-      </label>
-      <label>Cash account
-        <select value={cashAccountId ?? ''} onChange={event => setCashAccountId(Number(event.currentTarget.value) || null)}>
-          <option value="">All cash accounts</option>
-          {accountOptions.map(account => <option key={account.id} value={account.id}>
-            {projectId === null ? `${account.name} · ${projectNames.get(account.projectId)}` : account.name}
-          </option>)}
-        </select>
-      </label>
-      <label>Month
-        <input type="month" required placeholder="YYYY-MM" value={monthInput}
-          onChange={event => {
-            const value = event.currentTarget.value
-            setMonthInput(value)
-            if (cashBookMonthPattern.test(value)) setMonth(value)
-          }}
-          onBlur={() => setMonthInput(month)}/>
-      </label>
-    </div>
-    {error && <p className="cash-statement-message error" role="alert">{error}</p>}
-    {!statement && !error && <p className="cash-statement-message" role="status">Loading cashbook…</p>}
-    {statement && <>
-      {statement.budget && <div className="cash-budget" role="group" aria-label="Budget released to cash">
-        <BudgetFigure label="Allocated budget" amount={statement.budget.allocated}/>
-        <BudgetFigure label="Released to cash" amount={statement.budget.released}/>
-        <BudgetFigure label="Waiting for the CEO" amount={statement.budget.pending}/>
-        <BudgetFigure label="Left to release" amount={statement.budget.available} strong/>
-      </div>}
-      <TopUps
-        role={currentUser.role}
-        currentUserId={currentUser.id}
-        data={topUps}
-        error={topUpError}
-        projects={projectOptions}
-        accounts={loaded?.data.accounts ?? []}
-        selectedProjectId={projectId}
-        onChanged={() => setRefresh(value => value + 1)}
-      />
-      <div className="cash-statement-totals" role="group" aria-label="Monthly cash totals">
-        <BalanceCard label="Opening balance" amount={hasAccount ? statement.openingBalance : null}/>
-        <BalanceCard label="Total receipts" amount={hasAccount ? statement.totalReceipts : null} income/>
-        <BalanceCard label="Total payments" amount={hasAccount ? statement.totalPayments : null}/>
-        <BalanceCard label="Closing balance" amount={hasAccount ? statement.closingBalance : null}/>
+  return <div className="lav-view cashbook">
+    <header className="cashbook-head">
+      <h1>Cashbook</h1>
+      <div className="cashbook-toolbar" role="group" aria-label="Cashbook filters">
+        <label><span>Project</span>
+          <select value={projectId ?? ''} onChange={event => { setProjectId(Number(event.currentTarget.value) || null); setCashAccountId(null) }}>
+            <option value="">All projects</option>
+            {projectOptions.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
+          </select>
+        </label>
+        <label><span>Cash account</span>
+          <select value={cashAccountId ?? ''} onChange={event => setCashAccountId(Number(event.currentTarget.value) || null)}>
+            <option value="">All cash accounts</option>
+            {accountOptions.map(account => <option key={account.id} value={account.id}>
+              {projectId === null ? `${account.name} · ${projectNames.get(account.projectId)}` : account.name}
+            </option>)}
+          </select>
+        </label>
+        <label><span>Month</span>
+          <input type="month" required value={monthInput}
+            onChange={event => {
+              const value = event.currentTarget.value
+              setMonthInput(value)
+              if (cashBookMonthPattern.test(value)) setMonth(value)
+            }}
+            onBlur={() => setMonthInput(month)}/>
+        </label>
+        <button type="button" className="lav-button secondary" onClick={() => setRefresh(value => value + 1)}>Refresh</button>
       </div>
-      {hasAccount ? <MovementTable
-        label="Cash account transactions"
-        movements={statement.movements}
-        opening={{ date: `${statement.month}-01`, balance: statement.openingBalance }}
-      /> : <p className="cash-statement-message">{projectOptions.length ? 'No cash accounts are available for this selection.' : 'No projects are available to you.'}</p>}
-      {!!statement.unassignedMovements.length && <section className="cash-statement-unassigned" aria-label="Transactions without a cash account">
-        <h2>Transactions without a cash account</h2>
-        <p>The balance cards reflect posted cash account activity.</p>
-        <MovementTable label="Transactions without a cash account" movements={statement.unassignedMovements}/>
-      </section>}
-      <footer className="cash-statement-footer">
-        <Link to="/finance?section=executed">View captured receipts</Link>
-      </footer>
-    </>}
-  </section>
-}
+    </header>
 
-function BalanceCard({ label, amount, income }: { label: string; amount: string | null; income?: boolean }) {
-  return <div className="cash-statement-total">
-    <div>{label}</div>
-    <strong className={income ? 'cash-statement-in' : undefined}>{money(amount)}</strong>
-    <div>KES</div>
+    {error && <p className="cashbook-message error" role="alert">{error}</p>}
+    {!statement && !error && <p className="cashbook-message" role="status">Loading cashbook…</p>}
+    {statement && <>
+      {hasAccount ? <>
+        <dl className="cashbook-summary" aria-label={`Cash for ${monthName.format(new Date(`${statement.month}-15T12:00:00+03:00`))}, in KES`}>
+          <div><dt>Opening balance</dt><dd>{amount(statement.openingBalance)}</dd></div>
+          <div><dt>Receipts</dt><dd>{amount(statement.totalReceipts)}</dd></div>
+          <div><dt>Payments</dt><dd>{amount(statement.totalPayments)}</dd></div>
+          <div className="closing"><dt>Closing balance</dt><dd>{amount(statement.closingBalance)}</dd></div>
+        </dl>
+        <Ledger
+          key={filterKey}
+          label="Cash account transactions"
+          rows={statement.movements}
+          opening={{ date: `${statement.month}-01`, balance: statement.openingBalance }}
+          showAccount={showAccount}
+          showProject={projectId === null && projectOptions.length > 1}
+          empty={`No cash movements in ${monthName.format(new Date(`${statement.month}-15T12:00:00+03:00`))}.`}
+        />
+      </> : <p className="cashbook-message">
+        {projectOptions.length === 0 ? 'No projects are available to you.' : 'This selection has no cash account yet.'}
+        {projectOptions.length > 0 && currentUser.role === 'Finance Officer' && <> <Link to="/finance?section=summary">Top up a cash account under Budgets &amp; funding.</Link></>}
+      </p>}
+      {statement.unassignedMovements.length > 0 && <Unassigned key={`u-${filterKey}`} rows={statement.unassignedMovements} showProject={projectId === null && projectOptions.length > 1}/>}
+      <p className="cashbook-links">
+        Amounts in KES · <Link to="/finance?section=executed">Supplier payments and receipts</Link> · <Link to="/finance?section=summary">Budgets &amp; funding</Link>
+      </p>
+    </>}
   </div>
 }
 
-function MovementTable({ label, movements, opening }: {
+/** Paid out or returned without a cash account. Kept apart and out of the balances above, exactly as recorded. */
+function Unassigned({ rows, showProject }: { rows: CashBookMovement[]; showProject: boolean }) {
+  const totals = useMemo(() => rows.reduce((sum, row) => ({
+    in: sum.in + Number(row.cashIn ?? 0),
+    out: sum.out + Number(row.cashOut ?? 0),
+  }), { in: 0, out: 0 }), [rows])
+  return <details className="cashbook-unassigned">
+    <summary>
+      <span>Without a cash account</span>
+      <span>{rows.length} {rows.length === 1 ? 'transaction' : 'transactions'} · {amount(totals.out.toFixed(2))} out{totals.in > 0 && ` · ${amount(totals.in.toFixed(2))} in`}</span>
+    </summary>
+    <p className="cashbook-message">Recorded before a cash account was set up for the building. They are not part of the balances above.</p>
+    <Ledger label="Transactions without a cash account" rows={rows} showAccount={false} showProject={showProject} empty=""/>
+  </details>
+}
+
+function Ledger({ label, rows, opening, showAccount, showProject, empty }: {
   label: string
-  movements: CashBookMovement[]
+  rows: CashBookMovement[]
   opening?: { date: string; balance: string }
+  showAccount: boolean
+  showProject: boolean
+  empty: string
 }) {
-  return <ScrollableTable label={label}>
-    <table className="cash-statement-table">
+  const [page, setPage] = useState(1)
+  const [openId, setOpenId] = useState<string | null>(null)
+  const pages = Math.max(1, Math.ceil(rows.length / PageSize))
+  const current = Math.min(page, pages)
+  const visible = rows.slice((current - 1) * PageSize, current * PageSize)
+  const withBalance = Boolean(opening)
+  const columns = 4 + (showProject || showAccount ? 1 : 0) + (withBalance ? 1 : 0)
+
+  return <div className="cashbook-ledger">
+    <table aria-label={label}>
       <thead><tr>
-        <th scope="col">Date</th><th scope="col">Description</th><th scope="col">Project</th>
-        <th scope="col" className="cash-statement-amount">In</th>
-        <th scope="col" className="cash-statement-amount">Out</th>
-        {opening && <th scope="col" className="cash-statement-amount">Balance</th>}
+        <th scope="col" className="date">Date</th>
+        <th scope="col">Description</th>
+        {(showProject || showAccount) && <th scope="col" className="where">{showAccount ? 'Account' : 'Project'}</th>}
+        <th scope="col" className="num">Receipts</th>
+        <th scope="col" className="num">Payments</th>
+        {withBalance && <th scope="col" className="num">Balance</th>}
       </tr></thead>
       <tbody>
-        {opening && <tr className="cash-statement-opening">
-          <td><time dateTime={opening.date}>{day.format(new Date(`${opening.date}T12:00:00+03:00`))}</time></td>
-          <th scope="row">Opening balance</th><td>—</td>
-          <td className="cash-statement-amount">—</td><td className="cash-statement-amount">—</td>
-          <td className="cash-statement-amount">{money(opening.balance)}</td>
+        {opening && current === 1 && <tr className="opening">
+          <td className="date">{day.format(new Date(`${opening.date}T12:00:00+03:00`))}</td>
+          <th scope="row">Opening balance</th>
+          {(showProject || showAccount) && <td className="where"/>}
+          <td className="num"/><td className="num"/>
+          <td className="num bal">{amount(opening.balance)}</td>
         </tr>}
-        {movements.map(row => <tr key={row.id}>
-          <td><time dateTime={row.occurredAt}>{day.format(new Date(row.occurredAt))}</time></td>
-          <th scope="row">
-            {row.description}
-            <small>{row.detail && `${row.detail} · `}{row.reference}</small>
-          </th>
-          <td>{row.projectName}{row.accountName && <small>{row.accountName}</small>}</td>
-          <td className={`cash-statement-amount${row.cashIn === null ? '' : ' cash-statement-in'}`}>{money(row.cashIn)}</td>
-          <td className="cash-statement-amount">{money(row.cashOut)}</td>
-          {opening && <td className="cash-statement-amount">{money(row.balance)}</td>}
-        </tr>)}
-        {!movements.length && <tr><td colSpan={6} className="cash-statement-empty">No cash movements in this month.</td></tr>}
+        {visible.map(row => {
+          const open = openId === row.id
+          const link = recordLink(row)
+          // The type is shown on its own; the details line need not start with it again.
+          const detail = row.detail?.startsWith(`${row.kind} · `) ? row.detail.slice(row.kind.length + 3) : row.detail === row.kind ? null : row.detail
+          return <Fragment key={row.id}>
+            <tr className={open ? 'open' : ''}>
+              <td className="date"><time dateTime={row.occurredAt}>{day.format(new Date(row.occurredAt))}</time></td>
+              <th scope="row" className="desc">
+                <button type="button" aria-expanded={open} onClick={() => setOpenId(open ? null : row.id)}>
+                  <span aria-hidden="true">{open ? '▾' : '▸'}</span>{row.description}
+                </button>
+              </th>
+              {(showProject || showAccount) && <td className="where">{showAccount ? row.accountName ?? row.projectName : row.projectName}</td>}
+              <td className="num in">{amount(row.cashIn)}</td>
+              <td className="num out">{amount(row.cashOut)}</td>
+              {withBalance && <td className="num bal">{amount(row.balance)}</td>}
+              <td className="signed" aria-hidden="true">{row.cashIn ? `+${amount(row.cashIn)}` : `−${amount(row.cashOut)}`}</td>
+            </tr>
+            {open && <tr className="details"><td colSpan={columns}>
+              <dl>
+                <div><dt>Type</dt><dd>{row.kind}</dd></div>
+                {detail && <div className="wide"><dt>Details</dt><dd>{detail}</dd></div>}
+                <div><dt>Reference</dt><dd>{row.reference}</dd></div>
+                <div><dt>Recorded</dt><dd>{dateTime.format(new Date(row.occurredAt))}</dd></div>
+                <div><dt>Project</dt><dd>{row.projectName}</dd></div>
+                <div><dt>Cash account</dt><dd>{row.accountName ?? 'None'}</dd></div>
+              </dl>
+              {link && <Link to={link.to}>{link.label}</Link>}
+            </td></tr>}
+          </Fragment>
+        })}
+        {rows.length === 0 && empty && <tr><td colSpan={columns} className="empty">{empty}</td></tr>}
       </tbody>
     </table>
-  </ScrollableTable>
-}
-
-function BudgetFigure({ label, amount, strong }: { label: string; amount: string; strong?: boolean }) {
-  return <div className={strong ? 'cash-budget-figure strong' : 'cash-budget-figure'}>
-    <span>{label}</span>
-    <b>KES {money(amount)}</b>
+    {rows.length > PageSize && <nav className="cashbook-pages" aria-label={`${label} pages`}>
+      <span>{((current - 1) * PageSize + 1).toLocaleString('en-KE')}–{Math.min(current * PageSize, rows.length).toLocaleString('en-KE')} of {rows.length.toLocaleString('en-KE')}</span>
+      <button type="button" className="lav-button secondary" disabled={current === 1} onClick={() => { setPage(1); setOpenId(null) }}>First</button>
+      <button type="button" className="lav-button secondary" disabled={current === 1} onClick={() => { setPage(current - 1); setOpenId(null) }}>Previous</button>
+      <button type="button" className="lav-button secondary" disabled={current === pages} onClick={() => { setPage(current + 1); setOpenId(null) }}>Next</button>
+      <button type="button" className="lav-button secondary" disabled={current === pages} onClick={() => { setPage(pages); setOpenId(null) }}>Last</button>
+    </nav>}
   </div>
-}
-
-const topUpMethods: [string, string][] = [['MPesa', 'M-Pesa'], ['BankTransfer', 'Bank transfer'], ['Cash', 'Cash'], ['Cheque', 'Cheque']]
-const topUpStatus: Record<CashTopUp['status'], string> = { AwaitingApproval: 'Waiting for the CEO', Approved: 'Approved', Rejected: 'Not approved' }
-const fullDay = new Intl.DateTimeFormat('en-KE', { timeZone: 'Africa/Nairobi', day: 'numeric', month: 'short', year: 'numeric' })
-
-/**
- * Money released from a building's allocated budget into a cash account: the Finance Officer records it, the CEO
- * approves it, and only then is it cash in on the cashbook.
- */
-function TopUps({ role, currentUserId, data, error, projects, accounts, selectedProjectId, onChanged }: {
-  role: CurrentUser['role']
-  currentUserId: number
-  data: CashTopUpList | null
-  error: string | null
-  projects: { id: number; name: string }[]
-  accounts: { id: number; projectId: number; name: string }[]
-  selectedProjectId: number | null
-  onChanged: () => void
-}) {
-  const [formOpen, setFormOpen] = useState(false)
-  const canRequest = role === 'Finance Officer'
-  const canDecide = role === 'CEO'
-  const items = data?.items ?? []
-  const waiting = items.filter(item => item.status === 'AwaitingApproval')
-  const recent = items.filter(item => item.status !== 'AwaitingApproval').slice(0, 6)
-
-  return <section className="cash-top-ups" aria-labelledby="cash-top-ups-title">
-    <header>
-      <div>
-        <h2 id="cash-top-ups-title">Top-ups from the budget</h2>
-        <p>Money released from a building&apos;s allocated budget into its cash account. It counts as cash in once the CEO approves it.</p>
-      </div>
-      {canRequest && !formOpen && <button type="button" className="cash-top-up-open" onClick={() => setFormOpen(true)}>Top up a cash account</button>}
-    </header>
-    {error && <p className="cash-statement-message error" role="alert">{error}</p>}
-    {canRequest && formOpen && data && <TopUpForm
-      budgets={data.budgets}
-      projects={projects}
-      accounts={accounts}
-      initialProjectId={selectedProjectId ?? (projects.length === 1 ? projects[0]!.id : null)}
-      onCancel={() => setFormOpen(false)}
-      onSaved={() => { setFormOpen(false); onChanged() }}
-    />}
-    {waiting.length > 0 && <ul className="cash-top-up-list" aria-label="Top-ups waiting for the CEO">
-      {waiting.map(item => <TopUpRow key={item.id} item={item} canDecide={canDecide && item.requestedByUserId !== currentUserId} onDecided={onChanged}/>)}
-    </ul>}
-    {!data && !error && <p className="cash-statement-message" role="status">Loading top-ups…</p>}
-    {data && waiting.length === 0 && <p className="cash-statement-message">{canDecide ? 'No top-up is waiting for your approval.' : 'No top-up is waiting for the CEO.'}</p>}
-    {recent.length > 0 && <details className="cash-top-up-recent">
-      <summary>Recent decisions ({recent.length})</summary>
-      <ul className="cash-top-up-list">{recent.map(item => <TopUpRow key={item.id} item={item} canDecide={false} onDecided={onChanged}/>)}</ul>
-    </details>}
-  </section>
-}
-
-function TopUpRow({ item, canDecide, onDecided }: { item: CashTopUp; canDecide: boolean; onDecided: () => void }) {
-  const [mode, setMode] = useState<'idle' | 'approve' | 'reject'>('idle')
-  const [notes, setNotes] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
-  async function decide(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (busy) return
-    setBusy(true)
-    setError(null)
-    try {
-      await financeApi.decideCashTopUp(item.id, { approve: mode === 'approve', notes: notes.trim() || null })
-      onDecided()
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'The decision could not be saved.')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return <li className={`cash-top-up ${item.status.toLowerCase()}`}>
-    <div className="cash-top-up-main">
-      <div>
-        <strong>KES {money(item.amount.toFixed(2))}</strong>
-        <span>{item.projectName} · {item.cashAccountName}{item.isNewAccount && ' (new account)'}</span>
-      </div>
-      <em className={`cash-top-up-status ${item.status.toLowerCase()}`}>{topUpStatus[item.status]}</em>
-    </div>
-    <p className="cash-top-up-meta">
-      {[
-        `${topUpMethods.find(([key]) => key === item.method)?.[1] ?? item.method}${item.externalReference ? ` ${item.externalReference}` : ''}`,
-        `Recorded by ${item.requestedByName} on ${fullDay.format(new Date(item.requestedAt))}`,
-        item.topUpNumber,
-      ].join(' · ')}
-    </p>
-    {item.notes && <p className="cash-top-up-meta">{item.notes}</p>}
-    {item.decidedByName && <p className="cash-top-up-meta">
-      {item.status === 'Approved' ? 'Approved' : 'Not approved'} by {item.decidedByName}{item.decidedAt && ` on ${fullDay.format(new Date(item.decidedAt))}`}{item.decisionNotes && `: ${item.decisionNotes}`}
-    </p>}
-    {canDecide && mode === 'idle' && <div className="cash-top-up-actions">
-      <button type="button" className="approve" onClick={() => { setMode('approve'); setNotes(''); setError(null) }}>Approve</button>
-      <button type="button" onClick={() => { setMode('reject'); setNotes(''); setError(null) }}>Decline</button>
-    </div>}
-    {canDecide && mode !== 'idle' && <form className="cash-top-up-confirm" onSubmit={decide}>
-      <p>{mode === 'approve'
-        ? `Approve KES ${money(item.amount.toFixed(2))} into ${item.cashAccountName}? It comes out of the ${item.projectName} budget and shows as cash in.`
-        : 'Decline this top-up? The Finance Officer sees your reason.'}</p>
-      <label>{mode === 'approve' ? 'Note (optional)' : 'Reason'}
-        <textarea rows={2} maxLength={1000} required={mode === 'reject'} minLength={mode === 'reject' ? 3 : undefined} value={notes} onChange={event => setNotes(event.currentTarget.value)}/>
-      </label>
-      {error && <p className="cash-statement-message error" role="alert">{error}</p>}
-      <div className="cash-top-up-actions">
-        <button className={mode === 'approve' ? 'approve' : 'decline'} disabled={busy || (mode === 'reject' && notes.trim().length < 3)}>
-          {busy ? 'Saving…' : mode === 'approve' ? 'Approve top-up' : 'Decline top-up'}
-        </button>
-        <button type="button" disabled={busy} onClick={() => { setMode('idle'); setError(null) }}>Cancel</button>
-      </div>
-    </form>}
-  </li>
-}
-
-function TopUpForm({ budgets, projects, accounts, initialProjectId, onCancel, onSaved }: {
-  budgets: CashTopUpList['budgets']
-  projects: { id: number; name: string }[]
-  accounts: { id: number; projectId: number; name: string }[]
-  initialProjectId: number | null
-  onCancel: () => void
-  onSaved: () => void
-}) {
-  const [projectId, setProjectId] = useState<number | null>(initialProjectId)
-  const projectAccounts = accounts.filter(account => account.projectId === projectId)
-  const projectName = projects.find(project => project.id === projectId)?.name ?? ''
-  const [account, setAccount] = useState(() => accounts.find(item => item.projectId === initialProjectId)?.name ?? '')
-  const [newAccount, setNewAccount] = useState('')
-  const [amount, setAmount] = useState('')
-  const [method, setMethod] = useState('MPesa')
-  const [reference, setReference] = useState('')
-  const [notes, setNotes] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const budget = budgets.find(item => item.projectId === projectId) ?? null
-  const available = budget ? Math.max(0, Number(budget.available)) : 0
-  const accountName = account === '' ? (newAccount.trim() || (projectName ? `${projectName} cash` : '')) : account
-  const value = Number(amount)
-  const tooMuch = Number.isFinite(value) && value > available
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (busy || projectId === null) return
-    setBusy(true)
-    setError(null)
-    try {
-      await financeApi.requestCashTopUp({
-        projectId, cashAccountName: accountName, amount: value, method,
-        externalReference: reference.trim() || null, notes: notes.trim() || null,
-      })
-      onSaved()
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'The top-up could not be saved.')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return <form className="cash-top-up-form" onSubmit={submit}>
-    <div className="cash-top-up-fields">
-      <label>Building
-        <select required value={projectId ?? ''} onChange={event => {
-          const next = Number(event.currentTarget.value) || null
-          setProjectId(next)
-          setAccount(accounts.find(item => item.projectId === next)?.name ?? '')
-        }}>
-          <option value="">Choose building</option>
-          {projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
-        </select>
-      </label>
-      <label>Cash account
-        <select value={account} onChange={event => setAccount(event.currentTarget.value)} disabled={projectId === null}>
-          {projectAccounts.map(item => <option key={item.id} value={item.name}>{item.name}</option>)}
-          <option value="">New cash account…</option>
-        </select>
-      </label>
-      {account === '' && <label>New account name
-        <input maxLength={100} placeholder={projectName ? `${projectName} cash` : 'Account name'} value={newAccount} onChange={event => setNewAccount(event.currentTarget.value)}/>
-      </label>}
-      <label>Amount (KES)
-        <input type="number" required min="1" step="0.01" max={available || undefined} value={amount} onChange={event => setAmount(event.currentTarget.value)} aria-invalid={tooMuch}/>
-      </label>
-      <label>Sent by
-        <select value={method} onChange={event => setMethod(event.currentTarget.value)}>
-          {topUpMethods.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-        </select>
-      </label>
-      <label><span>M-Pesa code or bank reference <small>(optional)</small></span>
-        <input maxLength={100} value={reference} onChange={event => setReference(event.currentTarget.value)}/>
-      </label>
-      <label className="wide"><span>Note <small>(optional)</small></span>
-        <input maxLength={1000} value={notes} onChange={event => setNotes(event.currentTarget.value)} placeholder="For example: for this week's petty cash"/>
-      </label>
-    </div>
-    {projectId !== null && budget && <p className={tooMuch ? 'cash-statement-message error' : 'cash-top-up-left'}>
-      {projectName} has KES {money(available.toFixed(2))} of its budget left to release
-      {Number(budget.pending) > 0 && ` (KES ${money(budget.pending)} already waiting for the CEO)`}.
-    </p>}
-    {error && <p className="cash-statement-message error" role="alert">{error}</p>}
-    <div className="cash-top-up-actions">
-      <button className="approve" disabled={busy || projectId === null || !accountName || !(value > 0) || tooMuch}>{busy ? 'Sending…' : 'Send to the CEO for approval'}</button>
-      <button type="button" disabled={busy} onClick={onCancel}>Cancel</button>
-    </div>
-  </form>
 }
