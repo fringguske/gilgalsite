@@ -110,9 +110,13 @@ export interface PaymentResponseDto {
   receiptNumber: string
   requisitionId: number | null
   invoiceNumber: string
+  projectId: number
   projectName: string
   supplierName: string
   materialName: string | null
+  /** The invoiced quantity, in the material's unit. */
+  quantity: number
+  unit: string | null
 }
 
 export interface CashBookResponseDto {

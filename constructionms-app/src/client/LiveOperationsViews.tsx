@@ -585,6 +585,40 @@ const paymentDate = new Intl.DateTimeFormat('en-KE', {
   day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Africa/Nairobi',
 })
 
+/** Supplier payments made through Gilgal Site, newest first, in the same columns as the captured receipts below. */
+function PaymentsMade({ payments, currentUser }: { payments: Payment[]; currentUser: CurrentUser }) {
+  return <section className="ops-payment-register" aria-label="Paid in Gilgal Site">
+    <h3>Paid in Gilgal Site <span className="ops-register-count">({payments.length})</span></h3>
+    {payments.length ? <ScrollableTable className="ops-payment-table" label="Payments made in Gilgal Site">
+      <table className="ops-receipt-table">
+        <thead><tr>
+          <th scope="col">Date</th>
+          <th scope="col">Payment no. / ref.</th>
+          <th scope="col">Material</th>
+          <th scope="col">Quantity</th>
+          <th scope="col">Supplier</th>
+          <th scope="col" className="ops-receipt-amount">Paid</th>
+          <th scope="col">Files</th>
+        </tr></thead>
+        <tbody>{payments.map(payment => <tr key={payment.id}>
+          <td><time dateTime={payment.paidAt}>{paymentDate.format(new Date(payment.paidAt))}</time></td>
+          <td>
+            <strong>{payment.displayNumber}</strong>
+            {payment.externalReference !== payment.paymentNumber.toUpperCase() && <small>Ref. {payment.externalReference}</small>}
+            {payment.receiptNumber && <small>Receipt {payment.receiptNumber}</small>}
+            <PaperworkLink requisitionId={payment.requisitionId} kind="payment" id={payment.id}/>
+          </td>
+          <td>{payment.materialName || '—'}<small>{payment.projectName}</small></td>
+          <td>{formatNumber(payment.quantity, 3).replace(/\.?0+$/, '')}{payment.unit && ` ${payment.unit}`}</td>
+          <td>{payment.supplierName}<small>Invoice {payment.invoiceNumber}</small></td>
+          <td className="ops-receipt-amount">KES {formatNumber(payment.amount)}<small>{payment.method} · {payment.paidByName}</small></td>
+          <td><EvidenceFiles sourceType="Payment" sourceId={payment.id} kind="PaymentProof" label="Files" canUpload={currentUser.role === 'Finance Officer' && payment.paidByName === currentUser.fullName}/></td>
+        </tr>)}</tbody>
+      </table>
+    </ScrollableTable> : <p className="ops-payment-empty">No supplier has been paid through Gilgal Site yet.</p>}
+  </section>
+}
+
 function CapturedReceipts({ projects }: { projects: CurrentUser['projects'] }) {
   const [page, setPage] = useState(1)
   const [draft, setDraft] = useState<HistoryPaidRecordFilters>({})
@@ -605,8 +639,8 @@ function CapturedReceipts({ projects }: { projects: CurrentUser['projects'] }) {
 
   const activeFilters = Object.values(filters).some(Boolean)
 
-  return <section className="ops-payment-register" aria-label="Captured receipts">
-    <h3>Captured receipts</h3>
+  return <section className="ops-payment-register" aria-label="Receipts captured in Material history">
+    <h3>Receipts captured in Material history</h3>
     <form className="ops-receipt-filters" aria-label="Find captured receipts" onSubmit={event => {
       event.preventDefault()
       setPage(1)
@@ -867,32 +901,8 @@ export function LiveFinanceView({ currentUser }: { currentUser: CurrentUser }) {
       <header className="lav-panel-head"><h2>Executed payments</h2>
         {paymentId !== null && <button className="ops-text-action" type="button" onClick={() => setSearchParams({ section: 'executed' }, { replace: true })}>Show all payments</button>}
       </header>
+      <PaymentsMade payments={visiblePayments} currentUser={currentUser}/>
       {paymentId === null && <CapturedReceipts key={`${currentUser.id}-${role}`} projects={currentUser.projects}/>}
-      <section className="ops-payment-register" aria-label="Payments recorded in Gilgal Site">
-        <h3>Payments recorded in Gilgal Site</h3>
-        {visiblePayments.length ? <ScrollableTable className="ops-table ops-payment-table" label="Executed payments table">
-          <div className="ops-row payment head"><span>Payment</span><span>Material and supplier</span><span>Paid</span><span>Payment reference</span><span>Files</span></div>
-          {visiblePayments.map(payment => <div className="ops-row payment" key={payment.id}>
-            <span data-label="Payment">
-              <b>{payment.displayNumber}</b>
-              {payment.receiptNumber && <small>Receipt {payment.receiptNumber}</small>}
-              <time dateTime={payment.paidAt}>{paymentDate.format(new Date(payment.paidAt))}</time>
-              <PaperworkLink requisitionId={payment.requisitionId} kind="payment" id={payment.id}/>
-            </span>
-            <span data-label="Material and supplier">
-              <b>{payment.materialName || payment.supplierName}</b>
-              <small>{[payment.materialName ? payment.supplierName : null, payment.projectName].filter(Boolean).join(' · ')}</small>
-              {payment.invoiceNumber && <small>Invoice {payment.invoiceNumber}</small>}
-            </span>
-            <span data-label="Paid">KES {formatNumber(payment.amount)}<small>{payment.method}</small></span>
-            <span data-label="Payment reference">
-              <b>{payment.externalReference === payment.paymentNumber.toUpperCase() ? '—' : payment.externalReference}</b>
-              <small>Recorded by {payment.paidByName}</small>
-            </span>
-            <EvidenceFiles sourceType="Payment" sourceId={payment.id} kind="PaymentProof" label="Files" canUpload={role === 'Finance Officer' && payment.paidByName === currentUser.fullName}/>
-          </div>)}
-        </ScrollableTable> : <p className="ops-payment-empty">No payments recorded here yet.</p>}
-      </section>
     </section>}
     </>}
   </div>

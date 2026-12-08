@@ -67,16 +67,8 @@
 /* Match the readable operational type scale used in the CEO inventory workspace. */
 .technical-acceptance-toolbar>div>span,.technical-acceptance-toolbar nav button{font-size:.86rem}.technical-acceptance-toolbar nav b,.technical-decision{font-size:.8rem}.technical-delivery-list>article>header span,.technical-delivery-facts small,.technical-delivery-facts em{font-size:.82rem}.technical-delivery-facts strong,.technical-outcome-options label{font-size:.9rem}.technical-delivery-list>article>footer>span,.technical-delivery-list>article>footer>p,.technical-receipt-summary,.technical-outcome-options legend,.technical-review-result span,.technical-review-result p,.invoice-technical-state,.invoice-technical-state b{font-size:.84rem}
 
-.ops-row.payment{grid-template-columns:1.2fr 1fr .8fr 1.4fr auto}
-@media(max-width:680px){.ops-row.payment>.record-evidence{align-self:end}.ops-row.payment>.record-evidence .lav-button{width:100%}}
-
 .ops-payment-table {
   display: block;
-}
-
-.ops-payment-table .ops-row.payment {
-  grid-template-columns: minmax(150px, 1fr) minmax(175px, 1.25fr) minmax(125px, .8fr) minmax(150px, 1fr) minmax(115px, auto);
-  min-width: 775px;
 }
 
 .ops-payment-register + .ops-payment-register {
@@ -88,6 +80,11 @@
   color: #253341;
   font-size: .95rem;
   font-weight: 700;
+}
+
+.ops-register-count {
+  color: #576672;
+  font-weight: 600;
 }
 
 .ops-payment-empty {
@@ -157,29 +154,6 @@
   gap: .65rem;
   margin-top: .75rem;
   font-size: .8rem;
-}
-
-.ops-payment-table .ops-row.payment > span,
-.ops-payment-table .ops-row.payment > .record-evidence {
-  min-width: 0;
-}
-
-.ops-payment-table .ops-row.payment > span b {
-  overflow-wrap: anywhere;
-}
-
-@media(max-width:680px) {
-  .ops-payment-table .ops-row.payment.head {
-    display: grid;
-  }
-
-  .ops-payment-table .ops-row.payment:not(.head) > span::before {
-    content: none;
-  }
-
-  .ops-payment-table .ops-row.payment > .record-evidence {
-    align-self: center;
-  }
 }
 
 .audit-record-toolbar {

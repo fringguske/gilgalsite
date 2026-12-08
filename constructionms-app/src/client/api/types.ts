@@ -824,7 +824,8 @@ export interface Payment {
   externalReference: string; evidenceReference: string | null; paidByName: string
   paidAt: IsoDateTime; receiptNumber: string
   requisitionId: number | null
-  invoiceNumber: string; projectName: string; supplierName: string; materialName: string | null
+  invoiceNumber: string; projectId: number; projectName: string; supplierName: string; materialName: string | null
+  quantity: number; unit: string | null
 }
 
 export interface CashBookEntry {

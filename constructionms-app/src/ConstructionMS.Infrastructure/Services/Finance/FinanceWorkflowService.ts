@@ -1323,9 +1323,12 @@ async function loadPaymentsAsync(db: DbExecutor, filter: SQL | undefined, page: 
       receiptNumber: paymentReceipts.receiptNumber,
       requisitionId: purchaseOrders.requisitionId,
       invoiceNumber: supplierInvoices.invoiceNumber,
+      projectId: supplierInvoices.projectId,
       projectName: projects.name,
       supplierName: suppliers.name,
       materialName: materials.name,
+      quantity: supplierInvoices.quantity,
+      unit: materials.unit,
     })
     .from(payments)
     .innerJoin(paymentAuthorizations, eq(payments.paymentAuthorizationId, paymentAuthorizations.id))
