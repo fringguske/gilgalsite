@@ -477,3 +477,35 @@ button.audit-chain-row:focus-visible {
     grid-template-columns: 1fr;
   }
 }
+
+/* Current stock: narrow to one building. */
+.ops-stock-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: .75rem;
+}
+
+.ops-stock-filter .lav-field {
+  display: grid;
+  gap: .3rem;
+  min-width: min(100%, 16rem);
+  color: var(--lav-muted, #687771);
+  font-size: .78rem;
+  font-weight: 650;
+}
+
+.ops-stock-filter select {
+  min-height: 38px;
+  padding: 0 .6rem;
+  border: 1px solid var(--lav-line, #dfe5e1);
+  background: #fff;
+  color: var(--lav-ink, #1d2a27);
+  font: inherit;
+  font-size: .86rem;
+  font-weight: 500;
+}
+
+@media (max-width: 560px) {
+  .ops-stock-filter .lav-field { width: 100%; }
+}

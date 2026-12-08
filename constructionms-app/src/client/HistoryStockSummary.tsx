@@ -13,7 +13,7 @@ function quantity(value: string) {
  * Materials that the imported paper records say are on hand but that are not in
  * the live stock ledger yet, so the stock screens never look emptier than the site.
  */
-export function HistoryStockSummary({ currentUser }: { currentUser: CurrentUser }) {
+export function HistoryStockSummary({ currentUser, projectId = null }: { currentUser: CurrentUser; projectId?: number | null }) {
   const [data, setData] = useState<BuildingHistoryBalances[] | null>(null)
   const [error, setError] = useState('')
   const allowed = historyReaders.some(role => role === currentUser.role)
@@ -27,7 +27,7 @@ export function HistoryStockSummary({ currentUser }: { currentUser: CurrentUser 
   }, [allowed])
   if (!allowed) return null
   if (error) return <section className="lav-panel mh-stock-summary"><p role="alert">Material history: {error}</p></section>
-  const buildings = (data ?? []).map(building => ({
+  const buildings = (data ?? []).filter(building => projectId === null || building.projectId === projectId).map(building => ({
     ...building,
     waiting: building.balances.filter(line => dec(line.balance).gt(0) && line.inStock === null),
   })).filter(building => building.waiting.length)

@@ -130,6 +130,8 @@ export function LiveInventoryView({ currentUser }: { currentUser: CurrentUser })
   const inventorySection = role === 'Auditor'
     ? requestedSection === 'movements' || requestedSection === 'evidence' ? requestedSection : 'stock'
     : requestedSection === 'stock' || requestedSection === 'movements' ? requestedSection : 'work'
+  // Current stock can be narrowed to one building; the choice is kept in the address (?projectId=).
+  const stockProjectId = Number(searchParams.get('projectId')) || null
 
   useEffect(() => {
     const controller = new AbortController()
@@ -230,8 +232,21 @@ export function LiveInventoryView({ currentUser }: { currentUser: CurrentUser })
     {role === 'CEO'
       ? <CeoMaterialsInventory currentUser={currentUser} balances={balances} ledger={ledger} issues={issues} transfers={transfers} counts={counts} receipts={receipts} returns={returns} onChanged={changed}/>
       : <>
-        {!['Foreman', 'Contractor', 'Finance Officer'].includes(role) && (!sectionedRole || inventorySection === 'stock') && <StockCards balances={balances}/>}
-        {['Storekeeper', 'Auditor'].includes(role) && (!sectionedRole || inventorySection === 'stock') && <HistoryStockSummary currentUser={currentUser}/>}
+        {sectionedRole && inventorySection === 'stock' && <StockProjectFilter
+          projects={stockProjects(currentUser.projects, balances)}
+          value={stockProjectId}
+          onChange={projectId => {
+            const next = new URLSearchParams(searchParams)
+            if (projectId === null) next.delete('projectId')
+            else next.set('projectId', String(projectId))
+            setSearchParams(next, { replace: true })
+          }}
+        />}
+        {!['Foreman', 'Contractor', 'Finance Officer'].includes(role) && (!sectionedRole || inventorySection === 'stock') && <StockCards
+          balances={sectionedRole && stockProjectId !== null ? balances.filter(item => item.projectId === stockProjectId) : balances}
+          buildingName={sectionedRole && stockProjectId !== null ? stockProjects(currentUser.projects, balances).find(project => project.id === stockProjectId)?.name ?? null : null}
+        />}
+        {['Storekeeper', 'Auditor'].includes(role) && (!sectionedRole || inventorySection === 'stock') && <HistoryStockSummary currentUser={currentUser} projectId={sectionedRole ? stockProjectId : null}/>}
         {!['Foreman', 'Contractor', 'Finance Officer'].includes(role) && (!sectionedRole || inventorySection === 'movements') && <section className="lav-panel ops-panel">
           {ledger.length ? <div className="ops-table"><div className="ops-row head"><span>Material</span><span>Movement</span><span>Quantity</span><span>Balance</span><span>Recorded by</span></div>{ledger.slice(0, 12).map(item => <div className="ops-row movement" key={item.id}><span data-label="Material"><b>{item.materialName}</b><small>{item.projectName}</small></span><span data-label="Movement">{item.issueDate ? <>Issued to {item.issuedTo}<small>Issue date {item.issueDate}</small></> : item.movementType === 'TechnicalAcceptance' ? 'Engineer accepted' : item.movementType}</span><span data-label="Quantity" className={item.quantityDelta < 0 ? 'negative' : 'positive'}>{item.quantityDelta > 0 ? '+' : ''}{item.quantityDelta} {item.unit}</span><span data-label="Balance">{item.balanceAfter} {item.unit}</span><span data-label="Recorded by"><b>{item.actorName}</b><small>{when(item.occurredAt)}</small></span></div>)}</div> : <Empty>No receipts, issues, transfers or count adjustments yet.</Empty>}
         </section>}
@@ -385,10 +400,29 @@ export function LiveTechnicalAcceptanceView({ currentUser }: { currentUser: Curr
   </div>
 }
 
-function StockCards({ balances }: { balances: StockBalance[] }) {
+/** The buildings Current stock can be narrowed to: the person's projects, plus any building that holds stock. */
+function stockProjects(projects: CurrentUser['projects'], balances: StockBalance[]) {
+  const byId = new Map(projects.map(project => [project.id, project.name]))
+  for (const item of balances) if (!byId.has(item.projectId)) byId.set(item.projectId, item.projectName)
+  return [...byId].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name))
+}
+
+function StockProjectFilter({ projects, value, onChange }: { projects: { id: number; name: string }[]; value: number | null; onChange: (projectId: number | null) => void }) {
+  if (projects.length < 2) return null
+  return <div className="ops-stock-filter" role="group" aria-label="Filter current stock">
+    <label className="lav-field">Building
+      <select value={value ?? ''} onChange={event => onChange(Number(event.currentTarget.value) || null)}>
+        <option value="">All buildings</option>
+        {projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
+      </select>
+    </label>
+  </div>
+}
+
+function StockCards({ balances, buildingName = null }: { balances: StockBalance[]; buildingName?: string | null }) {
   const groups = useMemo(() => [...balances].sort((a, b) => a.projectName.localeCompare(b.projectName) || a.materialName.localeCompare(b.materialName)), [balances])
-  return <section className="lav-panel ops-panel"><header className="lav-panel-head"><div><span className="lav-kicker">IN STORE NOW</span><h2>Current balances</h2></div><strong>{groups.length} stocked items</strong></header>
-    {groups.length ? <div className="ops-stock-grid">{groups.map(item => <article className={item.quantityOnHand <= item.reorderLevel ? 'low' : ''} key={item.id}><span>{item.projectName}</span><h3>{item.materialName}</h3><strong>{item.quantityOnHand.toLocaleString()} <small>{item.unit}</small></strong><p>{item.quantityOnHand <= item.reorderLevel ? `At or below reorder level (${item.reorderLevel})` : item.category}</p></article>)}</div> : <Empty>Stock appears after a Storekeeper records the first GRN.</Empty>}
+  return <section className="lav-panel ops-panel"><header className="lav-panel-head"><div><span className="lav-kicker">IN STORE NOW</span><h2>Current balances</h2></div><strong>{groups.length} stocked {groups.length === 1 ? 'item' : 'items'}</strong></header>
+    {groups.length ? <div className="ops-stock-grid">{groups.map(item => <article className={item.quantityOnHand <= item.reorderLevel ? 'low' : ''} key={item.id}><span>{item.projectName}</span><h3>{item.materialName}</h3><strong>{item.quantityOnHand.toLocaleString()} <small>{item.unit}</small></strong><p>{item.quantityOnHand <= item.reorderLevel ? `At or below reorder level (${item.reorderLevel})` : item.category}</p></article>)}</div> : <Empty>{buildingName ? `No stock recorded for ${buildingName} yet.` : 'Stock appears after a Storekeeper records the first GRN.'}</Empty>}
   </section>
 }
 
