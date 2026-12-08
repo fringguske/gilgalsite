@@ -108,6 +108,66 @@
   font-weight: 600;
 }
 
+/* A list that stays closed until someone opens it (Receipts captured in Material history). */
+.ops-payment-register h3.ops-register-heading {
+  margin: 0;
+}
+
+.ops-register-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ops-register-toggle:focus-visible {
+  outline: 3px solid #c59a52;
+  outline-offset: 3px;
+}
+
+.ops-register-toggle-action {
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  flex: none;
+  color: #2d5f53;
+  font-size: .82rem;
+  font-weight: 750;
+}
+
+.ops-register-toggle-action::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  margin-top: -4px;
+  border-right: 2px solid;
+  border-bottom: 2px solid;
+  transform: rotate(45deg);
+}
+
+.ops-register-toggle[aria-expanded="true"] .ops-register-toggle-action::after {
+  margin-top: 4px;
+  transform: rotate(-135deg);
+}
+
+.ops-register-toggle:hover .ops-register-toggle-action {
+  text-decoration: underline;
+  text-underline-offset: .18em;
+}
+
+.ops-register-body {
+  margin-top: .85rem;
+}
+
 .ops-payment-empty {
   margin: 0;
   padding: .75rem 0;

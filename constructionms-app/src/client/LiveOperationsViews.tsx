@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { formatNumber } from '@/ConstructionMS.Application/Common/Money'
 import { todayInKenya, type HistoryPaidRecord, type HistoryPaidRecordFilters } from '@/ConstructionMS.Application/DTOs/Projects/MaterialHistory'
@@ -619,7 +619,10 @@ function PaymentsMade({ payments, currentUser }: { payments: Payment[]; currentU
   </section>
 }
 
+/** Receipts typed into Material history. Closed until someone opens it, and only then fetched. */
 function CapturedReceipts({ projects }: { projects: CurrentUser['projects'] }) {
+  const [open, setOpen] = useState(false)
+  const bodyId = useId()
   const [page, setPage] = useState(1)
   const [draft, setDraft] = useState<HistoryPaidRecordFilters>({})
   const [filters, setFilters] = useState<HistoryPaidRecordFilters>({})
@@ -628,6 +631,7 @@ function CapturedReceipts({ projects }: { projects: CurrentUser['projects'] }) {
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
+    if (!open) return
     const controller = new AbortController()
     setResult(null)
     setError(null)
@@ -635,12 +639,18 @@ function CapturedReceipts({ projects }: { projects: CurrentUser['projects'] }) {
       .then(data => { if (!controller.signal.aborted) setResult(data) })
       .catch(cause => { if (!controller.signal.aborted) setError(messageOf(cause)) })
     return () => controller.abort()
-  }, [page, filters, retry])
+  }, [open, page, filters, retry])
 
   const activeFilters = Object.values(filters).some(Boolean)
 
   return <section className="ops-payment-register" aria-label="Receipts captured in Material history">
-    <h3>Receipts captured in Material history</h3>
+    <h3 className="ops-register-heading">
+      <button type="button" className="ops-register-toggle" aria-expanded={open} aria-controls={bodyId} onClick={() => setOpen(value => !value)}>
+        <span>Receipts captured in Material history</span>
+        <span className="ops-register-toggle-action">{open ? 'Hide' : 'Show receipts'}</span>
+      </button>
+    </h3>
+    {open && <div className="ops-register-body" id={bodyId}>
     <form className="ops-receipt-filters" aria-label="Find captured receipts" onSubmit={event => {
       event.preventDefault()
       setPage(1)
@@ -717,6 +727,7 @@ function CapturedReceipts({ projects }: { projects: CurrentUser['projects'] }) {
       <span>Page {page} of {Math.max(page, result.totalPages)}</span>
       <button type="button" className="lav-button secondary" disabled={page >= result.totalPages} onClick={() => setPage(page + 1)}>Next</button>
     </nav>}
+    </div>}
   </section>
 }
 
