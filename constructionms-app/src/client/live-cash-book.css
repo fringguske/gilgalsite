@@ -124,7 +124,9 @@
 
 .cash-statement .scrollable-table-arrows button { border-color: #77958c; }
 .cash-statement .scrollable-table-arrows button:hover:not(:disabled) { background: #2d5148; }
-.cash-statement .scrollable-table-track { background: #3b413d; }
+.cash-statement .scrollable-table-track::before { background: #3b413d; }
+.cash-statement .scrollable-table-track span { background: #9aaba5; }
+.cash-statement .scrollable-table-track:is(:hover, :active) span { background: #c0cec9; }
 
 .cash-statement-unassigned { margin-top: 1.4rem; }
 .cash-statement-unassigned h2 { margin: 0; font-size: 1rem; color: var(--cash-ink); }

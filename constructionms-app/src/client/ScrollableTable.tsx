@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useId, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import './scrollable-table.css'
 
 export function ScrollableTable({ children, className, label }: {
@@ -9,6 +9,7 @@ export function ScrollableTable({ children, className, label }: {
   label: string
 }) {
   const viewportRef = useRef<HTMLDivElement>(null)
+  const dragRef = useRef<{ pointerId: number; startX: number; startScroll: number } | null>(null)
   const viewportId = useId()
   const [scroll, setScroll] = useState({ width: 0, range: 0, offset: 0, verticalOverflow: false })
 
@@ -58,10 +59,39 @@ export function ScrollableTable({ children, className, label }: {
     })
   }
 
+  // The bar above the table works like a scrollbar: drag it, or click where you want to go. A computer mouse
+  // cannot swipe, and the table's own scrollbar sits at the bottom of a long table, out of sight.
+  function startDrag(event: PointerEvent<HTMLDivElement>) {
+    const viewport = viewportRef.current
+    if (!viewport || event.button !== 0) return
+    const track = event.currentTarget.getBoundingClientRect()
+    const thumbLeft = track.left + track.width * viewport.scrollLeft / viewport.scrollWidth
+    const thumbWidth = track.width * viewport.clientWidth / viewport.scrollWidth
+    if (event.clientX < thumbLeft || event.clientX > thumbLeft + thumbWidth) {
+      viewport.scrollLeft = (event.clientX - track.left) * viewport.scrollWidth / track.width - viewport.clientWidth / 2
+    }
+    dragRef.current = { pointerId: event.pointerId, startX: event.clientX, startScroll: viewport.scrollLeft }
+    event.currentTarget.setPointerCapture(event.pointerId)
+    event.preventDefault()
+  }
+
+  function drag(event: PointerEvent<HTMLDivElement>) {
+    const viewport = viewportRef.current
+    const current = dragRef.current
+    if (!viewport || !current || current.pointerId !== event.pointerId) return
+    const track = event.currentTarget.getBoundingClientRect()
+    viewport.scrollLeft = current.startScroll + (event.clientX - current.startX) * viewport.scrollWidth / track.width
+  }
+
+  function endDrag(event: PointerEvent<HTMLDivElement>) {
+    if (dragRef.current?.pointerId === event.pointerId) dragRef.current = null
+  }
+
   return <div className="scrollable-table">
     {hasOverflow && <div className="scrollable-table-controls">
       <div className="scrollable-table-toolbar">
-        <span aria-hidden="true">Swipe for more →</span>
+        <span aria-hidden="true" className="scrollable-table-hint touch">Swipe for more →</span>
+        <span aria-hidden="true" className="scrollable-table-hint mouse">More columns: use the arrows or drag the bar →</span>
         <div className="scrollable-table-arrows">
           <button type="button" aria-label={`Scroll ${label} left`} aria-controls={viewportId} disabled={!canScrollLeft}
             onClick={() => scrollByPage(-1)}>
@@ -73,7 +103,8 @@ export function ScrollableTable({ children, className, label }: {
           </button>
         </div>
       </div>
-      <div className="scrollable-table-track" aria-hidden="true">
+      <div className="scrollable-table-track" aria-hidden="true"
+        onPointerDown={startDrag} onPointerMove={drag} onPointerUp={endDrag} onPointerCancel={endDrag}>
         <span style={{ width: `${100 * scroll.width / contentWidth}%`, left: `${100 * scroll.offset / contentWidth}%` }}/>
       </div>
     </div>}

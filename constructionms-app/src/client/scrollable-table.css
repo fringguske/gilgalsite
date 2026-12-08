@@ -57,17 +57,63 @@
   transform: translateX(-1px) rotate(45deg);
 }
 
+/* The bar above the table: a thin line you can drag or click, with a taller invisible grip area. */
 .scrollable-table-track {
+  --track-line: 8px;
   position: relative;
-  height: 3px;
-  margin-top: 4px;
+  height: 14px;
+  margin-top: 0;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+}
+
+.scrollable-table-track::before {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: 50%;
+  height: var(--track-line);
+  transform: translateY(-50%);
   background: #edf1f0;
 }
 
 .scrollable-table-track span {
   position: absolute;
-  height: 100%;
+  top: 50%;
+  height: var(--track-line);
+  transform: translateY(-50%);
   background: #81938e;
+  cursor: grab;
+}
+
+.scrollable-table-track:active span {
+  cursor: grabbing;
+}
+
+.scrollable-table-track:hover span,
+.scrollable-table-track:active span {
+  background: #5f716c;
+}
+
+/* A computer (mouse or touchpad) is the default: it cannot swipe, so the hint names the arrows and the bar. */
+.scrollable-table-hint.touch {
+  display: none;
+}
+
+/* A phone or tablet: swipe the table itself; the bar stays a thin position line. */
+@media (pointer: coarse) {
+  .scrollable-table-hint.touch {
+    display: inline;
+  }
+
+  .scrollable-table-hint.mouse {
+    display: none;
+  }
+
+  .scrollable-table-track {
+    --track-line: 3px;
+  }
 }
 
 .scrollable-table-frame {
