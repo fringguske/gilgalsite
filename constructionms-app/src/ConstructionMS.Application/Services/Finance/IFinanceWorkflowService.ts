@@ -23,7 +23,7 @@ export interface IFinanceWorkflowService {
   reviewInvoiceAsync(id: number, request: ReviewInvoiceRequestDto, actorUserId: number, actorRole: string): Promise<SupplierInvoiceResponseDto>
   recordCeoDecisionAsync(id: number, request: CeoInvoiceDecisionRequestDto, actorUserId: number, actorRole: string): Promise<SupplierInvoiceResponseDto>
   authorizePaymentAsync(id: number, request: AuthorizePaymentRequestDto, actorUserId: number, actorRole: string): Promise<SupplierInvoiceResponseDto>
-  getAuthorizationsAsync(page: number, pageSize: number, actorUserId: number, actorRole: string, unpaidOnly?: boolean): Promise<PaginatedResult<PaymentAuthorizationResponseDto>>
+  getAuthorizationsAsync(page: number, pageSize: number, actorUserId: number, actorRole: string, unpaidOnly?: boolean, overdueOnly?: boolean): Promise<PaginatedResult<PaymentAuthorizationResponseDto>>
   executePaymentAsync(authorizationId: number, request: ExecutePaymentRequestDto, actorUserId: number, actorRole: string): Promise<PaymentResponseDto>
   getPaymentsAsync(page: number, pageSize: number, actorUserId: number, actorRole: string): Promise<PaginatedResult<PaymentResponseDto>>
   getCashBookAsync(actorUserId: number, actorRole: string): Promise<CashBookResponseDto>

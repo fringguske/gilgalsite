@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { and, asc, count, desc, eq, exists, inArray, isNotNull, not, sql, type AnyColumn, type SQL } from 'drizzle-orm'
+import { and, asc, count, desc, eq, exists, inArray, isNotNull, lt, not, sql, type AnyColumn, type SQL } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import {
   ArgumentError,
@@ -11,6 +11,7 @@ import { dec, formatNumber, roundAwayFromZero, sum, toNumber, type Decimal } fro
 import { INT_MAX, Pagination } from '@/ConstructionMS.Application/Common/Pagination'
 import { mpesaChannelLabels, settleMpesaCharge } from '@/ConstructionMS.Application/Finance/MpesaCharges'
 import { createPaginatedResult, type PaginatedResult } from '@/ConstructionMS.Application/Common/PaginatedResult'
+import { taskDueMilliseconds, type TaskInboxOptions } from '@/ConstructionMS.Application/Configuration/TaskInboxOptions'
 import type { CashBookStatementDto, CashBookStatementFilters } from '@/ConstructionMS.Application/DTOs/Finance/CashBookStatementDto'
 import type {
   AuthorizePaymentRequestDto,
@@ -108,6 +109,7 @@ export class FinanceWorkflowService implements IFinanceWorkflowService {
   constructor(
     private readonly db: AppDbContext,
     private readonly roles: IActorRoleResolver,
+    private readonly taskInboxOptions: () => TaskInboxOptions,
   ) {
     this.events = new ControlEventWriter(db)
   }
@@ -389,11 +391,17 @@ export class FinanceWorkflowService implements IFinanceWorkflowService {
     actorUserId: number,
     actorRole: string,
     unpaidOnly = false,
+    overdueOnly = false,
   ): Promise<PaginatedResult<PaymentAuthorizationResponseDto>> {
     await this.requireAnyRoleAsync(actorUserId, actorRole, 'Finance Officer', 'CEO', 'Auditor')
+    // Use the Finance Officer's payment execution deadline for unpaid authorizations.
+    const cutoff = overdueOnly
+      ? new Date(Date.now() - taskDueMilliseconds(this.taskInboxOptions(), { urgent: true }))
+      : null
     const filter = and(
       await this.projectScope(actorUserId, actorRole, supplierInvoices.projectId),
-      unpaidOnly
+      cutoff ? lt(paymentAuthorizations.authorizedAt, cutoff) : undefined,
+      unpaidOnly || overdueOnly
         ? not(exists(this.db
           .select({ one: sql`1` })
           .from(payments)
@@ -406,7 +414,7 @@ export class FinanceWorkflowService implements IFinanceWorkflowService {
       .innerJoin(supplierInvoices, eq(paymentAuthorizations.supplierInvoiceId, supplierInvoices.id))
       .where(filter))
     const items = await loadAuthorizationsAsync(this.db, filter, {
-      orderBy: [desc(paymentAuthorizations.authorizedAt)],
+      orderBy: [desc(paymentAuthorizations.authorizedAt), desc(paymentAuthorizations.id)],
       offset: pagination.offset,
       limit: pagination.pageSize,
     })

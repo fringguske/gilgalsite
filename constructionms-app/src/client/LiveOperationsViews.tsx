@@ -28,6 +28,7 @@ import {
   type Payment,
   type PaymentAuthorization,
   type PettyCashRequest,
+  type Project,
   type ProjectSummary,
   type PurchaseOrder,
   type Requisition,
@@ -49,6 +50,7 @@ import { PaperworkLink } from './PurchasePaperworkView'
 import { BudgetsFunding } from './BudgetsFunding'
 import { ScrollableTable } from './ScrollableTable'
 import { statusText } from './statusLabels'
+import { hasCashDifference, needsReorder, openProjectIds } from './executiveExceptions'
 import './flat-records.css'
 import { FlatMeta } from './FlatRecord'
 import { DecisionActions, ReviewFacts, ReviewQueue } from './ReviewQueue'
@@ -103,6 +105,39 @@ function Loading({ children }: { children: ReactNode }) {
 }
 
 export function LiveInventoryView({ currentUser }: { currentUser: CurrentUser }) {
+  const [searchParams] = useSearchParams()
+  if (currentUser.role === 'CEO' && searchParams.get('view') === 'shortages') return <StockShortages/>
+  return <InventoryRecords currentUser={currentUser}/>
+}
+
+function StockShortages() {
+  const [balances, setBalances] = useState<StockBalance[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [refresh, setRefresh] = useState(0)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    void Promise.all([
+      everyPage<Project>(page => projectsApi.list({ page, pageSize: 100 }, controller.signal)),
+      everyPage<StockBalance>(page => inventoryApi.balances(controller.signal, { page, pageSize: 100 })),
+    ]).then(([projects, stock]) => {
+      if (controller.signal.aborted) return
+      const openProjects = openProjectIds(projects)
+      setBalances(stock.filter(item => openProjects.has(item.projectId) && needsReorder(item)))
+    }).catch(cause => { if (!controller.signal.aborted) setError(messageOf(cause)) })
+    return () => controller.abort()
+  }, [refresh])
+
+  return <div className="lav-view ops-view">
+    <header className="lav-page-head"><h1>Low or empty stock</h1><Link to="/inventory">All materials</Link></header>
+    {error ? <Notice tone="error">{error} <button type="button" onClick={() => { setError(null); setRefresh(value => value + 1) }}>Retry</button></Notice>
+      : balances === null ? <Loading>Loading stock balances…</Loading>
+        : balances.length ? <StockCards balances={balances}/>
+          : <p>No active or on-hold project stock is at or below its reorder level.</p>}
+  </div>
+}
+
+function InventoryRecords({ currentUser }: { currentUser: CurrentUser }) {
   const [searchParams, setSearchParams] = useSearchParams()
   const [balances, setBalances] = useState<StockBalance[]>([])
   const [ledger, setLedger] = useState<StockLedgerEntry[]>([])
@@ -230,7 +265,7 @@ export function LiveInventoryView({ currentUser }: { currentUser: CurrentUser })
     {role !== 'CEO' && (role === 'Auditor' ? inventorySection === 'evidence' : !sectionedRole || inventorySection === 'movements') && <InventoryEvidenceRegister currentUser={currentUser} receipts={receipts} issues={issues}/>}
     {role === 'Finance Officer' && !error && receipts.length === 0 && <section className="lav-panel ops-panel"><Empty>No received delivery recorded.</Empty></section>}
     {role === 'CEO'
-      ? <CeoMaterialsInventory currentUser={currentUser} balances={balances} ledger={ledger} issues={issues} transfers={transfers} counts={counts} receipts={receipts} returns={returns} onChanged={changed}/>
+      ? <CeoMaterialsInventory key={searchParams.get('projectId') ?? 'portfolio'} currentUser={currentUser} balances={balances} ledger={ledger} issues={issues} transfers={transfers} counts={counts} receipts={receipts} returns={returns} onChanged={changed}/>
       : <>
         {sectionedRole && inventorySection === 'stock' && <StockProjectFilter
           projects={stockProjects(currentUser.projects, balances)}
@@ -782,7 +817,7 @@ export function LiveFinanceView({ currentUser }: { currentUser: CurrentUser }) {
   const [receipts, setReceipts] = useState<GoodsReceipt[]>([])
   const [technicalAcceptances, setTechnicalAcceptances] = useState<TechnicalAcceptanceWorkItem[]>([])
   const [cashBookRequest, setCashBookRequest] = useState<{ role: CurrentUser['role']; refresh: number; data: CashBook | null; error: string | null } | null>(null)
-  const [loadedRequest, setLoadedRequest] = useState<{ role: CurrentUser['role']; refresh: number; section: FinanceDeskSection | 'all' } | null>(null)
+  const [loadedRequest, setLoadedRequest] = useState<{ role: CurrentUser['role']; refresh: number; section: FinanceDeskSection | 'all'; overdueOnly: boolean } | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [loadWarning, setLoadWarning] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -805,9 +840,12 @@ export function LiveFinanceView({ currentUser }: { currentUser: CurrentUser }) {
         ? requestedSection === 'summary' || requestedSection === 'executed' ? requestedSection : 'invoices'
         : 'invoices'
   const dataSection: FinanceDeskSection | 'all' = role === 'CEO' || role === 'Finance Officer' || role === 'Auditor' ? financeSection : 'all'
+  const overdueOnly = role === 'CEO' && financeSection === 'authorized' && searchParams.get('overdueOnly') === 'true'
+  const budgetProjectId = role === 'CEO' ? Number(searchParams.get('projectId')) || null : null
+  const shortfallsOnly = role === 'CEO' && searchParams.get('view') === 'budget-shortfalls'
   const showInvoices = role === 'Finance Officer' || role === 'CEO' || role === 'Auditor' ? financeSection === 'invoices' : true
   const showExecutedPayments = role === 'Finance Officer' || role === 'CEO' || role === 'Auditor' ? financeSection === 'executed' : true
-  const loading = loadedRequest?.role !== role || loadedRequest.refresh !== refresh || loadedRequest.section !== dataSection
+  const loading = loadedRequest?.role !== role || loadedRequest.refresh !== refresh || loadedRequest.section !== dataSection || loadedRequest.overdueOnly !== overdueOnly
   const cashBookRequestIsCurrent = cashBookRequest?.role === role && cashBookRequest.refresh === refresh
   const cashBookLoading = financeSection === 'summary' && !cashBookRequestIsCurrent
   const cashBook = cashBookRequestIsCurrent ? cashBookRequest.data : null
@@ -832,7 +870,7 @@ export function LiveFinanceView({ currentUser }: { currentUser: CurrentUser }) {
           }
         }
         if (financeSection === 'authorized') {
-          setAuthorizations(await everyPage<PaymentAuthorization>(page => financeApi.authorizations(true, controller.signal, { page, pageSize: 100 })))
+          setAuthorizations(await everyPage<PaymentAuthorization>(page => financeApi.authorizations(true, controller.signal, { page, pageSize: 100, overdueOnly })))
           return null
         }
         const paymentItems = await everyPage<Payment>(page => financeApi.payments(controller.signal, { page, pageSize: 100 }))
@@ -899,13 +937,13 @@ export function LiveFinanceView({ currentUser }: { currentUser: CurrentUser }) {
           setLoadError(messageOf(error))
         }
       })
-      .finally(() => { if (!controller.signal.aborted) setLoadedRequest({ role, refresh, section: dataSection }) })
+      .finally(() => { if (!controller.signal.aborted) setLoadedRequest({ role, refresh, section: dataSection, overdueOnly }) })
 
     if (financeSection === 'summary') financeApi.cashBook(controller.signal)
       .then(data => { if (!controller.signal.aborted) setCashBookRequest({ role, refresh, data, error: null }) })
       .catch(error => { if (!(error instanceof DOMException && error.name === 'AbortError')) setCashBookRequest({ role, refresh, data: null, error: messageOf(error) }) })
     return () => controller.abort()
-  }, [dataSection, financeSection, refresh, role])
+  }, [dataSection, financeSection, overdueOnly, refresh, role])
   const financeReadyInvoices = invoices.filter(invoice => invoice.status === 'PendingReview'
     && (invoice.technicalAcceptanceStatus ?? 'NotRequired') !== 'Rejected')
   const invoiceRecords = invoiceId !== null ? invoices.filter(invoice => invoice.id === invoiceId)
@@ -948,8 +986,8 @@ export function LiveFinanceView({ currentUser }: { currentUser: CurrentUser }) {
     {showInvoices && <section className="lav-panel ops-panel"><header className="lav-panel-head"><div><h2>{role === 'Finance Officer' && !showAllInvoiceRecords ? 'Invoices to match' : 'Supplier invoices'}</h2></div>{role === 'Finance Officer' && invoiceId === null ? <button type="button" className="ops-text-action" onClick={() => { if (showAllInvoiceRecords) { const next = new URLSearchParams(searchParams); next.delete('view'); setSearchParams(next, { replace: true }); setShowAllInvoices(false) } else setShowAllInvoices(true) }}>{showAllInvoiceRecords ? 'Show invoices to match' : 'View all invoices'}</button> : <strong>{invoiceRecords.length} records</strong>}</header>{invoiceRecords.length ? <div className="ops-invoice-grid">{invoiceRecords.map(invoice => <InvoiceCard key={invoice.id} invoice={invoice} technicalAcceptances={technicalAcceptances.filter(item => item.purchaseOrderId === invoice.purchaseOrderId && item.technicalAcceptanceId !== null)} currentUser={currentUser} run={run}/>)}</div> : <Empty>{role === 'CEO' ? 'No supplier invoice is recorded.' : role === 'Finance Officer' && !showAllInvoiceRecords ? 'No invoice needs matching.' : 'No supplier invoice recorded.'}</Empty>}</section>}
     {financeSection === 'summary' && cashBookLoading && <section className="lav-panel ops-panel"><Loading>Loading project budgets…</Loading></section>}
     {financeSection === 'summary' && cashBookError && <section className="lav-panel ops-panel"><Notice tone="error">{cashBookError} <button type="button" onClick={() => setRefresh(value => value + 1)}>Try again</button></Notice></section>}
-    {financeSection === 'summary' && cashBook && <BudgetsFunding cashBook={cashBook} currentUser={currentUser}/>}
-    {(role === 'Finance Officer' || role === 'CEO') && financeSection === 'authorized' && <FinancePaymentActions authorizations={authorizationId === null ? authorizations : authorizations.filter(item => item.id === authorizationId)} run={run}/>}
+    {financeSection === 'summary' && cashBook && <BudgetsFunding cashBook={cashBook} currentUser={currentUser} projectId={budgetProjectId} shortfallsOnly={shortfallsOnly}/>}
+    {(role === 'Finance Officer' || role === 'CEO') && financeSection === 'authorized' && <FinancePaymentActions authorizations={authorizationId === null ? authorizations : authorizations.filter(item => item.id === authorizationId)} overdueOnly={overdueOnly} run={run}/>}
     {showExecutedPayments && <section className="lav-panel ops-panel">
       <header className="lav-panel-head"><h2>Executed payments</h2>
         {paymentId !== null && <button className="ops-text-action" type="button" onClick={() => setSearchParams({ section: 'executed' }, { replace: true })}>Show all payments</button>}
@@ -1123,7 +1161,7 @@ function MpesaPaymentFields({ amount, value, onChange, showDestination }: {
   </fieldset>
 }
 
-function FinancePaymentActions({ authorizations, run }: { authorizations: PaymentAuthorization[]; run: (action: () => Promise<unknown>, text: string) => Promise<boolean> }) {
+function FinancePaymentActions({ authorizations, overdueOnly, run }: { authorizations: PaymentAuthorization[]; overdueOnly: boolean; run: (action: () => Promise<unknown>, text: string) => Promise<boolean> }) {
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [form, setForm] = useState({ method: 'BankTransfer', reference: '', evidence: '', cashAccount: '' })
   const [mpesa, setMpesa] = useState<MpesaFormState>(() => mpesaFormFor(0))
@@ -1165,7 +1203,7 @@ function FinancePaymentActions({ authorizations, run }: { authorizations: Paymen
   }
 
   return <section className="lav-panel ops-panel">
-    <header className="lav-panel-head"><div><span className="lav-kicker">READY TO PAY</span><h2>Authorized payments</h2></div></header>
+    <header className="lav-panel-head"><div><span className="lav-kicker">READY TO PAY</span><h2>{overdueOnly ? 'Overdue payment tasks' : 'Authorized payments'}</h2></div>{overdueOnly && <Link to="/finance?section=authorized">All authorized payments</Link>}</header>
     <div className="ops-issue-grid">
       {unpaid.map(item => (
         <article key={item.id}>
@@ -1174,7 +1212,7 @@ function FinancePaymentActions({ authorizations, run }: { authorizations: Paymen
           <button type="button" className="lav-button primary" onClick={() => { setCashAccounts([]); setCashAccountError(null); setCashAccountLoading(true); setSelectedId(item.id); setForm({ method: 'BankTransfer', reference: '', evidence: '', cashAccount: '' }); setMpesa(mpesaFormFor(item.amount, item.supplierMpesa)) }}>Record payment</button>
         </article>
       ))}
-      {unpaid.length === 0 && <Empty>No authorized payment is waiting.</Empty>}
+      {unpaid.length === 0 && <Empty>{overdueOnly ? 'No payment task is overdue.' : 'No authorized payment is waiting.'}</Empty>}
     </div>
     {selected && <div className="ops-modal-wrap" role="presentation">
       <button type="button" className="ops-modal-backdrop" aria-label="Close payment form" onClick={() => setSelectedId(null)}/>
@@ -1205,6 +1243,7 @@ export function LivePettyCashView({ currentUser }: { currentUser: CurrentUser })
   const role = currentUser.role
   const sectionedPettyCash = role === 'Finance Officer' || role === 'Contractor'
   const requestedView = searchParams.get('view')
+  const differencesOnly = role === 'CEO' && requestedView === 'differences'
   const view = requestedView === 'waiting' || requestedView === 'closed' ? requestedView : 'action'
 
   useEffect(() => {
@@ -1239,11 +1278,11 @@ export function LivePettyCashView({ currentUser }: { currentUser: CurrentUser })
     if (view === 'action') return canAct(item)
     if (view === 'closed') return closed
     return !closed && !canAct(item)
-  }) : items
+  }) : differencesOnly ? items.filter(hasCashDifference) : items
 
   if (loading) return <Loading>Loading petty cash records…</Loading>
   return <div className="lav-view ops-view petty-cash-view">
-    <header className="lav-page-head"><div><h1>Petty cash</h1></div>{role === 'Contractor' && <button type="button" className="lav-button secondary" onClick={() => setRequestOpen(value => !value)}>{requestOpen ? 'Close form' : 'New request'}</button>}</header>
+    <header className="lav-page-head"><div><h1>{differencesOnly ? 'Cash reconciliation differences' : 'Petty cash'}</h1></div>{differencesOnly && <Link to="/petty-cash">All petty cash records</Link>}{role === 'Contractor' && <button type="button" className="lav-button secondary" onClick={() => setRequestOpen(value => !value)}>{requestOpen ? 'Close form' : 'New request'}</button>}</header>
     {error && <Notice tone="error">{error}</Notice>}{notice && <Notice tone="success">{notice}</Notice>}
     {role === 'Contractor' && requestOpen && <PettyCashRequestForm summaries={projectSummaries} run={run} onSaved={() => setRequestOpen(false)}/>}
     {sectionedPettyCash && <nav className="ops-action-nav petty-cash-section-nav" aria-label="Petty cash sections">

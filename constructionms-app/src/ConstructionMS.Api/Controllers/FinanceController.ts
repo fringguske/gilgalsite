@@ -64,8 +64,9 @@ export class FinanceControllerImpl extends ControllerBase {
     const page = this.page()
     const pageSize = this.pageSize()
     const unpaidOnly = this.queryBool('unpaidOnly', false)
+    const overdueOnly = this.queryBool('overdueOnly', false)
     return this.ok(ApiResponse.ok(
-      await this.finance.getAuthorizationsAsync(page, pageSize, this.currentUserId(), this.currentRole(), unpaidOnly)))
+      await this.finance.getAuthorizationsAsync(page, pageSize, this.currentUserId(), this.currentRole(), unpaidOnly, overdueOnly)))
   }
 
   async pay(): Promise<ActionResult> {

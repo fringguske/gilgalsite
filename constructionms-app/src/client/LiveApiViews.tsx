@@ -585,7 +585,7 @@ export function LiveLoginView({ onAuthenticated, onBack, initialMode = 'signin' 
 }
 
 export function LiveDashboardView(props: LiveDashboardViewProps) {
-  if (props.currentUser.role === 'CEO') return <CeoOverview currentUser={props.currentUser}/>
+  if (props.currentUser.role === 'CEO') return <CeoOverview key={props.currentUser.id}/>
   if (['Administrator', 'Finance Officer', 'Foreman', 'Engineer', 'Contractor', 'Storekeeper', 'Auditor'].includes(props.currentUser.role)) {
     return <OperationalOverview key={`${props.currentUser.id}-${props.currentUser.role}`} currentUser={props.currentUser}/>
   }
@@ -719,8 +719,9 @@ function RoleDashboardView({ currentUser, onNavigate }: LiveDashboardViewProps) 
 export function LiveProjectsView({ currentUser }: LiveProjectsViewProps) {
   const [searchParams, setSearchParams] = useSearchParams()
   const requestedProjectId = Number(searchParams.get('projectId'))
+  const isCeo = currentUser.role === 'CEO'
   const [entries, setEntries] = useState<ProjectEntry[]>([])
-  const [selectedProjectId, setSelectedProjectId] = useState<number | null>(null)
+  const [ceoSummary, setCeoSummary] = useState<{ projectId: number; refreshKey: number; summary: ProjectSummary | null } | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [refreshKey, setRefreshKey] = useState(0)
@@ -730,7 +731,7 @@ export function LiveProjectsView({ currentUser }: LiveProjectsViewProps) {
 
     everyPage<Project>(page => projectsApi.list({ page, pageSize: 100 }, controller.signal))
       .then(async (projectItems) => {
-        const loadedEntries = await Promise.all(
+        const loadedEntries = isCeo ? projectItems.map(project => ({ project, summary: null })) : await Promise.all(
           projectItems.map(async (project): Promise<ProjectEntry> => {
             try {
               const summary = await projectsApi.getSummary(project.id, controller.signal)
@@ -744,17 +745,10 @@ export function LiveProjectsView({ currentUser }: LiveProjectsViewProps) {
           }),
         )
 
-        setEntries(loadedEntries)
-        setSelectedProjectId((current) => {
-          if (requestedProjectId > 0 && loadedEntries.some((entry) => entry.project.id === requestedProjectId)) {
-            return requestedProjectId
-          }
-          if (current && loadedEntries.some((entry) => entry.project.id === current)) {
-            return current
-          }
-          return loadedEntries[0]?.project.id ?? null
-        })
-        setError(null)
+        if (!controller.signal.aborted) {
+          setEntries(loadedEntries)
+          setError(null)
+        }
       })
       .catch((requestError: unknown) => {
         if (!(requestError instanceof DOMException && requestError.name === 'AbortError')) {
@@ -766,11 +760,29 @@ export function LiveProjectsView({ currentUser }: LiveProjectsViewProps) {
       })
 
     return () => controller.abort()
-  }, [refreshKey, requestedProjectId])
+  }, [refreshKey, isCeo])
 
-  const selectedEntry = entries.find((entry) => entry.project.id === selectedProjectId) ?? null
+  const selectedEntry = entries.find((entry) => entry.project.id === requestedProjectId) ?? entries[0]
+  const selectedProjectId = selectedEntry?.project.id
+  const currentSummary = ceoSummary?.projectId === selectedProjectId && ceoSummary?.refreshKey === refreshKey ? ceoSummary : null
+
+  useEffect(() => {
+    if (!isCeo || loading || selectedProjectId === undefined) return
+    const controller = new AbortController()
+    projectsApi.getSummary(selectedProjectId, controller.signal)
+      .then(summary => {
+        if (!controller.signal.aborted) setCeoSummary({ projectId: selectedProjectId, refreshKey, summary })
+      }).catch(() => {
+        if (!controller.signal.aborted) setCeoSummary({ projectId: selectedProjectId, refreshKey, summary: null })
+      })
+    return () => controller.abort()
+  }, [isCeo, loading, refreshKey, selectedProjectId])
 
   function replaceSummary(projectId: number, summary: ProjectSummary) {
+    if (isCeo) {
+      setCeoSummary(current => current?.projectId === projectId && current.refreshKey === refreshKey ? { ...current, summary } : current)
+      return
+    }
     setEntries((current) =>
       current.map((entry) => (entry.project.id === projectId ? { ...entry, summary } : entry)),
     )
@@ -778,7 +790,6 @@ export function LiveProjectsView({ currentUser }: LiveProjectsViewProps) {
 
   function reloadProjects(preferredProjectId?: number) {
     if (preferredProjectId !== undefined) {
-      setSelectedProjectId(preferredProjectId)
       setSearchParams({ projectId: String(preferredProjectId) }, { replace: true })
     }
     setLoading(true)
@@ -829,14 +840,13 @@ export function LiveProjectsView({ currentUser }: LiveProjectsViewProps) {
         <div className="lav-project-layout">
           <nav className="lav-project-list" aria-label="Visible projects">
             {entries.map(({ project, summary }) => {
-              const progress = summary?.latestProgress?.percentageComplete
+              const progress = (isCeo ? currentSummary?.projectId === project.id ? currentSummary.summary : null : summary)?.latestProgress?.percentageComplete
               return (
                 <button
                   type="button"
                   key={project.id}
                   className={selectedProjectId === project.id ? 'active' : ''}
                   onClick={() => {
-                    setSelectedProjectId(project.id)
                     setSearchParams({ projectId: String(project.id) }, { replace: true })
                   }}
                   aria-current={selectedProjectId === project.id ? 'true' : undefined}
@@ -847,11 +857,11 @@ export function LiveProjectsView({ currentUser }: LiveProjectsViewProps) {
                   <span className="lav-project-list-copy">
                     <strong>{project.name}</strong>
                     <small>{project.location || 'Location not set'}</small>
-                    <i>
+                    {(!isCeo || progress !== undefined) && <i>
                       <b style={{ width: `${Math.min(100, Math.max(0, progress ?? 0))}%` }} />
-                    </i>
+                    </i>}
                   </span>
-                  <span className="lav-project-percent">{summary === null ? 'Unavailable' : progress === undefined ? 'Not recorded' : `${formatNumber(progress, 0)}%`}</span>
+                  <span className="lav-project-percent">{progress !== undefined ? `${formatNumber(progress, 0)}%` : isCeo ? '—' : summary === null ? 'Unavailable' : 'Not recorded'}</span>
                 </button>
               )
             })}
@@ -860,9 +870,10 @@ export function LiveProjectsView({ currentUser }: LiveProjectsViewProps) {
           {selectedEntry && (
             <ProjectDetail
               key={selectedEntry.project.id}
-              entry={selectedEntry}
+              entry={isCeo ? { project: selectedEntry.project, summary: currentSummary?.summary ?? null } : selectedEntry}
               currentUser={currentUser}
               onSummaryChanged={replaceSummary}
+              summaryLoading={isCeo && currentSummary === null}
             />
           )}
         </div>
@@ -1016,9 +1027,10 @@ interface ProjectDetailProps {
   entry: ProjectEntry
   currentUser: CurrentUser
   onSummaryChanged: (projectId: number, summary: ProjectSummary) => void
+  summaryLoading: boolean
 }
 
-function ProjectDetail({ entry, currentUser, onSummaryChanged }: ProjectDetailProps) {
+function ProjectDetail({ entry, currentUser, onSummaryChanged, summaryLoading }: ProjectDetailProps) {
   const { project, summary } = entry
   const progress = summary?.latestProgress?.percentageComplete
 
@@ -1037,7 +1049,13 @@ function ProjectDetail({ entry, currentUser, onSummaryChanged }: ProjectDetailPr
         </div>
       </header>
 
-      {!summary ? (
+      {currentUser.role === 'CEO' && <nav className="lav-project-record-links" aria-label={`${project.name} records`}>
+        <Link to={`/finance?projectId=${project.id}`}>Money records</Link>
+        <Link to={`/inventory?projectId=${project.id}`}>Materials ledger</Link>
+        <Link to={`/material-history?projectId=${project.id}&tab=records`}>Historical records</Link>
+      </nav>}
+
+      {summaryLoading ? <LoadingBlock label="Loading project details…" /> : !summary ? (
         <Notice tone="error">The project opened, but its detailed summary could not be loaded.</Notice>
       ) : (
         <>

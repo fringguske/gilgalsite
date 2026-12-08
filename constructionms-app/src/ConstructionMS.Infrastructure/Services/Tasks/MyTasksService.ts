@@ -2,7 +2,7 @@ import { and, asc, eq, exists, gt, gte, inArray, not, or, sql, type SQL } from '
 import { alias } from 'drizzle-orm/pg-core'
 import { ArgumentError, UnauthorizedAccessError } from '@/ConstructionMS.Application/Common/Exceptions'
 import { Decimal, dec, formatNumber, sum } from '@/ConstructionMS.Application/Common/Money'
-import type { TaskInboxOptions } from '@/ConstructionMS.Application/Configuration/TaskInboxOptions'
+import { taskDueMilliseconds, type TaskInboxOptions } from '@/ConstructionMS.Application/Configuration/TaskInboxOptions'
 import type { MyTaskResponseDto, MyTasksResponseDto } from '@/ConstructionMS.Application/DTOs/Tasks/TaskDtos'
 import type { IActorRoleResolver } from '@/ConstructionMS.Application/Services/Auth/IActorRoleResolver'
 import type { IMyTasksService } from '@/ConstructionMS.Application/Services/Tasks/IMyTasksService'
@@ -59,7 +59,6 @@ import {
   users,
 } from '../../Data/schema'
 
-const HourMs = 60 * 60 * 1000
 
 const fromProject = alias(projects, 'from_project')
 const toProject = alias(projects, 'to_project')
@@ -1107,11 +1106,6 @@ export class MyTasksService implements IMyTasksService {
   }
 
   private add(tasks: MyTaskResponseDto[], task: TaskInput): void {
-    const hours = task.handover
-      ? positiveHours(this.options.handoverDueHours, 12)
-      : task.urgent
-        ? positiveHours(this.options.urgentDueHours, 24)
-        : positiveHours(this.options.defaultDueHours, 48)
     tasks.push({
       taskKey: task.key,
       taskType: task.type,
@@ -1124,7 +1118,7 @@ export class MyTasksService implements IMyTasksService {
       sourceEntityId: task.sourceId,
       targetPath: task.targetPath,
       openedAt: task.openedAt,
-      dueAt: task.dueAt ?? new Date(task.openedAt.getTime() + hours * HourMs),
+      dueAt: task.dueAt ?? new Date(task.openedAt.getTime() + taskDueMilliseconds(this.options, task)),
       isOverdue: false,
       isException: task.exception ?? false,
       priority: task.urgent || task.handover ? 'High' : 'Normal',
@@ -1135,10 +1129,6 @@ export class MyTasksService implements IMyTasksService {
 function latestBySequence<T extends { reviewSequence: number }>(items: T[]): T | null {
   return items.reduce<T | null>((latest, item) =>
     latest === null || item.reviewSequence > latest.reviewSequence ? item : latest, null)
-}
-
-function positiveHours(configured: number, fallback: number): number {
-  return configured > 0 ? configured : fallback
 }
 
 /** `amount.ToString("N2", CultureInfo.InvariantCulture)` */

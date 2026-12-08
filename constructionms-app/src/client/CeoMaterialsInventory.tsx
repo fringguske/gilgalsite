@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useSearchParams } from 'react-router'
 import {
   ApiError,
   financeApi,
@@ -204,14 +205,16 @@ function movementContext(
 
 export function CeoMaterialsInventory(props: Props) {
   const { currentUser, balances, ledger, issues, transfers, counts, receipts, returns, onChanged } = props
-  const [tab, setTab] = useState<InventoryTab>('overview')
+  const [searchParams] = useSearchParams()
+  const requestedProject = currentUser.projects.find(project => String(project.id) === searchParams.get('projectId'))
+  const [tab, setTab] = useState<InventoryTab>(requestedProject ? 'ledger' : 'overview')
   const [selectedMaterialId, setSelectedMaterialId] = useState<number | null>(null)
   const [auditMovement, setAuditMovement] = useState<MovementContext | null>(null)
   const [resolveTransfer, setResolveTransfer] = useState<StockTransfer | null>(null)
   const now = useMemo(() => new Date(), [])
   const [fromDate, setFromDate] = useState(inputDate(new Date(now.getFullYear(), now.getMonth(), 1)))
   const [toDate, setToDate] = useState(inputDate(now))
-  const [projectId, setProjectId] = useState('all')
+  const [projectId, setProjectId] = useState(requestedProject ? String(requestedProject.id) : 'all')
   const [category, setCategory] = useState('all')
 
   const positions = useMemo(

@@ -510,6 +510,13 @@ function Shell({ currentUser, onLogout, onRoleChanged, onUserChanged, onCredenti
   const location = useLocation()
   const nav = roleNavigation[currentUser.role]
   const allowed = useMemo(() => new Set([...nav.map(item => item.to), ...(additionalRoleRoutes[currentUser.role] ?? [])]), [currentUser.role, nav])
+  const overview = currentUser.role === 'CEO' && location.pathname === '/'
+  const wasOverview = useRef(overview)
+
+  useEffect(() => {
+    if (wasOverview.current !== overview) window.scrollTo({ top: 0, behavior: 'instant' })
+    wasOverview.current = overview
+  }, [overview])
 
   async function switchRole(role: ConstructionRole) {
     if (role === currentUser.role) { setAccountOpen(false); return }
@@ -549,7 +556,7 @@ function Shell({ currentUser, onLogout, onRoleChanged, onUserChanged, onCredenti
 
   const readableOperationalRole = ['Administrator', 'Finance Officer', 'Foreman', 'Engineer', 'Contractor', 'Storekeeper', 'Auditor'].includes(currentUser.role)
 
-  return <div className={`live-shell${readableOperationalRole ? ' simplified-role-workspace' : ''}`}>
+  return <div className={`live-shell${readableOperationalRole ? ' simplified-role-workspace' : ''}${overview ? ' ceo-overview-shell' : ''}`}>
     <aside className={`live-sidebar ${navOpen ? 'open' : ''}`}>
       <header><div className="live-brand-mark" aria-hidden="true"><span/><span/><span/></div><div><strong>CONSTRUCT</strong><small>CONTROL SYSTEM</small></div><button aria-label="Close navigation" onClick={() => setNavOpen(false)}>×</button></header>
       <nav aria-label={`${currentUser.role} workspace`}><span>WORKSPACE</span>{nav.map(item => {

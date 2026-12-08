@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import { formatNumber } from '@/ConstructionMS.Application/Common/Money'
 import { cashAccountsApi, financeApi, type CashBook, type CashTopUp, type CashTopUpList, type CurrentUser } from './api'
 import { DecisionActions, ReviewFacts, ReviewQueue } from './ReviewQueue'
+import { hasBudgetShortfall } from './executiveExceptions'
 import './budgets-funding.css'
 
 /** Whole shillings stay whole: 5,000,000 rather than 5,000,000.00. */
@@ -23,7 +24,12 @@ function messageOf(cause: unknown, fallback: string) {
  * what those accounts hold, and what has been spent or committed. Top-ups are recorded here by the Finance
  * Officer and go straight into the cash account; the CEO is notified of each one.
  */
-export function BudgetsFunding({ cashBook, currentUser }: { cashBook: CashBook; currentUser: CurrentUser }) {
+export function BudgetsFunding({ cashBook, currentUser, projectId, shortfallsOnly }: {
+  cashBook: CashBook
+  currentUser: CurrentUser
+  projectId: number | null
+  shortfallsOnly: boolean
+}) {
   const [funding, setFunding] = useState<CashTopUpList | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [refresh, setRefresh] = useState(0)
@@ -38,17 +44,22 @@ export function BudgetsFunding({ cashBook, currentUser }: { cashBook: CashBook; 
     return () => controller.abort()
   }, [refresh])
 
+  const filtered = projectId !== null || shortfallsOnly
+  const projects = cashBook.projects.filter(project => (projectId === null || project.projectId === projectId) && (!shortfallsOnly || hasBudgetShortfall(project)))
+  const visibleProjectIds = new Set(projects.map(project => project.projectId))
   const released = new Map((funding?.budgets ?? []).map(budget => [budget.projectId, budget]))
-  const waiting = (funding?.items ?? []).filter(item => item.status === 'AwaitingApproval')
-  const history = (funding?.items ?? []).filter(item => item.status !== 'AwaitingApproval')
-  const total = (pick: (project: CashBook['projects'][number]) => number) => cashBook.projects.reduce((sum, project) => sum + pick(project), 0)
+  const items = (funding?.items ?? []).filter(item => !filtered || visibleProjectIds.has(item.projectId))
+  const waiting = items.filter(item => item.status === 'AwaitingApproval')
+  const history = items.filter(item => item.status !== 'AwaitingApproval')
+  const total = (pick: (project: CashBook['projects'][number]) => number) => projects.reduce((sum, project) => sum + pick(project), 0)
   const totalOf = (pick: (budget: CashTopUpList['budgets'][number]) => string) =>
-    (funding?.budgets ?? []).filter(budget => cashBook.projects.some(project => project.projectId === budget.projectId))
+    (funding?.budgets ?? []).filter(budget => visibleProjectIds.has(budget.projectId))
       .reduce((sum, budget) => sum + Number(pick(budget)), 0)
 
   return <section className="funding" aria-labelledby="funding-title">
     <header className="funding-head">
-      <h2 id="funding-title">Budgets &amp; funding</h2>
+      <h2 id="funding-title">{shortfallsOnly ? 'Budget overruns or shortfalls' : 'Budgets & funding'}</h2>
+      {filtered && <Link to="/finance">All project budgets</Link>}
       {currentUser.role === 'Finance Officer' && !formOpen && <button type="button" className="lav-button primary" onClick={() => setFormOpen(true)} disabled={!funding}>Top up a cash account</button>}
     </header>
 
@@ -64,7 +75,7 @@ export function BudgetsFunding({ cashBook, currentUser }: { cashBook: CashBook; 
       onSaved={() => { setFormOpen(false); setRefresh(value => value + 1) }}
     />}
 
-    <div className="funding-table-wrap">
+    {filtered && projects.length === 0 ? <p>{shortfallsOnly ? 'No project budget shows a shortfall.' : 'No budget or spending records for this project.'}</p> : <div className="funding-table-wrap">
       <table className="funding-table">
         <thead><tr>
           <th scope="col">Building</th>
@@ -77,7 +88,7 @@ export function BudgetsFunding({ cashBook, currentUser }: { cashBook: CashBook; 
           <th scope="col" className="num">Left in budget</th>
         </tr></thead>
         <tbody>
-          {cashBook.projects.map(project => {
+          {projects.map(project => {
             const budget = released.get(project.projectId)
             const open = openProjectId === project.projectId
             return <Fragment key={project.projectId}>
@@ -115,7 +126,7 @@ export function BudgetsFunding({ cashBook, currentUser }: { cashBook: CashBook; 
             </Fragment>
           })}
         </tbody>
-        {cashBook.projects.length > 1 && <tfoot><tr>
+        {projects.length > 1 && <tfoot><tr>
           <th scope="row">Total</th>
           <td className="num" data-label="Allocated">{kes(total(project => project.allocatedBudget))}</td>
           <td className="num" data-label="Released to cash">{funding ? kes(totalOf(budget => budget.released)) : '—'}</td>
@@ -126,8 +137,8 @@ export function BudgetsFunding({ cashBook, currentUser }: { cashBook: CashBook; 
           <td className="num strong" data-label="Left in budget">{kes(total(project => project.budgetAvailable))}</td>
         </tr></tfoot>}
       </table>
-    </div>
-    <p className="funding-note">Amounts in KES. Left in budget = allocated − spent − committed − petty cash out.</p>
+    </div>}
+    {projects.length > 0 && <p className="funding-note">Amounts in KES. Left in budget = allocated − spent − committed − petty cash out.</p>}
 
     {waiting.length > 0 && currentUser.role !== 'CEO' && <div className="funding-block">
       <h3>Waiting for the CEO</h3>

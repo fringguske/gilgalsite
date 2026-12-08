@@ -116,7 +116,7 @@ export class ServiceScope {
   get sourcingService() { return this.once('sourcing', () => new SourcingService(this.db, this.actorRoleResolver)) }
   get purchaseOrderService() { return this.once('purchaseOrders', () => new PurchaseOrderService(this.db, this.actorRoleResolver)) }
   get inventoryWorkflowService() { return this.once('inventory', () => new InventoryWorkflowService(this.db, this.actorRoleResolver)) }
-  get financeWorkflowService() { return this.once('finance', () => new FinanceWorkflowService(this.db, this.actorRoleResolver)) }
+  get financeWorkflowService() { return this.once('finance', () => new FinanceWorkflowService(this.db, this.actorRoleResolver, taskInboxOptions)) }
   get pettyCashService() { return this.once('pettyCash', () => new PettyCashService(this.db, this.actorRoleResolver)) }
   get controlWorkspaceService() { return this.once('controls', () => new ControlWorkspaceService(this.db, this.actorRoleResolver)) }
   get myTasksService() { return this.once('tasks', () => new MyTasksService(this.db, this.actorRoleResolver, taskInboxOptions())) }

@@ -8,6 +8,15 @@ export interface TaskInboxOptions {
   initialNotificationDelaySeconds: number
 }
 
+export function taskDueMilliseconds(options: TaskInboxOptions, { urgent, handover }: {
+  urgent?: boolean
+  handover?: boolean
+}): number {
+  const [configured, fallback] = handover ? [options.handoverDueHours, 12]
+    : urgent ? [options.urgentDueHours, 24] : [options.defaultDueHours, 48]
+  return (configured > 0 ? configured : fallback) * 60 * 60 * 1000
+}
+
 function readInt(env: NodeJS.ProcessEnv, name: string, fallback: number, min: number, max: number, setting: string): number {
   const raw = env[name]
   const value = raw === undefined || raw === '' ? fallback : Number(raw)

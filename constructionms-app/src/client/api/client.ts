@@ -1001,8 +1001,10 @@ export const financeApi = {
     request<SupplierInvoice>(`/finance/invoices/${id}/ceo-decision`, { method: 'POST', body: { approve, notes }, signal }),
   authorize: (id: number, notes?: string, signal?: AbortSignal) =>
     request<SupplierInvoice>(`/finance/invoices/${id}/authorize`, { method: 'POST', body: { notes: notes || null }, signal }),
-  authorizations: (unpaidOnly = false, signal?: AbortSignal, query: PageQuery = {}) =>
-    request<PaginatedResult<PaymentAuthorization>>('/finance/authorizations', { signal }, { ...pageQuery({ page: 1, pageSize: 100, ...query }), unpaidOnly }),
+  authorizations: (unpaidOnly = false, signal?: AbortSignal, query: PageQuery & { overdueOnly?: boolean } = {}) =>
+    request<PaginatedResult<PaymentAuthorization>>('/finance/authorizations', { signal }, {
+      ...pageQuery({ page: 1, pageSize: 100, ...query }), unpaidOnly, overdueOnly: query.overdueOnly,
+    }),
   pay: (id: number, body: { method: string; externalReference?: string | null; evidenceReference?: string | null; cashAccountId?: number | null; mpesaChannel?: MpesaChannel | null; mpesaPaidTo?: string | null; transactionCost?: number | null }, signal?: AbortSignal) =>
     request<Payment>(`/finance/authorizations/${id}/pay`, { method: 'POST', body, signal }),
   cashTopUps: (projectId: number | null, signal?: AbortSignal) =>
@@ -1118,7 +1120,7 @@ export const openingPositionsApi = {
 }
 
 export const cashAccountsApi = {
-  list: (projectId: number, signal?: AbortSignal) =>
+  list: (projectId?: number, signal?: AbortSignal) =>
     request<CashAccount[]>('/controls/cash-accounts', { signal }, { projectId }),
 }
 
