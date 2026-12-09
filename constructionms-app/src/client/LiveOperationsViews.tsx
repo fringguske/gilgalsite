@@ -950,7 +950,17 @@ export function LiveFinanceView({ currentUser }: { currentUser: CurrentUser }) {
       : role === 'Finance Officer' && !showAllInvoiceRecords
       ? financeReadyInvoices
       : invoices
-  const run = async (action: () => Promise<unknown>, text: string) => { try { await action(); setNotice(text); setError(null); setRefresh(v => v + 1); return true } catch (error) { setError(messageOf(error)); return false } }
+  // One action at a time: a second click while the first is still saving is ignored, so a button can never show
+  // "done" and "already done" together. Each new action clears the previous message.
+  const actionBusy = useRef(false)
+  const run = async (action: () => Promise<unknown>, text: string) => {
+    if (actionBusy.current) return false
+    actionBusy.current = true
+    setNotice(null); setError(null)
+    try { await action(); setNotice(text); setRefresh(v => v + 1); return true }
+    catch (error) { setError(messageOf(error)); return false }
+    finally { actionBusy.current = false }
+  }
   // Invoices waiting for the CEO: payment approval, or authorization of a matched invoice someone else reviewed.
   const invoicesForCeo = role === 'CEO'
     ? invoices.filter(invoice => invoice.status === 'AwaitingCeoApproval'
@@ -1263,9 +1273,15 @@ export function LivePettyCashView({ currentUser }: { currentUser: CurrentUser })
     return () => controller.abort()
   }, [currentUser.projects, refresh, role])
 
+  // One action at a time (see the finance desk): a second click while saving is ignored, and old messages clear.
+  const actionBusy = useRef(false)
   const run = async (action: () => Promise<unknown>, text: string) => {
-    try { await action(); setNotice(text); setError(null); setRefresh(value => value + 1); return true }
+    if (actionBusy.current) return false
+    actionBusy.current = true
+    setNotice(null); setError(null)
+    try { await action(); setNotice(text); setRefresh(value => value + 1); return true }
     catch (requestError) { setError(messageOf(requestError)); return false }
+    finally { actionBusy.current = false }
   }
 
   const canAct = (item: PettyCashRequest) => {

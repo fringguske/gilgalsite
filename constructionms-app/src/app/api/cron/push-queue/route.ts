@@ -18,13 +18,13 @@ function isAuthorized(request: Request): boolean {
 }
 
 /**
- * Sends queued email and push deliveries. New work is discovered after each change and by overdue-notifications.
- * The existing URL is also used by the optional Supabase schedule.
+ * Catches up (runs a full notification pass when a change's own run was cut short or a run failed) and sends
+ * queued email and push deliveries. Meant for the optional every-minute Supabase schedule.
  */
 async function handle(request: Request): Promise<Response> {
   if (!isAuthorized(request)) return new Response(null, { status: 401 })
   try {
-    const deliveries = await new ServiceScope(null).notificationDispatcher.processQueueAsync(50_000)
+    const deliveries = await new ServiceScope(null).notificationDispatcher.catchUpAsync(50_000)
     return Response.json(deliveries, { headers: { 'Cache-Control': 'no-store' } })
   } catch (error) {
     logger.error('The notification queue run failed.', {}, error)

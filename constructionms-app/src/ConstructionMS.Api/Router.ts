@@ -5,7 +5,7 @@ import { handleException } from './Common/ApiExceptionHandler'
 import { HttpContext } from './Common/HttpContext'
 import { tryAcquire } from './Common/RateLimiting'
 import { ServiceScope } from './Program'
-import { scheduleNotificationRun, shouldRunAfter } from './Workers/NotificationTrigger'
+import { markNotificationRunRequested, scheduleNotificationRun, shouldRunAfter } from './Workers/NotificationTrigger'
 import { AccessRequestsController } from './Controllers/AccessRequestsController'
 import { AuthController } from './Controllers/AuthController'
 import { ControlWorkspaceController } from './Controllers/ControlWorkspaceController'
@@ -119,7 +119,10 @@ export async function handleRequest(request: Request): Promise<Response> {
   const response = toResponse(context, result)
   if (cors) for (const [name, value] of Object.entries(cors)) response.headers.set(name, value)
   const path = context.url.pathname.replace(/^\/api\/v1/i, '') || '/'
-  if (shouldRunAfter(context.method, path, response.status)) scheduleNotificationRun(`${context.method} ${routeLabel(path)}`)
+  if (shouldRunAfter(context.method, path, response.status)) {
+    await markNotificationRunRequested()
+    scheduleNotificationRun(`${context.method} ${routeLabel(path)}`)
+  }
   return response
 }
 

@@ -16,6 +16,18 @@ export function shouldRunAfter(method: string, path: string, status: number): bo
 }
 
 /**
+ * Marks that a change needs a notification pass, before the response is sent. If the pass scheduled after the
+ * response is cut short or never starts, the next catch-up (within about a minute) runs it. Never fails the request.
+ */
+export async function markNotificationRunRequested(): Promise<void> {
+  try {
+    await new ServiceScope(null).notificationDispatcher.markRequestedAsync()
+  } catch (error) {
+    logger.warning('Could not mark that notifications need a run; the run after the response still happens.', {}, error)
+  }
+}
+
+/**
  * Runs the notification pass after the response has been sent, inside the same function invocation
  * (Next.js `after`, kept alive up to the route's maxDuration). It is awaited there, not left as a loose
  * promise. If the function is cut short, nothing is lost: the work is recomputed from the database on the
@@ -40,7 +52,9 @@ let lastQueueRun = 0
 const QueueRunGapMs = 20_000
 
 /**
- * The bell refresh also retries due email and push deliveries, at most once per 20 seconds per server instance.
+ * The bell refresh (every minute while anyone has the app open) also catches up: it runs a full pass when one is
+ * owed (a change whose run was cut short, or a run that failed a minute ago), otherwise it sends due email and
+ * push retries. At most once per 20 seconds per server instance.
  */
 export function scheduleNotificationQueueRun(): void {
   const now = Date.now()
@@ -49,7 +63,7 @@ export function scheduleNotificationQueueRun(): void {
   try {
     after(async () => {
       try {
-        await new ServiceScope(null).notificationDispatcher.processQueueAsync(20_000)
+        await new ServiceScope(null).notificationDispatcher.catchUpAsync(40_000)
       } catch (error) {
         logger.warning('Sending queued notifications failed; the next check will try again.', {}, error)
       }

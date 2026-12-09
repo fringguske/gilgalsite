@@ -5,8 +5,10 @@ import type { IEmailSender } from '@/ConstructionMS.Application/Services/Email/I
 import type { AppDbContext, DbExecutor } from '../../Data/AppDbContext'
 
 const logger = createLogger('NotificationEmailDelivery')
-const retryDelays = ['1 minute', '5 minutes', '30 minutes']
-const maxAttempts = retryDelays.length + 1
+// After a failure the email is tried again every minute until it goes through. It is dropped once the alert is
+// 48 hours old (see Suppressed below), so at most one try a minute for two days.
+const retryDelay = '1 minute'
+const maxAttempts = 48 * 60
 const emailAddress = /^[^\s<>,;@"()\\]+@[^\s<>,;@"()\\]+\.[^\s<>,;@"()\\]+$/
 
 type Outcome = 'sent' | 'retried' | 'failed' | 'skipped'
@@ -131,11 +133,10 @@ export class NotificationEmailDelivery {
       })
     } catch {
       logger.warning('SMTP notification was not accepted.', { notificationId: Number(row.Id), attempt: row.AttemptCount })
-      const delay = retryDelays[row.AttemptCount - 1]
-      if (!delay) return this.completeAsync(row, 'failed')
+      if (row.AttemptCount >= maxAttempts) return this.completeAsync(row, 'failed')
       await this.db.execute(sql`
         UPDATE "NotificationEmailDeliveries"
-        SET "Status" = 'Queued', "NextAttemptAt" = now() + ${delay}::interval
+        SET "Status" = 'Queued', "NextAttemptAt" = now() + ${retryDelay}::interval
         WHERE "InAppNotificationId" = ${row.Id} AND "AttemptCount" = ${row.AttemptCount} AND "Status" = 'Sending'`)
       return 'retried'
     }

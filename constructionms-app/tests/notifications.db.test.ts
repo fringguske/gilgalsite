@@ -168,7 +168,7 @@ test('temporary failures back off and retry; success after a retry is recorded',
   assert.equal(attempts.length, 2)
 })
 
-test('retries stop after the limit', { skip }, async () => {
+test('a failing push is tried again every minute until it is too old', { skip }, async () => {
   const user = await createUser('limit')
   await createDevice(user)
   const created = await writer.createAsync(notice(user, 'limit'), 'send')
@@ -177,9 +177,18 @@ test('retries stop after the limit', { skip }, async () => {
     await processOnly(sender, created!.id)
     await db.execute(sql`UPDATE "PushDeliveries" SET "NextAttemptAt" = now() - interval '1 second' WHERE "InAppNotificationId" = ${created!.id} AND "Status" = 'Retrying'`)
   }
+  // Still trying after eight failures, and the next try is a minute away (not 30 minutes).
+  await processOnly(sender, created!.id)
+  const trying = await delivery(created!.id)
+  assert.equal(trying?.Status, 'Retrying')
+  assert.ok(trying!.AttemptCount >= 9, `tries so far: ${trying?.AttemptCount}`)
+  const wait = new Date(trying!.NextAttemptAt).getTime() - Date.now()
+  assert.ok(wait > 50_000 && wait <= 61_000, `next try in ${wait} ms`)
+  // A push older than its useful life is no longer sent; the notice stays in the bell.
+  await db.execute(sql`UPDATE "PushDeliveries" SET "QueuedAt" = now() - interval '25 hours', "NextAttemptAt" = now() - interval '1 second' WHERE "InAppNotificationId" = ${created!.id}`)
+  await processOnly(sender, created!.id)
   const final = await delivery(created!.id)
-  assert.equal(final?.Status, 'Failed')
-  assert.equal(final?.AttemptCount, 5)
+  assert.equal(final?.Status, 'Skipped')
 })
 
 test('404/410 turns the device off and records why', { skip }, async () => {

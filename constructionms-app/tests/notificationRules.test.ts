@@ -93,18 +93,16 @@ test('categories come from the task type', () => {
   assert.equal(categoryForTask('Something', 'x'), 'Work')
 })
 
-test('retries back off exponentially, with jitter, a cap and Retry-After', () => {
-  const mid = () => 0.5
-  assert.equal(retryDelayMs(1, null, mid), 30_000)
-  assert.equal(retryDelayMs(2, null, mid), 60_000)
-  assert.equal(retryDelayMs(3, null, mid), 120_000)
-  assert.equal(retryDelayMs(20, null, mid), 30 * 60_000)
-  assert.ok(retryDelayMs(1, null, () => 0) >= 24_000 && retryDelayMs(1, null, () => 0.999) <= 36_000)
-  assert.equal(retryDelayMs(1, '120', mid), 120_000)
-  assert.equal(retryDelayMs(1, '999999', mid), 3600_000)
+test('retries come every minute, or later when the push service asks', () => {
+  // One minute between tries, every time, unless the push service asks for longer (at most an hour).
+  assert.equal(retryDelayMs(null), 60_000)
+  assert.equal(retryDelayMs('30'), 60_000)
+  assert.equal(retryDelayMs('120'), 120_000)
+  assert.equal(retryDelayMs('999999'), 3600_000)
   const now = Date.parse('2026-12-07T10:00:00Z')
-  assert.equal(retryDelayMs(1, 'Mon, 07 Dec 2026 10:05:00 GMT', mid, now), 300_000)
-  assert.ok(MaxPushAttempts >= 3 && MaxPushAttempts <= 10)
+  assert.equal(retryDelayMs('Mon, 07 Dec 2026 10:05:00 GMT', now), 300_000)
+  // Enough tries for one a minute over the day a push is kept.
+  assert.equal(MaxPushAttempts, 24 * 60)
 })
 
 test('push service replies are classified', () => {

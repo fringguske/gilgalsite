@@ -267,17 +267,20 @@ export function pushTextForTask(
 
 // ------------------------------------------------------------------------------------------ retries
 
-export const MaxPushAttempts = 5
+/** Wait between tries after a temporary error: one minute, every time, until the push gets through. */
+export const RetryEveryMs = 60_000
 
 /**
- * Wait before the next try: 30 s, 1, 2, 4 min... capped at 30 min, with ±20% jitter so many devices do not
- * retry together. A Retry-After from the push service wins when it is longer (capped at one hour).
+ * A push is tried once a minute until it gets through. It stops when it is too old to be useful
+ * (NOTIFY_PUSH_MAX_AGE_HOURS, 24 hours by default, so at most one try a minute for a day); the notice stays in
+ * the bell either way.
  */
-export function retryDelayMs(attempt: number, retryAfterHeader: string | null = null, random: () => number = Math.random, now = Date.now()): number {
-  const base = Math.min(30_000 * 2 ** Math.max(0, attempt - 1), 30 * 60_000)
-  const jittered = Math.round(base * (0.8 + random() * 0.4))
+export const MaxPushAttempts = 24 * 60
+
+/** Wait before the next try: one minute, unless the push service asks for longer (capped at one hour). */
+export function retryDelayMs(retryAfterHeader: string | null = null, now = Date.now()): number {
   const retryAfter = parseRetryAfter(retryAfterHeader, now)
-  return Math.min(Math.max(jittered, retryAfter ?? 0), 3600_000)
+  return Math.min(Math.max(RetryEveryMs, retryAfter ?? 0), 3600_000)
 }
 
 function parseRetryAfter(header: string | null, now: number): number | null {

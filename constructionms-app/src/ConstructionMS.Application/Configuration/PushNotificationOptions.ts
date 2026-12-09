@@ -75,8 +75,8 @@ export const PushNotificationOptions = Object.freeze({
       maxReminders: readInt(env, 'NOTIFY_MAX_REMINDERS', 3, 1, 20),
       maxPushesPerUserPerRun: readInt(env, 'NOTIFY_MAX_PUSHES_PER_RUN', 10, 1, 50),
       pushMaxAgeHours: readInt(env, 'NOTIFY_PUSH_MAX_AGE_HOURS', 24, 1, 168),
-      resendAfterMinutes: readInt(env, 'NOTIFY_RESEND_AFTER_MINUTES', 10, 2, 720),
-      maxResends: readInt(env, 'NOTIFY_MAX_RESENDS', 3, 0, 10),
+      resendAfterMinutes: readInt(env, 'NOTIFY_RESEND_AFTER_MINUTES', 1, 1, 720),
+      maxResends: readInt(env, 'NOTIFY_MAX_RESENDS', 5, 0, 10),
       extraPushHosts: parseExtraPushHosts(env.PUSH_ALLOWED_HOSTS),
     }
   },

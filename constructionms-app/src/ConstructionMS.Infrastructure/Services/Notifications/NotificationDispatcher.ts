@@ -77,6 +77,7 @@ export class NotificationDispatcher {
     const baselineAt = leased.BaselineAt instanceof Date ? leased.BaselineAt : new Date(leased.BaselineAt)
     let cursor = Number(leased.ReconcileCursor ?? 0)
     let lastError: string | null = null
+    let unfinished: string | null = null
     try {
       for (let pass = 1; pass <= MaxPasses && Date.now() < deadline - 5_000; pass += 1) {
         const [{ PassStartedAt: passStartedAt } = { PassStartedAt: new Date().toISOString() }] = await this.db.execute<{ PassStartedAt: string }>(sql`
@@ -85,12 +86,16 @@ export class NotificationDispatcher {
           WHERE "Id" = 1 AND "LeaseOwner" = ${owner}::uuid
           RETURNING "LastPassStartedAt"::text AS "PassStartedAt"`)
         summary.passes = pass
-        cursor = await this.runPassAsync(summary, baselineAt, cursor, deadline)
+        const outcome = await this.runPassAsync(summary, baselineAt, cursor, deadline)
+        cursor = outcome.next
+        unfinished = outcome.unfinished
 
-        // Release only if nobody asked for a run while this pass was busy; otherwise go round again.
+        // Release only if nobody asked for a run while this pass was busy; otherwise go round again. A pass that
+        // left work behind (a step failed, or time ran out before everyone was checked) is noted in LastRunError,
+        // and catchUpAsync runs again a minute later until it goes through.
         const released = await this.db.execute(sql`
           UPDATE "NotificationDispatchState"
-          SET "LeaseOwner" = NULL, "LeaseUntil" = NULL, "LastRunFinishedAt" = clock_timestamp(), "LastRunError" = NULL,
+          SET "LeaseOwner" = NULL, "LeaseUntil" = NULL, "LastRunFinishedAt" = clock_timestamp(), "LastRunError" = ${unfinished},
               "ReconcileCursor" = ${cursor}
           WHERE "Id" = 1 AND "LeaseOwner" = ${owner}::uuid
             AND ("RequestedAt" IS NULL OR "RequestedAt" <= ${passStartedAt}::timestamptz)
@@ -107,6 +112,37 @@ export class NotificationDispatcher {
           "ReconcileCursor" = ${cursor}
       WHERE "Id" = 1 AND "LeaseOwner" = ${owner}::uuid`)
     return await this.auditAsync(summary, reason)
+  }
+
+  /**
+   * Notes that a change was made, before its response goes out, so the change is covered even if the run
+   * scheduled after the response never starts (the catch-up below sees it and runs).
+   */
+  async markRequestedAsync(): Promise<void> {
+    await this.db.execute(sql`UPDATE "NotificationDispatchState" SET "RequestedAt" = clock_timestamp() WHERE "Id" = 1`)
+  }
+
+  /**
+   * Called about once a minute (while anyone has the app open, and by the optional every-minute schedule): runs a
+   * full pass when one is owed, otherwise only sends what is queued. A pass is owed when
+   * - a change asked for one after the last pass started (its own run never started or was turned away),
+   * - the last run started and never finished (the server stopped it part way), or
+   * - the last run failed or left work behind, and a minute has passed since it finished.
+   */
+  async catchUpAsync(budgetMs = 40_000) {
+    const [state] = await this.db.execute<{ Owed: boolean }>(sql`
+      SELECT ("LeaseUntil" IS NULL OR "LeaseUntil" < clock_timestamp())
+             AND (
+               ("RequestedAt" IS NOT NULL AND "RequestedAt" > COALESCE("LastPassStartedAt", '-infinity'::timestamptz))
+               OR ("LastRunStartedAt" IS NOT NULL AND "LastRunStartedAt" > COALESCE("LastRunFinishedAt", '-infinity'::timestamptz))
+               OR ("LastRunError" IS NOT NULL AND "LastRunFinishedAt" < clock_timestamp() - interval '1 minute')
+             ) AS "Owed"
+      FROM "NotificationDispatchState" WHERE "Id" = 1`)
+    if (state?.Owed) {
+      const summary = await this.runAsync('catch-up', budgetMs)
+      return { caughtUp: true, pushes: summary.deliveries, emails: summary.emails }
+    }
+    return { caughtUp: false, ...(await this.processQueueAsync(Math.min(budgetMs, 20_000))) }
   }
 
   /** Sends what is queued for one notification right now (the "send test" button). */
@@ -136,8 +172,9 @@ export class NotificationDispatcher {
     return { pushes, emails }
   }
 
-  private async runPassAsync(summary: DispatchSummary, baselineAt: Date, cursor: number, deadline: number): Promise<number> {
+  private async runPassAsync(summary: DispatchSummary, baselineAt: Date, cursor: number, deadline: number): Promise<{ next: number; unfinished: string | null }> {
     // Each stage keeps going on its own; one failing stage does not stop the others.
+    const unfinished: string[] = []
     if (this.options.enabled) {
       try {
         addDeliveries(summary.deliveries, await this.deliveries.processDueAsync(Math.min(deadline, Date.now() + 10_000)))
@@ -150,6 +187,7 @@ export class NotificationDispatcher {
       summary.events.events += events.events
       summary.events.created += events.created
     } catch (error) {
+      unfinished.push('outcome notices failed')
       logger.warning('Outcome notices failed in this pass.', {}, error)
     }
     let next = cursor
@@ -160,13 +198,16 @@ export class NotificationDispatcher {
       summary.tasks.created += tasks.created
       summary.tasks.resolved += tasks.resolved
       next = tasks.nextCursor
+      if (tasks.usersFailed > 0) unfinished.push(`work lists failed for ${tasks.usersFailed} ${tasks.usersFailed === 1 ? 'person' : 'people'}`)
+      if (tasks.nextCursor !== 0) unfinished.push('ran out of time before everyone was checked')
     } catch (error) {
+      unfinished.push('task notices failed')
       logger.warning('Task notices failed in this pass.', {}, error)
     }
     const { pushes, emails } = await this.deliverDueAsync(deadline)
     addDeliveries(summary.deliveries, pushes)
     for (const key of Object.keys(emails) as (keyof typeof emails)[]) summary.emails[key] += emails[key]
-    return next
+    return { next, unfinished: unfinished.length ? `Unfinished: ${unfinished.join('; ')}`.slice(0, 300) : null }
   }
 
   private async auditAsync(summary: DispatchSummary, reason: string): Promise<DispatchSummary> {

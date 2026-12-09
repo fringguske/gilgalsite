@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { useRef, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import {
   accountingPeriodsApi,
@@ -189,11 +189,15 @@ export function OpeningPositionsView({ currentUser }: { currentUser: CurrentUser
     return () => controller.abort()
   }, [currentUser.role, refresh])
 
+  const actionBusy = useRef(false)
   async function run(action: () => Promise<unknown>, message: string) {
+    // A second click while the first is still saving is ignored.
+    if (actionBusy.current) return false
+    actionBusy.current = true
     setBusy(true); setError(null); setNotice(null)
     try { await action(); setNotice(message); setRefresh(value => value + 1); return true }
     catch (cause) { setError(messageOf(cause)); return false }
-    finally { setBusy(false) }
+    finally { actionBusy.current = false; setBusy(false) }
   }
 
   async function create(event: FormEvent<HTMLFormElement>) {
@@ -456,11 +460,15 @@ export function PeriodClosingView({ currentUser }: { currentUser: CurrentUser })
     return () => controller.abort()
   }, [currentUser.role, refresh])
 
+  const actionBusy = useRef(false)
   async function run(work: () => Promise<unknown>, text: string) {
+    // A second click while the first is still saving is ignored.
+    if (actionBusy.current) return false
+    actionBusy.current = true
     setBusy(true); setError(null); setNotice(null)
     try { await work(); setNotice(text); setRefresh(value => value + 1); return true }
     catch (cause) { setError(messageOf(cause)); return false }
-    finally { setBusy(false) }
+    finally { actionBusy.current = false; setBusy(false) }
   }
 
   async function create(event: FormEvent<HTMLFormElement>) {

@@ -369,7 +369,7 @@ export class PushDeliveryProcessor {
       }
 
       if (verdict === 'retry' && attempt < MaxPushAttempts) {
-        const nextAt = new Date(Date.now() + retryDelayMs(attempt, sent.retryAfter)).toISOString()
+        const nextAt = new Date(Date.now() + retryDelayMs(sent.retryAfter)).toISOString()
         await tx.execute(sql`
           UPDATE "PushDeliveries"
           SET "Status" = ${keepDelivered('Retrying')}, "LockedUntil" = NULL, "AttemptCount" = ${attempt},
