@@ -178,20 +178,16 @@ function projectOptionsFrom(
  * agreed with them directly; the order is recorded here, the CEO approves it and it goes to Stores.
  */
 export function LiveProcurementView({ currentUser }: LiveProcurementViewProps) {
-  const [searchParams, setSearchParams] = useSearchParams()
   const allowed = ['Finance Officer', 'CEO', 'Auditor'].includes(currentUser.role)
   const procurement = currentUser.role === 'Finance Officer'
   const [requisitions, setRequisitions] = useState<Requisition[]>([])
   const [orders, setOrders] = useState<PurchaseOrder[]>([])
   const [suppliers, setSuppliers] = useState<SupplierSummary[]>([])
-  const [catalogRequests, setCatalogRequests] = useState<MaterialCatalogRequest[]>([])
-  const [catalogLoadError, setCatalogLoadError] = useState<string | null>(null)
   const [loading, setLoading] = useState(allowed)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [refreshKey, setRefreshKey] = useState(0)
   const [projectFilter, setProjectFilter] = useState('')
-  const section = procurement && searchParams.get('section') === 'catalog' ? 'catalog' : 'order'
 
   useEffect(() => {
     if (!allowed) return
@@ -204,21 +200,11 @@ export function LiveProcurementView({ currentUser }: LiveProcurementViewProps) {
       procurement
         ? everyPage<SupplierSummary>(page => suppliersApi.list({ page, pageSize: 100 }, controller.signal))
         : Promise.resolve([] as SupplierSummary[]),
-      procurement
-        ? everyPage<MaterialCatalogRequest>(page => materialCatalogRequestsApi.list({ page, pageSize: 100 }, controller.signal))
-          .then(items => ({ items, error: null as string | null }))
-          .catch((requestError: unknown) => {
-            if (requestError instanceof DOMException && requestError.name === 'AbortError') throw requestError
-            return { items: [] as MaterialCatalogRequest[], error: errorMessage(requestError) }
-          })
-        : Promise.resolve({ items: [] as MaterialCatalogRequest[], error: null as string | null }),
     ])
-      .then(([requisitionItems, orderItems, supplierItems, catalogResult]) => {
+      .then(([requisitionItems, orderItems, supplierItems]) => {
         setRequisitions(requisitionItems)
         setOrders(orderItems)
         setSuppliers(supplierItems)
-        setCatalogRequests(catalogResult.items)
-        setCatalogLoadError(catalogResult.error)
         setError(null)
       })
       .catch((requestError: unknown) => {
@@ -243,7 +229,6 @@ export function LiveProcurementView({ currentUser }: LiveProcurementViewProps) {
   const visibleToOrder = toOrder.filter(request => !projectFilter || request.projectId === Number(projectFilter))
   const projects = useMemo(() => projectOptionsFrom(currentUser, toOrder), [currentUser, toOrder])
   const availableSuppliers = suppliers.filter(supplier => !supplier.isBlacklisted)
-  const pendingCatalogCount = catalogRequests.filter(request => request.status === 'Pending').length
 
   if (!allowed) {
     return (
@@ -265,13 +250,9 @@ export function LiveProcurementView({ currentUser }: LiveProcurementViewProps) {
     <div className="lav-view lav-procurement-view ceo-readable">
       <header className="lav-page-head">
         <div>
-          <h1>{section === 'catalog' ? 'Material catalog' : 'To order'}</h1>
+          <h1>To order</h1>
         </div>
-        <span className="lav-count-chip">
-          {section === 'catalog'
-            ? catalogLoadError ? 'Unavailable' : `${pendingCatalogCount} waiting`
-            : `${visibleToOrder.length} to order`}
-        </span>
+        <span className="lav-count-chip">{visibleToOrder.length} to order</span>
       </header>
 
       {error && (
@@ -298,22 +279,9 @@ export function LiveProcurementView({ currentUser }: LiveProcurementViewProps) {
         </Notice>
       )}
 
-      {procurement && <nav className="lav-po-section-nav" aria-label="Buying sections">
-        <button type="button" className={section === 'order' ? 'active' : ''} aria-current={section === 'order' ? 'page' : undefined} onClick={() => setSearchParams({}, { replace: true })}>To order</button>
-        <button type="button" className={section === 'catalog' ? 'active' : ''} aria-current={section === 'catalog' ? 'page' : undefined} onClick={() => setSearchParams({ section: 'catalog' }, { replace: true })}>Material catalog</button>
-      </nav>}
 
       {loading ? (
         <LoadingBlock label="Loading requests to order…" />
-      ) : section === 'catalog' ? (
-        <MaterialCatalogReview
-          requests={catalogRequests}
-          loadError={catalogLoadError}
-          onReviewed={(updated) => {
-            setCatalogRequests((current) => current.map((item) => item.id === updated.id ? updated : item))
-            setNotice(`Material catalog request ${updated.status.toLowerCase()}.`)
-          }}
-        />
       ) : (
         <section className="lav-panel flat-list-panel">
           <header className="lav-panel-head lav-request-toolbar">
@@ -547,6 +515,47 @@ function PlaceOrderForm({
         </>
       )}
     </form>
+  )
+}
+
+/** The Administrator's Material catalogue page: new materials asked for on site, waiting to be added or matched. */
+export function MaterialCatalogueView({ currentUser }: { currentUser: CurrentUser }) {
+  const [requests, setRequests] = useState<MaterialCatalogRequest[]>([])
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [notice, setNotice] = useState<string | null>(null)
+  const allowed = currentUser.role === 'Administrator'
+
+  useEffect(() => {
+    if (!allowed) return
+    const controller = new AbortController()
+    everyPage<MaterialCatalogRequest>(page => materialCatalogRequestsApi.list({ page, pageSize: 100 }, controller.signal))
+      .then(items => { setRequests(items); setLoadError(null) })
+      .catch((requestError: unknown) => {
+        if (!(requestError instanceof DOMException && requestError.name === 'AbortError')) setLoadError(errorMessage(requestError))
+      })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false) })
+    return () => controller.abort()
+  }, [allowed])
+
+  if (!allowed) return <div className="lav-view"><Notice tone="error">Only the Administrator reviews new catalogue materials.</Notice></div>
+  return (
+    <div className="lav-view">
+      <header className="lav-page-head"><div><h1>Material catalogue</h1></div></header>
+      {notice && <Notice tone="success">{notice} <button type="button" onClick={() => setNotice(null)}>Dismiss</button></Notice>}
+      {loading ? <LoadingBlock label="Loading material requests…" /> : (
+        <MaterialCatalogReview
+          requests={requests}
+          loadError={loadError}
+          onReviewed={(updated) => {
+            setRequests((current) => current.map((item) => item.id === updated.id ? updated : item))
+            setNotice(updated.status === 'Approved' && updated.approvedMaterialName
+              ? `Approved as ${updated.approvedMaterialName}${updated.approvedMaterialUnit ? ` (${updated.approvedMaterialUnit})` : ''}.`
+              : `Material request ${updated.status.toLowerCase()}.`)
+          }}
+        />
+      )}
+    </div>
   )
 }
 

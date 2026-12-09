@@ -29,7 +29,7 @@ const waitingLabels = {
     Reconciled: 'Accounted for',
   },
   MaterialCatalogRequest: {
-    Pending: 'Waiting for Finance Officer',
+    Pending: 'Waiting for Administrator',
   },
 } satisfies Record<string, Record<string, string>>
 

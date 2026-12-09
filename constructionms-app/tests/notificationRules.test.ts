@@ -30,7 +30,7 @@ test('each role is sent to the exact page it acts from', () => {
   assert.equal(exactDestination('/finance', 'InvoiceMatch', 'Finance Officer'), '/finance?view=all')
   assert.equal(exactDestination('/requisitions', 'RequisitionRevision', 'Contractor'), '/requisitions?view=action')
   assert.equal(exactDestination('/purchase-orders', 'SubmitPurchaseOrder', 'Finance Officer'), '/purchase-orders?section=unfinished')
-  assert.equal(exactDestination('/sourcing', 'MaterialCatalogReview', 'Finance Officer'), '/sourcing?section=catalog')
+  assert.equal(exactDestination('/material-catalogue', 'MaterialCatalogReview', 'Administrator'), '/material-catalogue')
   assert.equal(exactDestination('/inventory', 'MaterialIssue', 'Storekeeper'), '/inventory?action=issue')
   assert.equal(exactDestination('/inventory', 'StockTransferReceipt', 'Storekeeper'), '/inventory?action=transfers')
   assert.equal(exactDestination('/inventory?action=receive&orderId=7', 'GoodsReceipt', 'Storekeeper'), '/inventory?action=receive&orderId=7')

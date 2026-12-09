@@ -188,6 +188,30 @@ export class MyTasksService implements IMyTasksService {
       })
     }
 
+    // New materials asked for by a Contractor or Foreman, for the catalogue.
+    const catalogRequests = await this.db
+      .select({
+        id: materialCatalogRequests.id,
+        name: materialCatalogRequests.name,
+        unit: materialCatalogRequests.unit,
+        submittedAt: materialCatalogRequests.submittedAt,
+        projectId: materialCatalogRequests.projectId,
+        projectName: projects.name,
+      })
+      .from(materialCatalogRequests)
+      .innerJoin(projects, eq(materialCatalogRequests.projectId, projects.id))
+      .where(and(
+        eq(materialCatalogRequests.status, MaterialCatalogRequestStatuses.Pending),
+        inArray(materialCatalogRequests.projectId, projectIds)))
+    for (const item of catalogRequests) {
+      this.add(tasks, {
+        key: `material-catalog-review:${item.id}`, type: 'MaterialCatalogReview', title: 'Review material',
+        detail: `${item.name} · ${item.unit}`, requiredRole: 'Administrator',
+        projectId: item.projectId, projectName: item.projectName, sourceType: 'MaterialCatalogRequest', sourceId: item.id,
+        targetPath: '/material-catalogue', openedAt: item.submittedAt,
+      })
+    }
+
     // Opening stock sent by the Storekeeper is approved only by the Administrator.
     const openingStock = await this.db
       .select({
@@ -775,29 +799,6 @@ export class MyTasksService implements IMyTasksService {
   }
 
   private async addProcurementTasksAsync(tasks: MyTaskResponseDto[], userId: number, projectIds: number[]): Promise<void> {
-    const catalogRequests = await this.db
-      .select({
-        id: materialCatalogRequests.id,
-        name: materialCatalogRequests.name,
-        unit: materialCatalogRequests.unit,
-        submittedAt: materialCatalogRequests.submittedAt,
-        projectId: materialCatalogRequests.projectId,
-        projectName: projects.name,
-      })
-      .from(materialCatalogRequests)
-      .innerJoin(projects, eq(materialCatalogRequests.projectId, projects.id))
-      .where(and(
-        eq(materialCatalogRequests.status, MaterialCatalogRequestStatuses.Pending),
-        inArray(materialCatalogRequests.projectId, projectIds)))
-    for (const item of catalogRequests) {
-      this.add(tasks, {
-        key: `material-catalog-review:${item.id}`, type: 'MaterialCatalogReview', title: 'Review material',
-        detail: `${item.name} · ${item.unit}`, requiredRole: 'Finance Officer',
-        projectId: item.projectId, projectName: item.projectName, sourceType: 'MaterialCatalogRequest', sourceId: item.id,
-        targetPath: '/sourcing?section=catalog', openedAt: item.submittedAt,
-      })
-    }
-
     const liveOrderStatuses = [
       PurchaseOrderWorkflowStates.Draft,
       PurchaseOrderWorkflowStates.Submitted,

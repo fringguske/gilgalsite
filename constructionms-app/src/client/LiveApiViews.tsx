@@ -1034,7 +1034,7 @@ function CreateRequisitionForm({ restock, projects, materials, openInitially = f
         setPurpose('')
         setNotes('')
         setProposedMaterial({ name: '', category: '', unit: '', customUnit: '' })
-        setMessage({ tone: 'success', text: 'Material sent to the Finance Officer for review.' })
+        setMessage({ tone: 'success', text: 'Material sent to the Administrator to add to the catalogue.' })
         return
       }
 

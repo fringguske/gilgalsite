@@ -91,7 +91,6 @@ function safeTarget(task: MyTask, role: CurrentUser['role']) {
   if (role === 'Finance Officer' && task.taskType === 'InvoiceMatch' && path === '/finance') return '/finance?view=all'
   if ((role === 'Foreman' || role === 'Contractor') && task.taskType === 'RequisitionRevision' && path === '/requisitions') return '/requisitions?view=action'
   if (role === 'Finance Officer') {
-    if (task.taskType === 'MaterialCatalogReview') return '/sourcing?section=catalog'
     if ((task.taskType === 'SubmitPurchaseOrder' || task.taskType === 'IssuePurchaseOrder') && path === '/purchase-orders') {
       return '/purchase-orders?section=unfinished'
     }

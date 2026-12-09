@@ -33,6 +33,7 @@ const LiveRequisitionsView = lazy(() => import('./LiveApiViews').then(module => 
 const PurchasePaperworkView = lazy(() => import('./PurchasePaperworkView'))
 const LiveProcurementView = lazy(() => import('./LivePurchaseViews').then(module => ({ default: module.LiveProcurementView })))
 const LivePurchaseOrdersView = lazy(() => import('./LivePurchaseViews').then(module => ({ default: module.LivePurchaseOrdersView })))
+const MaterialCatalogueView = lazy(() => import('./LivePurchaseViews').then(module => ({ default: module.MaterialCatalogueView })))
 const LiveAccessView = lazy(() => import('./LiveAccessView').then(module => ({ default: module.LiveAccessView })))
 const LiveSuppliersView = lazy(() => import('./LiveSuppliersView').then(module => ({ default: module.LiveSuppliersView })))
 const LiveInventoryView = lazy(() => import('./LiveOperationsViews').then(module => ({ default: module.LiveInventoryView })))
@@ -56,6 +57,7 @@ const roleNavigation: Record<ConstructionRole, readonly NavItem[]> = {
     { to: '/', label: 'Overview', glyph: 'OV' },
     { to: '/tasks', label: 'My work', glyph: 'TK' },
     { to: '/access', label: 'Team access', glyph: 'AC' },
+    { to: '/material-catalogue', label: 'Material catalogue', glyph: 'MC' },
     { to: '/opening-positions', label: 'Opening stock', glyph: 'OS' },
   ],
   CEO: [
@@ -191,7 +193,6 @@ const roleContextSections: Partial<Record<ConstructionRole, readonly ContextSect
       { to: '/sourcing', label: 'To order' },
       { to: '/purchase-orders', label: 'Purchase orders' },
       { to: '/suppliers', label: 'Suppliers' },
-      { to: '/sourcing?section=catalog', label: 'Material catalog' },
     ],
   }, {
     paths: ['/finance', '/cash-book', '/petty-cash', '/inventory'],
@@ -585,6 +586,7 @@ function Shell({ currentUser, onLogout, onRoleChanged, onUserChanged, onCredenti
         <Route path="/finance" element={canAccess('/finance') ? <LiveFinanceView currentUser={currentUser}/> : <AccessRestricted role={currentUser.role}/>}/>
         <Route path="/petty-cash" element={canAccess('/petty-cash') ? <LivePettyCashView currentUser={currentUser}/> : <AccessRestricted role={currentUser.role}/>}/>
         <Route path="/material-history" element={canAccess('/material-history') ? <MaterialHistoryView key={currentUser.id + currentUser.role} currentUser={currentUser}/> : <AccessRestricted role={currentUser.role}/>}/>
+        <Route path="/material-catalogue" element={canAccess('/material-catalogue') ? <MaterialCatalogueView currentUser={currentUser}/> : <AccessRestricted role={currentUser.role}/>}/>
         <Route path="/funding-approvals" element={canAccess('/funding-approvals') ? <FundingApprovalsView/> : <AccessRestricted role={currentUser.role}/>}/>
         <Route path="/cash-book" element={canAccess('/cash-book') ? <LiveCashBookView key={`${currentUser.id}-${currentUser.role}`} currentUser={currentUser}/> : <AccessRestricted role={currentUser.role}/>}/>
         <Route path="/opening-positions" element={canAccess('/opening-positions') ? <OpeningPositionsView currentUser={currentUser}/> : <AccessRestricted role={currentUser.role}/>}/>

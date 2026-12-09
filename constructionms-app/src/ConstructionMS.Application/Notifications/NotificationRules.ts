@@ -138,7 +138,7 @@ export function actionLabelFor(priority: NotificationPriority): string {
 export const AppRoutePaths: ReadonlySet<string> = new Set([
   '/', '/tasks', '/notifications', '/projects', '/requisitions', '/sourcing', '/purchase-orders', '/access',
   '/suppliers', '/inventory', '/delivery-checks', '/finance', '/petty-cash', '/material-history', '/cash-book',
-  '/opening-positions', '/custody-close-out', '/period-close', '/audit', '/funding-approvals',
+  '/opening-positions', '/custody-close-out', '/period-close', '/audit', '/funding-approvals', '/material-catalogue',
 ])
 
 /**
@@ -171,7 +171,6 @@ export function exactDestination(targetPath: string, taskType: string, role: str
     return '/requisitions?view=action'
   }
   if (role === 'Finance Officer') {
-    if (taskType === 'MaterialCatalogReview') return '/sourcing?section=catalog'
     if ((taskType === 'SubmitPurchaseOrder' || taskType === 'IssuePurchaseOrder') && path === '/purchase-orders') {
       return '/purchase-orders?section=unfinished'
     }

@@ -30,7 +30,9 @@ const ForemanRole = 'Foreman'
 const ContractorRole = 'Contractor'
 /** The Finance Officer, who now does the buying, adds new materials to the catalog. */
 const ProcurementRole = 'Finance Officer'
-const ReadRoles = [ContractorRole, ForemanRole, ProcurementRole, 'CEO', 'Auditor']
+/** New catalogue materials are reviewed by the Administrator, who looks after the catalogue for every building. */
+const ReviewerRole = 'Administrator'
+const ReadRoles = [ContractorRole, ForemanRole, ProcurementRole, ReviewerRole, 'CEO', 'Auditor']
 const AllowedStatuses = [
   MaterialCatalogRequestStatuses.Pending,
   MaterialCatalogRequestStatuses.Approved,
@@ -157,7 +159,7 @@ export class MaterialCatalogRequestService implements IMaterialCatalogRequestSer
         .where(eq(materialCatalogRequests.status, MaterialCatalogRequestStatuses.Pending)))
         .find(row => isSameMaterial(row, { name, unit }))
       if (pending) {
-        throw new InvalidOperationError(`"${pending.name}" (${pending.unit}) is already waiting for the Finance Officer to add it to the catalogue.`)
+        throw new InvalidOperationError(`"${pending.name}" (${pending.unit}) is already waiting for the Administrator to add it to the catalogue.`)
       }
 
       const now = new Date()
@@ -207,7 +209,7 @@ export class MaterialCatalogRequestService implements IMaterialCatalogRequestSer
     actorRole: string,
   ): Promise<MaterialCatalogRequestResponseDto> {
     InputNormalizer.positiveInt(requestId, 'requestId')
-    const actor = await this.requireRoleAsync(actorUserId, actorRole, [ProcurementRole])
+    const actor = await this.requireRoleAsync(actorUserId, actorRole, [ReviewerRole])
     const notes = InputNormalizer.requiredText(request.notes, 'Notes', 3, 1_000)
 
     const id = await this.db.transaction(async (tx) => {
@@ -229,7 +231,8 @@ export class MaterialCatalogRequestService implements IMaterialCatalogRequestSer
         throw new UnauthorizedAccessError('The requester cannot review the same material.')
       }
 
-      if (!actor.canSwitchRoles) {
+      // The Administrator reviews for every building; anyone else reviewing would need the project.
+      if (!actor.canSwitchRoles && actor.effectiveRole !== ReviewerRole) {
         const [assignment] = await tx
           .select({ id: userProjectAssignments.id })
           .from(userProjectAssignments)
