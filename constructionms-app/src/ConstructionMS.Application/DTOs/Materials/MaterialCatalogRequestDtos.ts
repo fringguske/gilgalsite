@@ -13,6 +13,8 @@ export type CreateMaterialCatalogRequestDto = InferDto<typeof CreateMaterialCata
 export const ReviewMaterialCatalogRequestDto = dto({
   approve: f.bool(),
   notes: f.string().required().stringLength(1_000, 3),
+  /** When approving: the catalogue item this request really is, so no second copy is added. */
+  existingMaterialId: f.int().nullable().range(1, INT_MAX),
 })
 export type ReviewMaterialCatalogRequestDto = InferDto<typeof ReviewMaterialCatalogRequestDto>
 
@@ -34,4 +36,7 @@ export interface MaterialCatalogRequestResponseDto {
   reviewedAt: Date | null
   reviewNotes: string | null
   approvedMaterialId: number | null
+  /** The catalogue item the request was approved as (a new item, or one that already existed). */
+  approvedMaterialName: string | null
+  approvedMaterialUnit: string | null
 }

@@ -6,6 +6,7 @@ import type { CreateMaterialRequestDto } from '@/ConstructionMS.Application/DTOs
 import type { MaterialResponseDto } from '@/ConstructionMS.Application/DTOs/Materials/MaterialResponseDto'
 import type { UpdateMaterialRequestDto } from '@/ConstructionMS.Application/DTOs/Materials/UpdateMaterialRequestDto'
 import type { IMaterialService } from '@/ConstructionMS.Application/Services/Materials/IMaterialService'
+import { isSameMaterial } from '@/ConstructionMS.Application/Materials/MaterialMatching'
 import { InputNormalizer } from '../../Common/InputNormalizer'
 import { IsolationLevel, type AppDbContext, type DbExecutor } from '../../Data/AppDbContext'
 import {
@@ -52,9 +53,8 @@ export class MaterialService implements IMaterialService {
     const name = InputNormalizer.requiredText(dto.name, 'Name', 2, 150)
     const unit = InputNormalizer.requiredText(dto.unit, 'Unit', 1, 30)
     return await this.db.transaction(async (tx) => {
-      if (await findEquivalentMaterialIdAsync(tx, name, unit) !== null) {
-        throw new InvalidOperationError('That material and unit already exist in the catalog.')
-      }
+      const existing = await findEquivalentMaterialAsync(tx, name, unit)
+      if (existing) throw new InvalidOperationError(alreadyInCatalogue(name, existing))
 
       const [material] = await tx
         .insert(materials)
@@ -85,9 +85,8 @@ export class MaterialService implements IMaterialService {
         return null
       }
 
-      if (await findEquivalentMaterialIdAsync(tx, name, unit, id) !== null) {
-        throw new InvalidOperationError('That material and unit already exist in the catalog.')
-      }
+      const existing = await findEquivalentMaterialAsync(tx, name, unit, id)
+      if (existing) throw new InvalidOperationError(alreadyInCatalogue(name, existing))
 
       if (material.unit !== unit
         && (await anyAsync(tx, requisitions, eq(requisitions.materialId, id))
@@ -138,16 +137,30 @@ export class MaterialService implements IMaterialService {
   }
 }
 
-export async function findEquivalentMaterialIdAsync(db: DbExecutor, name: string, unit: string, excludingId: number | null = null): Promise<number | null> {
-  const [row] = await db
-    .select({ id: materials.id })
+/**
+ * The catalogue material that is the same item as `name` in `unit`: the same once spacing, capitals,
+ * punctuation, word order, plurals and unit spelling are set aside ("cement 50 kg" in "Bags" is "Cement 50kg" in
+ * "bag"). The catalogue is small, so every material is compared.
+ */
+export async function findEquivalentMaterialAsync(
+  db: DbExecutor,
+  name: string,
+  unit: string,
+  excludingId: number | null = null,
+): Promise<{ id: number; name: string; unit: string } | null> {
+  const rows = await db
+    .select({ id: materials.id, name: materials.name, unit: materials.unit })
     .from(materials)
-    .where(and(
-      excludingId === null ? undefined : ne(materials.id, excludingId),
-      eq(materials.normalizedName, name.trim().toLowerCase()),
-      eq(materials.normalizedUnit, unit.trim().toLowerCase())))
-    .limit(1)
-  return row?.id ?? null
+    .where(excludingId === null ? undefined : ne(materials.id, excludingId))
+  return rows.find(row => isSameMaterial(row, { name, unit })) ?? null
+}
+
+export async function findEquivalentMaterialIdAsync(db: DbExecutor, name: string, unit: string, excludingId: number | null = null): Promise<number | null> {
+  return (await findEquivalentMaterialAsync(db, name, unit, excludingId))?.id ?? null
+}
+
+export function alreadyInCatalogue(name: string, existing: { name: string; unit: string }): string {
+  return `"${name}" is already in the catalogue as "${existing.name}" (${existing.unit}). Choose it from the material list instead of adding it again.`
 }
 
 async function anyAsync(

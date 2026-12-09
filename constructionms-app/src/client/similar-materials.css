@@ -1,0 +1,82 @@
+/* Catalogue items that look like the one being added. Square corners, the app's green. */
+.similar-materials {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: .4rem;
+  padding: .6rem .75rem;
+  border: 1px solid #d6e3de;
+  border-left: 3px solid #2f7764;
+  background: #f4f9f7;
+  font-size: .8rem;
+}
+
+.similar-materials.same {
+  border-color: #efd9b8;
+  border-left-color: #b85f34;
+  background: #fbf4ec;
+}
+
+.similar-materials p { margin: 0; color: #34474f; }
+.similar-materials ul { display: grid; gap: .25rem; margin: 0; padding: 0; list-style: none; }
+
+.similar-materials li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .3rem .75rem;
+  padding: .3rem 0;
+  border-top: 1px solid rgba(0, 0, 0, .06);
+}
+
+.similar-materials li:first-child { border-top: 0; }
+.similar-materials li span { min-width: 0; color: #1d2a27; font-weight: 600; overflow-wrap: anywhere; }
+.similar-materials li small { color: #5b6b72; font-weight: 500; }
+
+.similar-materials li em {
+  margin-left: .4rem;
+  padding: .05rem .35rem;
+  border: 1px solid #e3b98f;
+  color: #8a4b22;
+  font-size: .7rem;
+  font-style: normal;
+  font-weight: 700;
+}
+
+.similar-materials li button {
+  min-height: 32px;
+  padding: 0 .7rem;
+  border: 1px solid #2f7764;
+  background: #fff;
+  color: #1e4c43;
+  font: inherit;
+  font-size: .78rem;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.similar-materials li button:hover { background: #e8f2ee; }
+.similar-materials li button:focus-visible { outline: 3px solid #c59a52; outline-offset: 2px; }
+
+/* The reviewer approving a request as an item already in the catalogue. */
+.material-catalog-existing {
+  margin: 0 0 .6rem;
+  padding: .55rem .7rem;
+  border-left: 3px solid #2f7764;
+  background: #f4f9f7;
+  color: #1d2a27;
+  font-size: .82rem;
+}
+
+.material-catalog-existing button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #1e4c43;
+  font: inherit;
+  font-weight: 750;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.material-catalog-card .similar-materials { margin-top: .6rem; }

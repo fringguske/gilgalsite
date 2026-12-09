@@ -1,5 +1,6 @@
 import { useRef, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router'
+import { SimilarMaterials } from './SimilarMaterials'
 import {
   accountingPeriodsApi,
   ApiError,
@@ -281,6 +282,12 @@ export function OpeningPositionsView({ currentUser }: { currentUser: CurrentUser
       {positionType === 'Inventory' && addingMaterial && <div className="governance-fields">
         <label><span>Material name</span><input required minLength={2} maxLength={150} value={form.materialName} onChange={event => setForm({ ...form, materialName: event.currentTarget.value })}/></label>
         <label><span>Unit of measure</span><input required maxLength={30} placeholder="e.g. bags" value={form.materialUnit} onChange={event => setForm({ ...form, materialUnit: event.currentTarget.value })}/></label>
+        <SimilarMaterials
+          name={form.materialName}
+          unit={form.materialUnit}
+          materials={materials}
+          onUse={material => setForm({ ...form, materialId: String(material.id), materialName: '', materialUnit: '' })}
+        />
       </div>}
       <div className="governance-fields">
         {positionType === 'Inventory' && <label><span>Unit cost (optional)</span><input type="number" min="0" step="0.01" value={form.unitCost} onChange={event => setForm({ ...form, unitCost: event.currentTarget.value })}/></label>}

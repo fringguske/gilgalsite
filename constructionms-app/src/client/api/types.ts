@@ -224,6 +224,8 @@ export interface MaterialCatalogRequest {
   reviewedAt: IsoDateTime | null
   reviewNotes: string | null
   approvedMaterialId: number | null
+  approvedMaterialName: string | null
+  approvedMaterialUnit: string | null
 }
 
 export interface CreateMaterialCatalogRequest {
@@ -237,6 +239,8 @@ export interface CreateMaterialCatalogRequest {
 export interface ReviewMaterialCatalogRequest {
   approve: boolean
   notes: string
+  /** When approving: the catalogue item this request really is. */
+  existingMaterialId?: number | null
 }
 
 export interface SupplierSummary {

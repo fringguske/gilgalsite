@@ -33,6 +33,7 @@ import { RequestJourney, requestOutcome } from './RequestProgress'
 import './flat-records.css'
 import { FlatMeta } from './FlatRecord'
 import { DecisionActions, ReviewFacts, ReviewQueue } from './ReviewQueue'
+import { SimilarMaterials } from './SimilarMaterials'
 import { PaperworkLink } from './PurchasePaperworkView'
 import { statusText } from './statusLabels'
 import './live-api.css'
@@ -1163,6 +1164,17 @@ function CreateRequisitionForm({ restock, projects, materials, openInitially = f
                     required
                   />
                 </label>
+                <SimilarMaterials
+                  name={proposedMaterial.name}
+                  unit={proposedMaterial.unit === otherMaterialUnitValue ? proposedMaterial.customUnit : proposedMaterial.unit}
+                  materials={materials}
+                  onUse={(material) => {
+                    // Request the catalogue item instead of proposing a second copy of it.
+                    setMaterialId(String(material.id))
+                    setProposedMaterial({ name: '', category: '', unit: '', customUnit: '' })
+                    setMessage({ tone: 'success', text: `${material.name} is selected. Fill in the quantity and send the request.` })
+                  }}
+                />
                 <label className="lav-field compact">
                   <span>Category <small>Optional</small></span>
                   <input

@@ -17,10 +17,12 @@ import type {
 import type { ActorRoleContext, IActorRoleResolver } from '@/ConstructionMS.Application/Services/Auth/IActorRoleResolver'
 import type { IMaterialCatalogRequestService } from '@/ConstructionMS.Application/Services/Materials/IMaterialCatalogRequestService'
 import { MaterialCatalogRequestStatuses } from '@/ConstructionMS.Domain/Entities/MaterialCatalogRequest'
+import { isSameMaterial } from '@/ConstructionMS.Application/Materials/MaterialMatching'
 import { InputNormalizer } from '../../Common/InputNormalizer'
 import { IsolationLevel, type AppDbContext, type DbExecutor } from '../../Data/AppDbContext'
 import { materialCatalogRequests, materials, projects, userProjectAssignments, users } from '../../Data/schema'
 import { ControlEventWriter } from '../ControlEventWriter'
+import { alreadyInCatalogue, findEquivalentMaterialAsync } from './MaterialService'
 
 type CatalogRequestRow = typeof materialCatalogRequests.$inferSelect
 
@@ -43,6 +45,8 @@ interface RequestWithNames {
   projectName: string
   submittedByName: string
   reviewedByName: string | null
+  approvedMaterialName: string | null
+  approvedMaterialUnit: string | null
 }
 
 export class MaterialCatalogRequestService implements IMaterialCatalogRequestService {
@@ -117,8 +121,6 @@ export class MaterialCatalogRequestService implements IMaterialCatalogRequestSer
     const category = InputNormalizer.optionalText(request.category, 'Category', 100)
     const unit = InputNormalizer.requiredText(request.unit, 'Unit', 1, 30)
     const purpose = InputNormalizer.requiredText(request.purpose, 'Purpose', 3, 500)
-    const nameKey = normalizeIdentity(name)
-    const unitKey = normalizeIdentity(unit)
 
     const id = await this.db.transaction(async (tx) => {
       const [project] = await tx
@@ -146,16 +148,16 @@ export class MaterialCatalogRequestService implements IMaterialCatalogRequestSer
         throw new UnauthorizedAccessError('You are not assigned to the selected project.')
       }
 
-      const [pending] = await tx
-        .select({ id: materialCatalogRequests.id })
+      // Already in the catalogue under another spelling: use that one, do not add it again.
+      const existing = await findEquivalentMaterialAsync(tx, name, unit)
+      if (existing) throw new InvalidOperationError(alreadyInCatalogue(name, existing))
+      const pending = (await tx
+        .select({ name: materialCatalogRequests.name, unit: materialCatalogRequests.unit })
         .from(materialCatalogRequests)
-        .where(and(
-          eq(materialCatalogRequests.status, MaterialCatalogRequestStatuses.Pending),
-          eq(materialCatalogRequests.normalizedName, nameKey),
-          eq(materialCatalogRequests.normalizedUnit, unitKey)))
-        .limit(1)
+        .where(eq(materialCatalogRequests.status, MaterialCatalogRequestStatuses.Pending)))
+        .find(row => isSameMaterial(row, { name, unit }))
       if (pending) {
-        throw new InvalidOperationError('That material already has a request awaiting review.')
+        throw new InvalidOperationError(`"${pending.name}" (${pending.unit}) is already waiting for the Finance Officer to add it to the catalogue.`)
       }
 
       const now = new Date()
@@ -245,14 +247,18 @@ export class MaterialCatalogRequestService implements IMaterialCatalogRequestSer
       let approvedMaterialId: number | null = null
       let linkedExisting = false
       if (request.approve) {
-        const nameKey = normalizeIdentity(catalogRequest.name)
-        const unitKey = normalizeIdentity(catalogRequest.unit)
-        const [existing] = await tx
-          .select({ id: materials.id })
-          .from(materials)
-          .where(and(eq(materials.normalizedName, nameKey), eq(materials.normalizedUnit, unitKey)))
-          .limit(1)
-        linkedExisting = existing !== undefined
+        // The reviewer may say the request is an item the catalogue already has; otherwise the same item under
+        // another spelling is found here. Either way no second copy is added.
+        let existing: { id: number } | null = null
+        if (request.existingMaterialId) {
+          const [chosen] = await tx.select({ id: materials.id }).from(materials)
+            .where(eq(materials.id, InputNormalizer.positiveInt(request.existingMaterialId, 'ExistingMaterialId'))).limit(1)
+          if (!chosen) throw new KeyNotFoundError('The catalogue material chosen for this request was not found.')
+          existing = chosen
+        } else {
+          existing = await findEquivalentMaterialAsync(tx, catalogRequest.name, catalogRequest.unit)
+        }
+        linkedExisting = existing !== null
         approvedMaterialId = existing?.id ?? null
 
         if (!existing) {
@@ -336,10 +342,6 @@ function normalizeStatus(status: string | null): string | null {
   return match
 }
 
-function normalizeIdentity(value: string): string {
-  return value.trim().toLowerCase()
-}
-
 /** Include(Project).Include(SubmittedByUser).Include(ReviewedByUser) */
 function requestQuery(executor: DbExecutor) {
   return executor
@@ -348,14 +350,17 @@ function requestQuery(executor: DbExecutor) {
       projectName: projects.name,
       submittedByName: submitter.fullName,
       reviewedByName: reviewer.fullName,
+      approvedMaterialName: materials.name,
+      approvedMaterialUnit: materials.unit,
     })
     .from(materialCatalogRequests)
     .innerJoin(projects, eq(materialCatalogRequests.projectId, projects.id))
     .innerJoin(submitter, eq(materialCatalogRequests.submittedByUserId, submitter.id))
     .leftJoin(reviewer, eq(materialCatalogRequests.reviewedByUserId, reviewer.id))
+    .leftJoin(materials, eq(materialCatalogRequests.approvedMaterialId, materials.id))
 }
 
-function toDto({ request, projectName, submittedByName, reviewedByName }: RequestWithNames): MaterialCatalogRequestResponseDto {
+function toDto({ request, projectName, submittedByName, reviewedByName, approvedMaterialName, approvedMaterialUnit }: RequestWithNames): MaterialCatalogRequestResponseDto {
   return {
     id: request.id,
     requestNumber: request.requestNumber,
@@ -374,5 +379,7 @@ function toDto({ request, projectName, submittedByName, reviewedByName }: Reques
     reviewedAt: request.reviewedAt,
     reviewNotes: request.reviewNotes,
     approvedMaterialId: request.approvedMaterialId,
+    approvedMaterialName: approvedMaterialName ?? null,
+    approvedMaterialUnit: approvedMaterialUnit ?? null,
   }
 }
