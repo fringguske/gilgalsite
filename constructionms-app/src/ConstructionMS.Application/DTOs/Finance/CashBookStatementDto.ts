@@ -26,7 +26,7 @@ export interface CashBookMovement {
   cashOut: string | null
   balance: string | null
   /** The record the line comes from, so the page can link to it and its documents. */
-  sourceType: 'Payment' | 'PettyCashDisbursement' | 'PettyCashReconciliation' | 'CashTopUp' | 'OpeningPosition' | 'ControlledCorrection' | null
+  sourceType: 'Payment' | 'PettyCashDisbursement' | 'PettyCashReconciliation' | 'CashTopUp' | 'OpeningPosition' | 'ControlledCorrection' | 'FuelReceipt' | null
   sourceId: number | null
   /** What kind of line it is, e.g. "Supplier payment" or "M-Pesa transaction cost". */
   kind: string

@@ -6,8 +6,8 @@ import { PettyCashReconciliationStatuses } from '@/ConstructionMS.Domain/Entitie
 import { IsolationLevel, type AppDbContext, type DbExecutor } from '../../Data/AppDbContext'
 import { budgetReleaseStatesAsync } from './BudgetRelease'
 import {
-  cashAccounts, cashLedgerEntries, paymentAuthorizations, payments, pettyCashDisbursements,
-  pettyCashReconciliations, pettyCashRequests, projects, supplierInvoices, suppliers,
+  cashAccounts, cashLedgerEntries, fuelReceipts, paymentAuthorizations, payments, pettyCashDisbursements,
+  pettyCashReconciliations, pettyCashRequests, projects, supplierInvoices, suppliers, vehicles,
 } from '../../Data/schema'
 
 const ledger = cashLedgerEntries
@@ -20,9 +20,10 @@ const descriptions: Record<string, string> = {
   ControlledCorrection: 'Cash correction',
   BudgetRelease: 'Money released from the budget',
   TransactionCost: 'M-Pesa transaction cost',
+  FuelPurchase: 'Fuel',
 }
 
-const SourceTypes = new Set(['Payment', 'PettyCashDisbursement', 'PettyCashReconciliation', 'CashTopUp', 'OpeningPosition', 'ControlledCorrection'])
+const SourceTypes = new Set(['Payment', 'PettyCashDisbursement', 'PettyCashReconciliation', 'CashTopUp', 'OpeningPosition', 'ControlledCorrection', 'FuelReceipt'])
 
 function sourceTypeOf(referenceType: string): CashBookMovement['sourceType'] {
   return SourceTypes.has(referenceType) ? referenceType as CashBookMovement['sourceType'] : null
@@ -79,7 +80,8 @@ export async function readCashBookStatement(db: AppDbContext, filters: CashBookS
         referenceId: ledger.referenceId,
         amount: sql<string>`${ledger.amountDelta}::text`,
         notes: ledger.notes,
-        description: sql<string | null>`coalesce(${suppliers.name}, ${pettyCashRequests.purpose}, ${returnRequest.purpose})`,
+        description: sql<string | null>`coalesce(${suppliers.name}, ${pettyCashRequests.purpose}, ${returnRequest.purpose},
+          'Fuel for ' || ${vehicles.registrationNumber})`,
       }).from(ledger)
         .leftJoin(payments, and(eq(ledger.referenceType, 'Payment'), eq(payments.id, ledger.referenceId)))
         .leftJoin(paymentAuthorizations, eq(paymentAuthorizations.id, payments.paymentAuthorizationId))
@@ -89,6 +91,8 @@ export async function readCashBookStatement(db: AppDbContext, filters: CashBookS
         .leftJoin(pettyCashRequests, eq(pettyCashRequests.id, pettyCashDisbursements.pettyCashRequestId))
         .leftJoin(pettyCashReconciliations, and(eq(ledger.referenceType, 'PettyCashReconciliation'), eq(pettyCashReconciliations.id, ledger.referenceId)))
         .leftJoin(returnRequest, eq(returnRequest.id, pettyCashReconciliations.pettyCashRequestId))
+        .leftJoin(fuelReceipts, and(eq(ledger.referenceType, 'FuelReceipt'), eq(fuelReceipts.id, ledger.referenceId)))
+        .leftJoin(vehicles, eq(vehicles.id, fuelReceipts.vehicleId))
         .where(and(accountFilter, inMonth(ledger.postedAt)))
         .orderBy(asc(ledger.postedAt), asc(ledger.id))
 
@@ -221,6 +225,39 @@ async function readUnassignedMovements(
       gt(pettyCashDisbursements.transactionCost, 0),
       missingPosting('PettyCashDisbursement', pettyCashDisbursements.id, 'TransactionCost')))
 
+  // Fuel recorded for a building without a cash account, and the M-Pesa charge on it.
+  const fuelRows = await tx.select({
+    id: sql<string>`'fuel-' || ${fuelReceipts.id}`,
+    sourceType: sql<'FuelReceipt'>`'FuelReceipt'`,
+    sourceId: fuelReceipts.id,
+    kind: sql<string>`'Fuel'`,
+    projectId: fuelReceipts.projectId,
+    reference: fuelReceipts.fuelNumber,
+    occurredAt: fuelReceipts.recordedAt,
+    description: sql<string>`'Fuel for ' || ${vehicles.registrationNumber}`,
+    detail: sql<string>`'Fuel · ' || to_char(${fuelReceipts.litres}, 'FM999,999,990.00') || ' L at ' || ${fuelReceipts.stationName}`,
+    amount: sql<string>`(-${fuelReceipts.amount})::text`,
+  }).from(fuelReceipts)
+    .innerJoin(vehicles, eq(vehicles.id, fuelReceipts.vehicleId))
+    .where(and(inArray(fuelReceipts.projectId, projectIds), inMonth(fuelReceipts.recordedAt),
+      missingPosting('FuelReceipt', fuelReceipts.id, 'FuelPurchase')))
+
+  const fuelCostRows = await tx.select({
+    id: sql<string>`'fuel-cost-' || ${fuelReceipts.id}`,
+    sourceType: sql<'FuelReceipt'>`'FuelReceipt'`,
+    sourceId: fuelReceipts.id,
+    kind: sql<string>`'M-Pesa transaction cost'`,
+    projectId: fuelReceipts.projectId,
+    reference: fuelReceipts.fuelNumber,
+    occurredAt: fuelReceipts.recordedAt,
+    description: sql<string>`'M-Pesa transaction cost'`,
+    detail: sql<string>`'Fuel for ' || ${vehicles.registrationNumber}`,
+    amount: sql<string>`(-${fuelReceipts.transactionCost})::text`,
+  }).from(fuelReceipts)
+    .innerJoin(vehicles, eq(vehicles.id, fuelReceipts.vehicleId))
+    .where(and(inArray(fuelReceipts.projectId, projectIds), inMonth(fuelReceipts.recordedAt), gt(fuelReceipts.transactionCost, 0),
+      missingPosting('FuelReceipt', fuelReceipts.id, 'TransactionCost')))
+
   const returnRows = await tx.select({
     id: sql<string>`'return-' || ${pettyCashReconciliations.id}`,
     sourceType: sql<'PettyCashReconciliation'>`'PettyCashReconciliation'`,
@@ -239,7 +276,7 @@ async function readUnassignedMovements(
       gt(pettyCashReconciliations.amountReturned, 0),
       missingPosting('PettyCashReconciliation', pettyCashReconciliations.id, 'CashReturn')))
 
-  return [...supplierRows, ...supplierCostRows, ...disbursementRows, ...disbursementCostRows, ...returnRows]
+  return [...supplierRows, ...supplierCostRows, ...disbursementRows, ...disbursementCostRows, ...fuelRows, ...fuelCostRows, ...returnRows]
     .flatMap(({ projectId, occurredAt, amount, ...row }) => occurredAt ? [{
       ...row,
       occurredAt: occurredAt.toISOString(),

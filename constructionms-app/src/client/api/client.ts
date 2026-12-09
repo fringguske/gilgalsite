@@ -23,7 +23,12 @@ import type {
   CreateStockReplenishmentRequest,
   CurrentUser,
   DashboardResponse,
+  FuelReceipt,
+  FuelReceiptList,
   LoginRequest,
+  RecordFuelReceiptRequest,
+  Vehicle,
+  VehicleOwnership,
   RegisterAccessRequest,
   Material,
   MaterialCatalogRequest,
@@ -1028,6 +1033,18 @@ export const financeApi = {
     query: PageQuery & { projectId?: number; requisitionId?: number; chainKey?: string } = {},
     signal?: AbortSignal,
   ) => request<PaginatedResult<ControlEvent>>('/finance/control-events', { signal }, pageQuery({ page: 1, pageSize: 100, ...query })),
+}
+
+export const fuelApi = {
+  vehicles: (signal?: AbortSignal) => request<Vehicle[]>('/fuel/vehicles', { signal }),
+  createVehicle: (body: { registrationNumber: string; name: string | null; ownership: VehicleOwnership; ownerName: string | null }, signal?: AbortSignal) =>
+    request<Vehicle>('/fuel/vehicles', { method: 'POST', body, signal }),
+  receipts: (filters: { month: string; projectId?: number | null; vehicleId?: number | null }, signal?: AbortSignal) =>
+    request<FuelReceiptList>('/fuel/receipts', { signal }, {
+      month: filters.month, projectId: filters.projectId ?? undefined, vehicleId: filters.vehicleId ?? undefined,
+    }),
+  record: (body: RecordFuelReceiptRequest, signal?: AbortSignal) =>
+    request<FuelReceipt>('/fuel/receipts', { method: 'POST', body, signal }),
 }
 
 export const pettyCashApi = {

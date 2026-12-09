@@ -18,6 +18,7 @@ import { MaterialsController } from './Controllers/MaterialsController'
 import { MyTasksController } from './Controllers/MyTasksController'
 import { NotificationsController } from './Controllers/NotificationsController'
 import { PettyCashController } from './Controllers/PettyCashController'
+import { FuelController } from './Controllers/FuelController'
 import { HistoryRecordsController, MaterialHistoryController } from './Controllers/MaterialHistoryController'
 import { ProjectsController } from './Controllers/ProjectsController'
 import { PurchaseOrdersController } from './Controllers/PurchaseOrdersController'
@@ -36,7 +37,7 @@ type AnyController = ControllerMetadata<any>
 const controllers: readonly AnyController[] = [
   AccessRequestsController, AuthController, ControlWorkspaceController, DashboardController,
   EvidenceController, FinanceController, InventoryController, MaterialCatalogRequestsController,
-  MaterialsController, MyTasksController, NotificationsController, PettyCashController,
+  MaterialsController, MyTasksController, NotificationsController, PettyCashController, FuelController,
   MaterialHistoryController, HistoryRecordsController, ProjectsController, PurchaseOrdersController, PushReceiptsController, RolesController, SourcingRoundsController,
   SuppliersController, UserProjectAssignmentsController,
   UsersController, RequisitionsController,

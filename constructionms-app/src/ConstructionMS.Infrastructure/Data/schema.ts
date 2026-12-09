@@ -730,6 +730,44 @@ export const cashAccounts = pgTable("CashAccounts", {
 	updatedAt: timestamp("UpdatedAt", { withTimezone: true, mode: 'date' }).notNull(),
 });
 
+/** Company vehicles and other vehicles (hired, or someone else's) that fuel is bought for. */
+export const vehicles = pgTable("Vehicles", {
+	id: integer("Id").primaryKey().generatedByDefaultAsIdentity(),
+	registrationNumber: varchar("RegistrationNumber", { length: 20 }).notNull(),
+	name: varchar("Name", { length: 100 }),
+	ownership: varchar("Ownership", { length: 20 }).notNull(),
+	ownerName: varchar("OwnerName", { length: 150 }),
+	isActive: boolean("IsActive").notNull().default(true),
+	createdByUserId: integer("CreatedByUserId").notNull(),
+	createdAt: timestamp("CreatedAt", { withTimezone: true, mode: 'date' }).notNull(),
+	normalizedRegistration: text("NormalizedRegistration").generatedAlwaysAs(sql`upper(regexp_replace("RegistrationNumber", '[^A-Za-z0-9]', '', 'g'))`),
+});
+
+/** Fuel bought at a station for one vehicle and one building, recorded from the station's receipt. */
+export const fuelReceipts = pgTable("FuelReceipts", {
+	id: bigint("Id", { mode: "number" }).primaryKey().generatedByDefaultAsIdentity(),
+	fuelNumber: varchar("FuelNumber", { length: 30 }).notNull(),
+	projectId: integer("ProjectId").notNull(),
+	vehicleId: integer("VehicleId").notNull(),
+	stationName: varchar("StationName", { length: 150 }).notNull(),
+	receiptNumber: varchar("ReceiptNumber", { length: 60 }).notNull(),
+	purchasedOn: date("PurchasedOn", { mode: 'string' }).notNull(),
+	litres: numeric("Litres", { precision: 10, scale: 2, mode: 'number' }).notNull(),
+	pricePerLitre: numeric("PricePerLitre", { precision: 10, scale: 2, mode: 'number' }).notNull(),
+	amount: numeric("Amount", { precision: 18, scale: 2, mode: 'number' }).notNull(),
+	odometerKm: integer("OdometerKm"),
+	method: varchar("Method", { length: 30 }).notNull(),
+	mpesaChannel: varchar("MpesaChannel", { length: 20 }),
+	transactionCost: numeric("TransactionCost", { precision: 18, scale: 2, mode: 'number' }).notNull().default(0),
+	externalReference: varchar("ExternalReference", { length: 100 }),
+	cashAccountId: bigint("CashAccountId", { mode: "number" }),
+	notes: varchar("Notes", { length: 500 }),
+	recordedByUserId: integer("RecordedByUserId").notNull(),
+	recordedAt: timestamp("RecordedAt", { withTimezone: true, mode: 'date' }).notNull(),
+	normalizedStation: text("NormalizedStation").generatedAlwaysAs(sql`lower(regexp_replace("StationName", '[^A-Za-z0-9]', '', 'g'))`),
+	normalizedReceipt: text("NormalizedReceipt").generatedAlwaysAs(sql`upper(regexp_replace("ReceiptNumber", '[^A-Za-z0-9]', '', 'g'))`),
+});
+
 /** Money released from a building's allocated budget into one of its cash accounts, approved by the CEO. */
 export const cashTopUps = pgTable("CashTopUps", {
 	id: bigint("Id", { mode: "number" }).primaryKey().generatedByDefaultAsIdentity(),

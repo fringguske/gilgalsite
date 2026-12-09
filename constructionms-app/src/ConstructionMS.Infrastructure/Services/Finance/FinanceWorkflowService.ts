@@ -50,6 +50,7 @@ import {
   cashTopUps,
   controlEvents,
   costCodes,
+  fuelReceipts,
   goodsReceipts,
   materials,
   paymentAuthorizations,
@@ -71,6 +72,7 @@ import {
   suppliers,
   userProjectAssignments,
   users,
+  vehicles,
 } from '../../Data/schema'
 import { ControlEventWriter } from '../ControlEventWriter'
 import { budgetReleaseStatesAsync, lockBudgetReleaseAsync, requireWithinBudget, type BudgetReleaseState } from './BudgetRelease'
@@ -693,6 +695,21 @@ export class FinanceWorkflowService implements IFinanceWorkflowService {
       .innerJoin(pettyCashRequests, eq(pettyCashDisbursements.pettyCashRequestId, pettyCashRequests.id))
       .where(and(inArray(pettyCashRequests.projectId, projectIds), sql`${pettyCashDisbursements.transactionCost} > 0`))
 
+    // Fuel bought at the pump (FuelService), with any M-Pesa charge the station passed on.
+    const fuelRows = await this.db
+      .select({
+        projectId: fuelReceipts.projectId,
+        amount: fuelReceipts.amount,
+        transactionCost: fuelReceipts.transactionCost,
+        litres: fuelReceipts.litres,
+        stationName: fuelReceipts.stationName,
+        registrationNumber: vehicles.registrationNumber,
+        recordedAt: fuelReceipts.recordedAt,
+      })
+      .from(fuelReceipts)
+      .innerJoin(vehicles, eq(fuelReceipts.vehicleId, vehicles.id))
+      .where(inArray(fuelReceipts.projectId, projectIds))
+
     const purchaseCommitmentRows = await this.db
       .select({
         projectId: purchaseOrders.projectId,
@@ -727,6 +744,8 @@ export class FinanceWorkflowService implements IFinanceWorkflowService {
       const projectSupplierRows = supplierRows.filter(item => item.projectId === project.id)
       const projectPettyCashRows = pettyCashRows.filter(item => item.projectId === project.id)
       const projectSiteCashRows = siteCashRows.filter(item => item.projectId === project.id)
+      const projectFuelRows = fuelRows.filter(item => item.projectId === project.id)
+      const fuelSpent = sum(projectFuelRows.map(item => item.amount))
       const supplierPayments = sum(projectSupplierRows.map(item => item.amount))
       const pettyCashSpent = sum(projectPettyCashRows.map(item => item.amountExpensed ?? item.amountSpent))
       const cashAwaitingAccountability = sum(projectSiteCashRows.map(item => item.amount))
@@ -735,7 +754,8 @@ export class FinanceWorkflowService implements IFinanceWorkflowService {
       const allocatedBudget = dec(budgets.get(project.id) ?? project.budget)
       const transactionCosts = sum(projectSupplierRows.map(item => item.transactionCost))
         .plus(sum(handoverCostRows.filter(item => item.projectId === project.id).map(item => item.amount)))
-      const totalUsed = supplierPayments.plus(pettyCashSpent).plus(transactionCosts)
+        .plus(sum(projectFuelRows.map(item => item.transactionCost)))
+      const totalUsed = supplierPayments.plus(pettyCashSpent).plus(fuelSpent).plus(transactionCosts)
 
       const entries: CashBookEntryResponseDto[] = [
         ...projectSupplierRows.map(item => ({
@@ -764,6 +784,14 @@ export class FinanceWorkflowService implements IFinanceWorkflowService {
           state: 'Awaiting accountability',
           occurredAt: item.disbursedAt,
         })),
+        ...projectFuelRows.map(item => ({
+          entryType: 'Fuel',
+          title: item.registrationNumber,
+          detail: `${formatNumber(item.litres)} L at ${item.stationName}`,
+          amount: item.amount,
+          state: 'Used',
+          occurredAt: item.recordedAt,
+        })),
       ]
         // Array.prototype.sort is stable, so equal keys keep their order.
         .sort((a, b) => b.occurredAt.getTime() - a.occurredAt.getTime())
@@ -775,12 +803,13 @@ export class FinanceWorkflowService implements IFinanceWorkflowService {
         allocatedBudget: toNumber(allocatedBudget),
         supplierPayments: toNumber(supplierPayments),
         pettyCashSpent: toNumber(pettyCashSpent),
+        fuelSpent: toNumber(fuelSpent),
         transactionCosts: toNumber(transactionCosts),
         openCommitments: toNumber(openCommitments),
         cashAwaitingAccountability: toNumber(cashAwaitingAccountability),
         totalUsed: toNumber(totalUsed),
         budgetAvailable: toNumber(allocatedBudget.minus(totalUsed).minus(openCommitments).minus(cashAwaitingAccountability)),
-        entryCount: projectSupplierRows.length + projectPettyCashRows.length + projectSiteCashRows.length,
+        entryCount: projectSupplierRows.length + projectPettyCashRows.length + projectSiteCashRows.length + projectFuelRows.length,
         recentEntries: entries,
       }
     })
@@ -1412,7 +1441,7 @@ async function insertAuthorizationAsync(
   return authorization!
 }
 
-async function resolveCashAccountForPostingAsync(
+export async function resolveCashAccountForPostingAsync(
   db: DbExecutor,
   projectId: number,
   cashAccountId: number | null,

@@ -139,7 +139,7 @@ export const OversightRole = 'CEO'
 
 /**
  * What the CEO hears about, as oversight: every new material request, what the Finance Officer approved or
- * rejected, and every payment or petty cash handed out. Nothing here asks the CEO to act; decisions that are
+ * rejected, every payment or petty cash handed out, and every fuel receipt. Nothing here asks the CEO to act; decisions that are
  * the CEO's own (purchase orders, supplier payments) come from the task list as before.
  */
 export function oversightNoticeForEvent(event: WorkflowEvent): EventNotice | null {
@@ -168,6 +168,8 @@ export function oversightNoticeForEvent(event: WorkflowEvent): EventNotice | nul
       return byFinance ? note('Petty cash receipts accepted by Finance', `${ref} was accepted by the Finance Officer.`, 'The Finance Officer accepted petty cash receipts.', '/petty-cash', 'Finance') : null
     case 'ControlEvents:PaymentExecuted':
       return note('Supplier paid', `${ref} was paid.`, 'A supplier payment was made.', '/finance?section=executed', 'Finance')
+    case 'ControlEvents:FuelReceiptRecorded':
+      return note('Fuel bought', `${event.variant ?? ref}.`, `${event.variant ?? 'Fuel was bought'}.`, '/fuel', 'Finance')
     case 'ControlEvents:CashTopUpReleased':
       return note('Money released from the budget', `${ref}: the Finance Officer moved money from the budget into a cash account.`, 'Money was released from the budget into a cash account.', '/finance?section=summary', 'Finance')
     default:
@@ -344,7 +346,11 @@ export class WorkflowEventNotifier {
                      WHEN 'CashTopUp' THEN top_up."RequestedByUserId"
                  END AS "RecipientUserId",
                  c."ActorUserId", c."ProjectId", p."Name" AS "ProjectName", c."ReferenceNumber" AS "Reference",
-                 c."OccurredAt", batch."PositionType" AS "Variant", c."ActorRole"
+                 c."OccurredAt",
+                 COALESCE(batch."PositionType",
+                          'KES ' || to_char(fuel."Amount", 'FM999,999,999,990.00') || ' of fuel for ' || vehicle."RegistrationNumber"
+                            || ' at ' || fuel."StationName") AS "Variant",
+                 c."ActorRole"
           FROM "ControlEvents" c
           JOIN "Projects" p ON p."Id" = c."ProjectId"
           LEFT JOIN "PettyCashRequests" request ON c."EntityType" = 'PettyCashRequest' AND request."Id" = c."EntityId"
@@ -353,11 +359,13 @@ export class WorkflowEventNotifier {
           LEFT JOIN "OpeningPositionBatches" batch ON c."EntityType" = 'OpeningPosition' AND batch."Id" = c."EntityId"
           LEFT JOIN "SupplierInvoices" invoice ON c."EntityType" = 'SupplierInvoice' AND invoice."Id" = c."EntityId"
           LEFT JOIN "CashTopUps" top_up ON c."EntityType" = 'CashTopUp' AND top_up."Id" = c."EntityId"
+          LEFT JOIN "FuelReceipts" fuel ON c."EntityType" = 'FuelReceipt' AND fuel."Id" = c."EntityId"
+          LEFT JOIN "Vehicles" vehicle ON vehicle."Id" = fuel."VehicleId"
           WHERE c."OccurredAt" >= ${since}::timestamptz
             AND c."EventType" IN ('PettyCashApproved', 'PettyCashRejected', 'PettyCashReconciled', 'StockCountApproved',
                                   'StockCountRejected', 'OpeningStockRejected', 'OpeningPositionApproved',
                                   'OpeningPositionRejected', 'CeoExceptionRejected', 'PettyCashDisbursed', 'PaymentExecuted',
-                                  'CashTopUpApproved', 'CashTopUpRejected', 'CashTopUpReleased')
+                                  'CashTopUpApproved', 'CashTopUpRejected', 'CashTopUpReleased', 'FuelReceiptRecorded')
             AND ${unprocessed('c')}
           ORDER BY c."Id" LIMIT ${BatchSize}`)
         break

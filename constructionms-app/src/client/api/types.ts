@@ -879,6 +879,7 @@ export interface CashBookProject {
   allocatedBudget: number
   supplierPayments: number
   pettyCashSpent: number
+  fuelSpent: number
   transactionCosts: number
   openCommitments: number
   cashAwaitingAccountability: number
@@ -891,6 +892,84 @@ export interface CashBookProject {
 export interface CashBook {
   generatedAt: IsoDateTime
   projects: CashBookProject[]
+}
+
+export type VehicleOwnership = 'Company' | 'Other'
+
+export interface Vehicle {
+  id: number
+  registrationNumber: string
+  name: string | null
+  ownership: VehicleOwnership
+  ownerName: string | null
+  isActive: boolean
+  lastOdometerKm: number | null
+}
+
+export interface FuelReceipt {
+  id: number
+  fuelNumber: string
+  projectId: number
+  projectName: string
+  vehicleId: number
+  vehicleRegistration: string
+  vehicleName: string | null
+  vehicleOwnership: VehicleOwnership
+  stationName: string
+  receiptNumber: string
+  purchasedOn: IsoDate
+  litres: number
+  pricePerLitre: number
+  amount: number
+  odometerKm: number | null
+  kmSincePrevious: number | null
+  kmPerLitre: number | null
+  method: string
+  mpesaChannel: MpesaChannel | null
+  transactionCost: number
+  externalReference: string | null
+  cashAccountName: string | null
+  notes: string | null
+  recordedByName: string
+  recordedAt: IsoDateTime
+  flags: string[]
+}
+
+export interface FuelVehicleSummary {
+  vehicleId: number
+  registrationNumber: string
+  name: string | null
+  ownership: VehicleOwnership
+  fills: number
+  litres: number
+  amount: number
+  kmPerLitre: number | null
+  flags: number
+}
+
+export interface FuelReceiptList {
+  month: string
+  items: FuelReceipt[]
+  vehicles: FuelVehicleSummary[]
+  totals: { fills: number; litres: number; amount: number; transactionCosts: number }
+}
+
+export interface RecordFuelReceiptRequest {
+  vehicleId: number
+  projectId: number
+  stationName: string
+  receiptNumber: string
+  purchasedOn: IsoDate
+  litres: number
+  pricePerLitre: number
+  amount: number
+  odometerKm: number | null
+  method: string
+  mpesaChannel: MpesaChannel | null
+  transactionCost: number | null
+  externalReference: string | null
+  cashAccountId: number | null
+  notes: string | null
 }
 
 export interface CashAccount {

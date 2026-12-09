@@ -10,6 +10,7 @@ export {
   materialCatalogRequestsApi,
   inventoryApi,
   financeApi,
+  fuelApi,
   notificationsApi,
   tasksApi,
   openingPositionsApi,

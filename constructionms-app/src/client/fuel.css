@@ -1,0 +1,46 @@
+/* Fuel: the Budgets & funding tables and form, plus a few fuel-only pieces. Square corners, the app's green. */
+.fuel { display: grid; grid-template-columns: minmax(0, 1fr); gap: .9rem; }
+.fuel > * { min-width: 0; }
+.fuel-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: .75rem; }
+.fuel-head h1 { margin: 0; color: var(--lav-ink, #1d2a27); font-size: 1.35rem; font-weight: 720; letter-spacing: -.02em; }
+.fuel-head p { margin: .25rem 0 0; color: var(--lav-muted, #687771); font-size: .84rem; }
+.fuel-saved { margin: 0; padding: .6rem .75rem; border-left: 3px solid var(--lav-forest, #1e4c43); background: var(--lav-green-soft, #e8f2ee); color: var(--lav-ink, #1d2a27); font-size: .84rem; }
+
+.fuel-toolbar { display: grid; grid-template-columns: repeat(3, minmax(0, 220px)); gap: .65rem; }
+
+.fuel-totals { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; border: 1px solid var(--lav-line, #dfe5e1); background: #fff; }
+.fuel-totals > div { padding: .65rem .8rem; border-left: 1px solid var(--lav-soft-line, #e9edea); }
+.fuel-totals > div:first-child { border-left: 0; }
+.fuel-totals dt { color: var(--lav-muted, #687771); font-size: .74rem; }
+.fuel-totals dd { margin: .15rem 0 0; color: var(--lav-ink, #1d2a27); font-size: 1rem; font-weight: 750; font-variant-numeric: tabular-nums; }
+.fuel-totals[aria-busy="true"] { opacity: .6; }
+
+.fuel-section-title { margin: 0; color: var(--lav-ink, #1d2a27); font-size: .88rem; font-weight: 750; }
+.fuel-empty { margin: 0; padding: 1rem; border: 1px solid var(--lav-line, #dfe5e1); background: #fff; color: var(--lav-muted, #687771); font-size: .84rem; }
+
+.fuel-flag-callout { margin: 0; padding: .6rem .75rem; border-left: 3px solid #b85f34; background: #fbf4ec; color: #5d3418; font-size: .84rem; }
+.fuel-receipts tr.fuel-flagged > * { background: #fffaf4; }
+.fuel-flag { display: block; width: fit-content; margin-top: .3rem; padding: .1rem .4rem; border: 1px solid #e3b98f; color: #8a4b22; font-size: .72rem; font-weight: 700; }
+.fuel-receipts .record-evidence { margin-top: .35rem; }
+.fuel-receipts .record-evidence .lav-button { min-height: 30px; padding: 0 .6rem; font-size: .76rem; }
+
+.fuel-form-wrap { display: grid; gap: .6rem; }
+/* A hint under one input must not push the other inputs in its row down. */
+.fuel-form .lav-field, .fuel-vehicle-form .lav-field { align-content: start; }
+.fuel-vehicle-form { border-left: 3px solid var(--lav-forest, #1e4c43); }
+.fuel-form .lav-field > small, .fuel-vehicle-form .lav-field > small { font-size: .74rem; line-height: 1.35; }
+.fuel-hint { color: var(--lav-muted, #687771); }
+.fuel-warn { color: var(--lav-red, #a64742); }
+
+@media (max-width: 720px) {
+  .fuel-toolbar { grid-template-columns: 1fr; }
+  .fuel-totals { grid-template-columns: 1fr 1fr; }
+  .fuel-totals > div:nth-child(3) { border-left: 0; }
+  .fuel-totals > div:nth-child(n + 3) { border-top: 1px solid var(--lav-soft-line, #e9edea); }
+  .fuel-head h1 { font-size: 1.2rem; }
+  .fuel-head > div { min-width: 0; }
+  /* A figure with a second line (price, charge, km/L) keeps its label on the left and both lines on the right. */
+  .fuel .funding-table td.num { flex-wrap: wrap; }
+  .fuel .funding-table td.num small { flex-basis: 100%; margin-top: 0; text-align: right; }
+  .fuel-head .lav-button { width: 100%; }
+}

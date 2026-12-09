@@ -111,6 +111,7 @@ export function settleMpesaCharge(
   channel: string | null | undefined,
   amount: number,
   requestedCharge: number | null | undefined,
+  options: { tillMayCharge?: boolean } = {},
 ): { channel: MpesaChannel | null; charge: number } {
   if (method !== 'MPesa') {
     if (channel) throw new ArgumentError('Paybill, Till and Send Money apply only to M-Pesa payments.', 'MpesaChannel')
@@ -120,12 +121,24 @@ export function settleMpesaCharge(
   if (!isMpesaChannel(channel)) {
     throw new ArgumentError('Choose how it was sent on M-Pesa: Paybill, Till or Send Money.', 'MpesaChannel')
   }
-  const standard = mpesaCharge(channel, amount).charge
+  const { standard, cap } = mpesaChargeLimits(channel, amount, options)
   if (requestedCharge === null || requestedCharge === undefined) return { channel, charge: standard }
   const charge = Math.round(requestedCharge * 100) / 100
   if (!Number.isFinite(charge) || charge < 0) throw new ArgumentError('The transaction cost cannot be negative.', 'TransactionCost')
-  if (charge > standard) {
-    throw new ArgumentError(`M-Pesa charges at most KES ${standard} for this amount by ${mpesaChannelLabels[channel]}.`, 'TransactionCost')
+  if (charge > cap) {
+    throw new ArgumentError(channel === 'Till' && options.tillMayCharge
+      ? `A Till charge can be at most KES ${cap} for this amount (the Send Money charge).`
+      : `M-Pesa charges at most KES ${cap} for this amount by ${mpesaChannelLabels[channel]}.`, 'TransactionCost')
   }
   return { channel, charge }
+}
+
+/**
+ * The charge filled in and the most that may be entered. A Till is free for the payer, except at some fuel
+ * stations, which pass the charge on: for fuel a Till starts at 0 and may be set up to the Send Money charge.
+ */
+export function mpesaChargeLimits(channel: MpesaChannel, amount: number, options: { tillMayCharge?: boolean } = {}) {
+  if (channel === 'Till' && options.tillMayCharge) return { standard: 0, cap: mpesaCharge('SendMoney', amount).charge }
+  const standard = mpesaCharge(channel, amount).charge
+  return { standard, cap: standard }
 }

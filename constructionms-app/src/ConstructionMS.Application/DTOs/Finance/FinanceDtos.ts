@@ -149,7 +149,9 @@ export interface CashBookProjectResponseDto {
   allocatedBudget: number
   supplierPayments: number
   pettyCashSpent: number
-  /** M-Pesa charges on supplier payments and petty cash handovers. */
+  /** Fuel bought for vehicles, charged to this building. */
+  fuelSpent: number
+  /** M-Pesa charges on supplier payments, petty cash handovers and fuel. */
   transactionCosts: number
   openCommitments: number
   cashAwaitingAccountability: number

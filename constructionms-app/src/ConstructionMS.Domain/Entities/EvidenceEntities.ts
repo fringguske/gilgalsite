@@ -15,7 +15,8 @@ export const EvidenceSourceTypes = Object.freeze({
   MaterialIssueDisputeResolution: 'MaterialIssueDisputeResolution',
   MaterialCustodyCloseout: 'MaterialCustodyCloseout',
   ControlledCorrection: 'ControlledCorrection',
-  All: new Set<string>(['HistoricalMaterialEntry', 'ProjectProgressVerification', 'GoodsReceipt', 'GoodsReceiptTechnicalAcceptance', 'MaterialUsageRecord', 'SupplierInvoice', 'Payment', 'PettyCashDisbursement', 'PettyCashReconciliation', 'OpeningPositionBatch', 'MaterialReturn', 'MaterialReturnReceipt', 'MaterialIssueDisputeResolution', 'MaterialCustodyCloseout', 'ControlledCorrection']) as ReadonlySet<string>,
+  FuelReceipt: 'FuelReceipt',
+  All: new Set<string>(['FuelReceipt', 'HistoricalMaterialEntry', 'ProjectProgressVerification', 'GoodsReceipt', 'GoodsReceiptTechnicalAcceptance', 'MaterialUsageRecord', 'SupplierInvoice', 'Payment', 'PettyCashDisbursement', 'PettyCashReconciliation', 'OpeningPositionBatch', 'MaterialReturn', 'MaterialReturnReceipt', 'MaterialIssueDisputeResolution', 'MaterialCustodyCloseout', 'ControlledCorrection']) as ReadonlySet<string>,
 })
 
 export const EvidenceKinds = Object.freeze({

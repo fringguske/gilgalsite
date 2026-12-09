@@ -25,6 +25,7 @@ import {
 import type { AppDbContext } from '../../Data/AppDbContext'
 import {
   controlledCorrections,
+  fuelReceipts,
   historicalMaterialEntries,
   evidenceAttachments,
   evidenceDocuments,
@@ -86,6 +87,7 @@ const InspectionKinds = kindSet(EvidenceKinds.Photo, EvidenceKinds.Inspection, E
 const UsageKinds = kindSet(EvidenceKinds.Photo, EvidenceKinds.Receipt, EvidenceKinds.Other)
 const InvoiceKinds = kindSet(EvidenceKinds.Invoice, EvidenceKinds.Other)
 const PaymentKinds = kindSet(EvidenceKinds.PaymentProof, EvidenceKinds.Receipt, EvidenceKinds.Other)
+const FuelKinds = kindSet(EvidenceKinds.Receipt, EvidenceKinds.Photo, EvidenceKinds.PaymentProof, EvidenceKinds.Other)
 const AccountabilityKinds = kindSet(EvidenceKinds.Receipt, EvidenceKinds.Photo, EvidenceKinds.Other)
 const OpeningKinds = kindSet(
   EvidenceKinds.Photo, EvidenceKinds.Inspection, EvidenceKinds.Receipt, EvidenceKinds.Other)
@@ -429,6 +431,16 @@ export class EvidenceService implements IEvidenceService {
         if (!item) throw sourceNotFound()
         const role = item.correctionType === ControlledCorrectionTypes.Inventory ? 'Storekeeper' : 'Finance Officer'
         return context(item.projectId, item.ownerId, role, CorrectionReaders, OpeningKinds, false)
+      }
+      case EvidenceSourceTypes.FuelReceipt: {
+        const [item] = await this.db
+          .select({ projectId: fuelReceipts.projectId, ownerId: fuelReceipts.recordedByUserId })
+          .from(fuelReceipts)
+          .where(eq(fuelReceipts.id, sourceId))
+          .limit(1)
+        if (!item) throw sourceNotFound()
+        // The Finance Officer who recorded the receipt adds its photo; the CEO and Auditor can see it.
+        return context(item.projectId, item.ownerId, 'Finance Officer', PaymentReaders, FuelKinds, false)
       }
       default:
         throw new ArgumentError('Evidence source type is not supported.', 'sourceType')

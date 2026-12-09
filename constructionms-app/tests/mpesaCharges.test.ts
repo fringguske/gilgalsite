@@ -59,3 +59,12 @@ test('where the money went is written the way the M-Pesa message reads', () => {
   assert.equal(mpesaPaidToText('SendMoney', { phoneNumber: '0712 345 678' }), 'Phone 0712 345 678')
   assert.equal(mpesaPaidToText('Till', { paybillNumber: '522522' }), null)
 })
+
+test('at a fuel station a Till may carry a charge, up to the Send Money charge', async () => {
+  const { settleMpesaCharge, mpesaChargeLimits } = await import('../src/ConstructionMS.Application/Finance/MpesaCharges')
+  assert.deepEqual(mpesaChargeLimits('Till', 5_000, { tillMayCharge: true }), { standard: 0, cap: 57 })
+  assert.deepEqual(settleMpesaCharge('MPesa', 'Till', 5_000, null, { tillMayCharge: true }), { channel: 'Till', charge: 0 })
+  assert.deepEqual(settleMpesaCharge('MPesa', 'Till', 5_000, 30, { tillMayCharge: true }), { channel: 'Till', charge: 30 })
+  assert.throws(() => settleMpesaCharge('MPesa', 'Till', 5_000, 58, { tillMayCharge: true }), /at most KES 57/)
+  assert.throws(() => settleMpesaCharge('MPesa', 'Till', 5_000, 30), /at most KES 0/, 'other tills stay free')
+})

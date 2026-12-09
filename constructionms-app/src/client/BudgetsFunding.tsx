@@ -110,6 +110,7 @@ export function BudgetsFunding({ cashBook, currentUser, projectId, shortfallsOnl
                 <dl>
                   <div><dt>Spent on suppliers</dt><dd>{kes(project.supplierPayments)}</dd></div>
                   <div><dt>Spent from petty cash</dt><dd>{kes(project.pettyCashSpent)}</dd></div>
+                  <div><dt>Spent on fuel</dt><dd>{kes(project.fuelSpent)}</dd></div>
                   <div><dt>M-Pesa charges</dt><dd>{kes(project.transactionCosts)}</dd></div>
                   {budget && <div><dt>Top-ups waiting for the CEO</dt><dd>{kes(budget.pending)}</dd></div>}
                   {budget && <div><dt>Can still be released</dt><dd>{kes(budget.available)}</dd></div>}

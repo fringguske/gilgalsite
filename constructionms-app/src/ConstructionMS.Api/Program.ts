@@ -25,6 +25,7 @@ import { PurchaseOrderService } from '@/ConstructionMS.Infrastructure/Services/P
 import { InventoryWorkflowService } from '@/ConstructionMS.Infrastructure/Services/Inventory/InventoryWorkflowService'
 import { FinanceWorkflowService } from '@/ConstructionMS.Infrastructure/Services/Finance/FinanceWorkflowService'
 import { PettyCashService } from '@/ConstructionMS.Infrastructure/Services/Finance/PettyCashService'
+import { FuelService } from '@/ConstructionMS.Infrastructure/Services/Finance/FuelService'
 import { ControlWorkspaceService } from '@/ConstructionMS.Infrastructure/Services/Controls/ControlWorkspaceService'
 import { MyTasksService } from '@/ConstructionMS.Infrastructure/Services/Tasks/MyTasksService'
 import { InAppNotificationService } from '@/ConstructionMS.Infrastructure/Services/Tasks/InAppNotificationService'
@@ -127,6 +128,7 @@ export class ServiceScope {
   get inventoryWorkflowService() { return this.once('inventory', () => new InventoryWorkflowService(this.db, this.actorRoleResolver)) }
   get financeWorkflowService() { return this.once('finance', () => new FinanceWorkflowService(this.db, this.actorRoleResolver, taskInboxOptions)) }
   get pettyCashService() { return this.once('pettyCash', () => new PettyCashService(this.db, this.actorRoleResolver)) }
+  get fuelService() { return this.once('fuel', () => new FuelService(this.db, this.actorRoleResolver)) }
   get controlWorkspaceService() { return this.once('controls', () => new ControlWorkspaceService(this.db, this.actorRoleResolver)) }
   get myTasksService() { return this.once('tasks', () => new MyTasksService(this.db, this.actorRoleResolver, taskInboxOptions())) }
   get inAppNotificationService() {
