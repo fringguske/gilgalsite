@@ -21,6 +21,7 @@ import { categoryLabel, formatNoticeTime, priorityLabel } from './notifications/
 import './live-shell.css'
 import './live-shell-extras.css'
 import './notifications/notifications.css'
+import { ActionFeedback } from './ActionFeedback'
 
 captureInstallPrompt()
 
@@ -685,5 +686,5 @@ function LiveSession() {
 }
 
 export default function LiveApp() {
-  return <BrowserRouter><Suspense fallback={<SessionLoading/>}><LiveSession/></Suspense></BrowserRouter>
+  return <BrowserRouter><Suspense fallback={<SessionLoading/>}><LiveSession/></Suspense><ActionFeedback/></BrowserRouter>
 }

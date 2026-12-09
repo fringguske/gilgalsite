@@ -4,6 +4,7 @@ import type {
   BuildingHistoryBalances, HistoryImportRow, HistoryLine, HistoryPaidRecord, HistoryPaidRecordFilters, HistoryRename, HistoryRevision, HistoryUpdate, MaterialHistory,
 } from '@/ConstructionMS.Application/DTOs/Projects/MaterialHistory'
 import type { HistoricalOpeningStockLineDto } from '@/ConstructionMS.Application/DTOs/Controls/ControlWorkspaceDtos'
+import { changeKey, sendChange } from '../actionFeedback'
 import { apiConfig } from './config'
 import type {
   AssignedProject,
@@ -265,7 +266,18 @@ function buildUrl(path: string, query?: Record<string, QueryValue>): string {
   return queryString ? `${url}?${queryString}` : url
 }
 
-async function request<T>(
+/** Reads go straight out; changes are sent once and their outcome is shown beside the button (actionFeedback.ts). */
+function request<T>(
+  path: string,
+  options: RequestOptions = {},
+  query?: Record<string, QueryValue>,
+): Promise<T> {
+  const method = options.method ?? 'GET'
+  if (method === 'GET') return sendRequest<T>(path, options, query)
+  return sendChange(path, changeKey(method, buildUrl(path, query), options.body), () => sendRequest<T>(path, options, query))
+}
+
+async function sendRequest<T>(
   path: string,
   options: RequestOptions = {},
   query?: Record<string, QueryValue>,
@@ -320,7 +332,15 @@ async function request<T>(
   return body.data as T
 }
 
-async function requestFormData<T>(
+function requestFormData<T>(
+  path: string,
+  formData: FormData,
+  signal?: AbortSignal,
+): Promise<T> {
+  return sendChange(path, changeKey('POST', buildUrl(path), formData), () => sendFormData<T>(path, formData, signal))
+}
+
+async function sendFormData<T>(
   path: string,
   formData: FormData,
   signal?: AbortSignal,
@@ -379,7 +399,15 @@ async function requestFile(path: string, signal?: AbortSignal): Promise<Blob> {
   return response.blob()
 }
 
-async function requestWithoutResponse(
+function requestWithoutResponse(
+  path: string,
+  options: RequestOptions,
+): Promise<void> {
+  const method = options.method ?? 'POST'
+  return sendChange(path, changeKey(method, buildUrl(path), options.body), () => sendWithoutResponse(path, options))
+}
+
+async function sendWithoutResponse(
   path: string,
   options: RequestOptions,
 ): Promise<void> {
