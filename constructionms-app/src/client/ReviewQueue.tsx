@@ -96,9 +96,7 @@ export function ReviewQueue<T>({
       </header>
       <div className="review-queue-body">
         <div className="review-queue-list">
-          {items.length === 0 ? (
-            <p className="review-empty">You&apos;re all caught up.</p>
-          ) : (
+          {items.length > 0 && (
             <>
               <div className="review-row head" style={template} aria-hidden="true">
                 {columns.map(column => <span key={column.key}>{column.label}</span>)}
@@ -135,9 +133,7 @@ export function ReviewQueue<T>({
           {done ? (
             <div className="review-done" role="status">
               <p>{done.message}</p>
-              {items.length === 0 || nextAfterDone === null ? (
-                <p className="review-empty">You&apos;re all caught up.</p>
-              ) : (
+              {items.length > 0 && nextAfterDone !== null && (
                 <button type="button" className="lav-button primary" onClick={() => select(getId(nextAfterDone))}>Review next {noun}</button>
               )}
             </div>
