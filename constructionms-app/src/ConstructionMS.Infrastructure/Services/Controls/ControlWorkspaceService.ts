@@ -1,4 +1,5 @@
 import { randomInt } from 'node:crypto'
+import { withRecordedRole } from '../RecordedRole'
 import { and, asc, count, desc, eq, exists, gt, gte, inArray, lt, lte, max, ne, not, or, sql, type AnyColumn, type SQL } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import { DecimalPrecision } from '@/ConstructionMS.Application/Common/DecimalPrecisionAttribute'
@@ -1116,7 +1117,7 @@ export class ControlWorkspaceService implements IControlWorkspaceService {
           createdAt: now,
         })
         .returning()
-      await tx.insert(operationalPeriodEvents).values({
+      await tx.insert(operationalPeriodEvents).values(await withRecordedRole(tx, {
         operationalPeriodId: period!.id,
         sequenceNumber: 1,
         eventType: 'Opened',
@@ -1124,7 +1125,7 @@ export class ControlWorkspaceService implements IControlWorkspaceService {
         actorUserId,
         actorRole,
         occurredAt: now,
-      })
+      }))
       await this.events.appendAsync({
         chainKey: `PERIOD-${period!.id}`,
         requisitionId: null,
@@ -1176,7 +1177,7 @@ export class ControlWorkspaceService implements IControlWorkspaceService {
         .select({ value: max(operationalPeriodEvents.sequenceNumber) })
         .from(operationalPeriodEvents)
         .where(eq(operationalPeriodEvents.operationalPeriodId, id))
-      await tx.insert(operationalPeriodEvents).values({
+      await tx.insert(operationalPeriodEvents).values(await withRecordedRole(tx, {
         operationalPeriodId: period.id,
         sequenceNumber: (maxSequence ?? 0) + 1,
         eventType: 'CloseSubmitted',
@@ -1184,7 +1185,7 @@ export class ControlWorkspaceService implements IControlWorkspaceService {
         actorUserId,
         actorRole,
         occurredAt: now,
-      })
+      }))
       await this.events.appendAsync({
         chainKey: `PERIOD-${period.id}`,
         requisitionId: null,
@@ -1241,7 +1242,7 @@ export class ControlWorkspaceService implements IControlWorkspaceService {
         .set({ status: request.approve ? OperationalPeriodStatuses.Closed : OperationalPeriodStatuses.Returned })
         .where(eq(operationalPeriods.id, period.id))
       const sequence = Math.max(0, ...events.map(item => item.sequenceNumber)) + 1
-      await tx.insert(operationalPeriodEvents).values({
+      await tx.insert(operationalPeriodEvents).values(await withRecordedRole(tx, {
         operationalPeriodId: period.id,
         sequenceNumber: sequence,
         eventType: request.approve ? 'Closed' : 'CloseReturned',
@@ -1249,7 +1250,7 @@ export class ControlWorkspaceService implements IControlWorkspaceService {
         actorUserId,
         actorRole,
         occurredAt: now,
-      })
+      }))
       await this.events.appendAsync({
         chainKey: `PERIOD-${period.id}`,
         requisitionId: null,

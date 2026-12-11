@@ -6,6 +6,12 @@ import type { AppDbContext } from '../../Data/AppDbContext'
 import { roles, users } from '../../Data/schema'
 
 const AdministratorRole = 'Administrator'
+const CeoRole = 'CEO'
+/**
+ * An Administrator may also work as the CEO: in that workspace they make every decision the CEO makes (payments,
+ * purchase orders, top-ups, store and period decisions, projects). Every record keeps their own name.
+ */
+const AdministratorWorkspaces: readonly string[] = [AdministratorRole, CeoRole]
 
 function isNullOrWhiteSpace(value: string | null | undefined): value is null | undefined {
   return value === null || value === undefined || value.trim() === ''
@@ -62,6 +68,9 @@ export class ActorRoleResolver implements IActorRoleResolver {
       availableRoles = rows.map(row => row.roleName)
       const requested = effectiveRoleRequest.toUpperCase()
       effectiveRole = availableRoles.find(role => role.toUpperCase() === requested) ?? null
+    } else if (user.actualRole === AdministratorRole) {
+      availableRoles = [...AdministratorWorkspaces]
+      effectiveRole = availableRoles.find(role => role === effectiveRoleRequest) ?? null
     } else {
       effectiveRole = user.actualRole === effectiveRoleRequest ? user.actualRole : null
     }

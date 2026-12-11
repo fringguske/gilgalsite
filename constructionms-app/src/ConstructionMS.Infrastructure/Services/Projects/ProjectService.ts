@@ -66,6 +66,8 @@ interface ActorContext {
   id: number
   fullName: string
   roleName: string
+  /** The account's own role; differs from roleName when an Administrator works as the CEO. */
+  actualRole: string
   canSwitchRoles: boolean
 }
 
@@ -489,7 +491,8 @@ export class ProjectService implements IProjectService {
     const actor = await this.requireAnyRoleAsync(actorUserId, BudgetEditorRoles)
     InputNormalizer.positiveInt(projectId, 'projectId')
     const approvedAmount = InputNormalizer.nonNegative(dto.approvedAmount, 'ApprovedAmount', 18, 2)
-    const byAdministrator = actor.roleName === AdministratorRole
+    // Also when an Administrator works as the CEO: the budget is still recorded as theirs and the CEO is told.
+    const byAdministrator = actor.roleName === AdministratorRole || actor.actualRole === AdministratorRole
 
     const budget = await this.db.transaction(async (tx) => {
       await BudgetCommitmentGuard.lockProjectAsync(tx, projectId)
@@ -576,7 +579,7 @@ export class ProjectService implements IProjectService {
           referenceNumber: `BUDGET-${created!.id}`,
           eventType: 'BudgetRevised',
           actorUserId: actor.id,
-          actorRole: actor.roleName,
+          actorRole: AdministratorRole,
           details: {
             ApprovedAmount: toNumber(approvedAmount),
             Allocations: allocationDtos.map(allocation => ({ CostCodeId: allocation.costCodeId, Amount: allocation.amount })),
@@ -714,6 +717,7 @@ export class ProjectService implements IProjectService {
       id: user.id,
       fullName: user.fullName,
       roleName: resolvedActor.effectiveRole,
+      actualRole: resolvedActor.actualRole,
       canSwitchRoles: resolvedActor.canSwitchRoles,
     }
   }

@@ -6157,7 +6157,7 @@ BEGIN
                 ) OR (
                     event.prior_type = 'CloseSubmitted'
                     AND event."EventType" IN ('Closed', 'CloseReturned')
-                    AND event."ActorRole" = 'CEO'
+                    AND event."ActorRole" IN ('CEO', 'Administrator')
                     AND event."ActorUserId" <> event.prior_actor
                 )
             )

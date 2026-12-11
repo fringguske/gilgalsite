@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { withRecordedRole } from '../RecordedRole'
 import { and, asc, count, desc, eq, exists, inArray, sql, type SQL } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import {
@@ -224,7 +225,7 @@ export class PurchaseOrderService implements IPurchaseOrderService {
         unitPrice: quote.quote.unitPrice,
         requiresTechnicalAcceptance: quote.materialRequiresTechnicalAcceptance,
       })
-      await tx.insert(purchaseOrderEvents).values({ ...createdEvent, purchaseOrderId: order!.id })
+      await tx.insert(purchaseOrderEvents).values(await withRecordedRole(tx, { ...createdEvent, purchaseOrderId: order!.id }))
       return order!.id
     })
 
@@ -316,7 +317,7 @@ export class PurchaseOrderService implements IPurchaseOrderService {
           .where(and(eq(sourcingRounds.id, current.id), eq(sourcingRounds.status, SourcingRoundWorkflowStates.Open)))
           .returning({ id: sourcingRounds.id })
         ensureTransitionWon(closed.length, 'The sourcing round was actioned by another user.')
-        await tx.insert(sourcingRoundEvents).values(newSourcingEvent(
+        await tx.insert(sourcingRoundEvents).values(await withRecordedRole(tx, newSourcingEvent(
           current.id,
           actorUserId,
           actorRole,
@@ -324,7 +325,7 @@ export class PurchaseOrderService implements IPurchaseOrderService {
           SourcingRoundWorkflowStates.Open,
           SourcingRoundWorkflowStates.Closed,
           'Closed when the order was placed directly with a supplier.',
-          now))
+          now)))
       }
 
       const [round] = await tx
@@ -338,7 +339,7 @@ export class PurchaseOrderService implements IPurchaseOrderService {
           createdAt: now,
         })
         .returning({ id: sourcingRounds.id })
-      await tx.insert(sourcingRoundEvents).values({
+      await tx.insert(sourcingRoundEvents).values(await withRecordedRole(tx, {
         sourcingRoundId: round!.id,
         actorUserId,
         actorRole,
@@ -347,7 +348,7 @@ export class PurchaseOrderService implements IPurchaseOrderService {
         toStatus: SourcingRoundWorkflowStates.Open,
         notes: 'Recorded with a purchase order placed directly with the supplier.',
         occurredAt: now,
-      })
+      }))
       const [quote] = await tx
         .insert(supplierQuotes)
         .values({
@@ -395,8 +396,8 @@ export class PurchaseOrderService implements IPurchaseOrderService {
           requiresTechnicalAcceptance: false,
         })
         .returning()
-      await tx.insert(purchaseOrderEvents).values(newEvent(
-        actorUserId, actorRole, 'Created', null, PurchaseOrderWorkflowStates.Draft, notes, now, order!.id))
+      await tx.insert(purchaseOrderEvents).values(await withRecordedRole(tx, newEvent(
+        actorUserId, actorRole, 'Created', null, PurchaseOrderWorkflowStates.Draft, notes, now, order!.id)))
 
       // The CEO approves the order; his approval sends it to the supplier.
       const submitted = await tx
@@ -405,7 +406,7 @@ export class PurchaseOrderService implements IPurchaseOrderService {
         .where(and(eq(purchaseOrders.id, order!.id), eq(purchaseOrders.status, PurchaseOrderWorkflowStates.Draft)))
         .returning({ id: purchaseOrders.id })
       ensureTransitionWon(submitted.length, 'The purchase order was actioned by another user.')
-      await tx.insert(purchaseOrderEvents).values(newEvent(
+      await tx.insert(purchaseOrderEvents).values(await withRecordedRole(tx, newEvent(
         actorUserId,
         actorRole,
         'Submitted',
@@ -413,7 +414,7 @@ export class PurchaseOrderService implements IPurchaseOrderService {
         PurchaseOrderWorkflowStates.Submitted,
         'Sent to the CEO for approval.',
         now,
-        order!.id))
+        order!.id)))
       return order!.id
     })
 
@@ -479,7 +480,7 @@ export class PurchaseOrderService implements IPurchaseOrderService {
         .where(and(eq(purchaseOrders.id, order.order.id), eq(purchaseOrders.status, PurchaseOrderWorkflowStates.Approved)))
         .returning({ id: purchaseOrders.id })
       ensureTransitionWon(issued.length, 'The purchase order was actioned by another user.')
-      await tx.insert(purchaseOrderEvents).values(newEvent(
+      await tx.insert(purchaseOrderEvents).values(await withRecordedRole(tx, newEvent(
         actorUserId,
         actorRole,
         'Issued',
@@ -487,7 +488,7 @@ export class PurchaseOrderService implements IPurchaseOrderService {
         PurchaseOrderWorkflowStates.Issued,
         'Sent to the supplier on approval.',
         now,
-        order.order.id))
+        order.order.id)))
     })
 
     return await this.requireVisibleOrderAsync(order.order.id, actorUserId, actorRole)
@@ -602,7 +603,7 @@ export class PurchaseOrderService implements IPurchaseOrderService {
         .where(and(eq(purchaseOrders.id, order.order.id), eq(purchaseOrders.status, PurchaseOrderWorkflowStates.Draft)))
         .returning({ id: purchaseOrders.id })
       ensureTransitionWon(updated.length, 'The purchase order was actioned by another user.')
-      await tx.insert(purchaseOrderEvents).values(newEvent(
+      await tx.insert(purchaseOrderEvents).values(await withRecordedRole(tx, newEvent(
         actorUserId,
         actorRole,
         'Corrected',
@@ -611,7 +612,7 @@ export class PurchaseOrderService implements IPurchaseOrderService {
         reason,
         now,
         order.order.id,
-        details))
+        details)))
     })
 
     return await this.requireVisibleOrderAsync(order.order.id, actorUserId, actorRole)
@@ -670,7 +671,7 @@ export class PurchaseOrderService implements IPurchaseOrderService {
             eq(sourcingRounds.status, SourcingRoundWorkflowStates.Awarded)))
           .returning({ id: sourcingRounds.id })
         ensureTransitionWon(roundUpdated.length, 'The awarded sourcing round changed concurrently.')
-        await tx.insert(sourcingRoundEvents).values(newSourcingEvent(
+        await tx.insert(sourcingRoundEvents).values(await withRecordedRole(tx, newSourcingEvent(
           order.sourcingRoundId,
           actorUserId,
           actorRole,
@@ -678,11 +679,11 @@ export class PurchaseOrderService implements IPurchaseOrderService {
           SourcingRoundWorkflowStates.Awarded,
           SourcingRoundWorkflowStates.Cancelled,
           `Award cancelled with ${order.order.purchaseOrderNumber}: ${reason}`,
-          now))
+          now)))
       }
 
-      await tx.insert(purchaseOrderEvents).values(newEvent(
-        actorUserId, actorRole, 'Cancelled', status, PurchaseOrderWorkflowStates.Cancelled, reason, now, order.order.id))
+      await tx.insert(purchaseOrderEvents).values(await withRecordedRole(tx, newEvent(
+        actorUserId, actorRole, 'Cancelled', status, PurchaseOrderWorkflowStates.Cancelled, reason, now, order.order.id)))
     })
 
     return await this.requireVisibleOrderAsync(order.order.id, actorUserId, actorRole)
@@ -729,9 +730,9 @@ export class PurchaseOrderService implements IPurchaseOrderService {
       .returning({ id: purchaseOrders.id })
     ensureTransitionWon(orderUpdated.length, 'The purchase order was actioned by another user.')
 
-    await tx.insert(purchaseOrderEvents).values(newEvent(
-      actorUserId, actorRole, 'Approved', fromStatus, PurchaseOrderWorkflowStates.Approved, notes, now, order.order.id))
-    await tx.insert(sourcingRoundEvents).values(newSourcingEvent(
+    await tx.insert(purchaseOrderEvents).values(await withRecordedRole(tx, newEvent(
+      actorUserId, actorRole, 'Approved', fromStatus, PurchaseOrderWorkflowStates.Approved, notes, now, order.order.id)))
+    await tx.insert(sourcingRoundEvents).values(await withRecordedRole(tx, newSourcingEvent(
       order.sourcingRoundId,
       actorUserId,
       actorRole,
@@ -739,7 +740,7 @@ export class PurchaseOrderService implements IPurchaseOrderService {
       SourcingRoundWorkflowStates.Open,
       SourcingRoundWorkflowStates.Awarded,
       `Awarded through ${order.order.purchaseOrderNumber}.`,
-      now))
+      now)))
   }
 
   private readScope(actorUserId: number, actorRole: string, canSwitchRoles: boolean): (SQL | undefined)[] {
@@ -856,8 +857,8 @@ export class PurchaseOrderService implements IPurchaseOrderService {
         .where(and(eq(purchaseOrders.id, order.order.id), eq(purchaseOrders.status, expectedStatus)))
         .returning({ id: purchaseOrders.id })
       ensureTransitionWon(updated.length, 'The purchase order was actioned by another user.')
-      await tx.insert(purchaseOrderEvents).values(newEvent(
-        actorUserId, actorRole, eventType, expectedStatus, nextStatus, normalizedNotes, occurredAt, order.order.id))
+      await tx.insert(purchaseOrderEvents).values(await withRecordedRole(tx, newEvent(
+        actorUserId, actorRole, eventType, expectedStatus, nextStatus, normalizedNotes, occurredAt, order.order.id)))
     })
 
     return await this.requireVisibleOrderAsync(order.order.id, actorUserId, actorRole)

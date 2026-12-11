@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { recordedRoleAsync } from './RecordedRole'
 import { desc, eq } from 'drizzle-orm'
 import type { AppDbContext, DbExecutor } from '../Data/AppDbContext'
 import { controlEvents } from '../Data/schema'
@@ -40,6 +41,7 @@ export class ControlEventWriter {
       .orderBy(desc(controlEvents.sequenceNumber))
       .limit(1)
     const sequence = (previous?.sequenceNumber ?? 0) + 1
+    const actorRole = await recordedRoleAsync(executor, args.actorUserId, args.actorRole)
     const detailsJson = args.details === null ? null : JSON.stringify(args.details)
     const canonical = [
       args.chainKey,
@@ -51,7 +53,7 @@ export class ControlEventWriter {
       args.referenceNumber,
       args.eventType,
       String(args.actorUserId),
-      args.actorRole,
+      actorRole,
       toRoundTripString(args.occurredAt),
       detailsJson ?? '',
       previous?.eventHash ?? '',
@@ -69,7 +71,7 @@ export class ControlEventWriter {
         referenceNumber: args.referenceNumber,
         eventType: args.eventType,
         actorUserId: args.actorUserId,
-        actorRole: args.actorRole,
+        actorRole,
         detailsJson: args.details,
         occurredAt: args.occurredAt,
         previousEventHash: previous?.eventHash ?? null,

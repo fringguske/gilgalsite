@@ -153,10 +153,11 @@ function buildProgress(source: ProgressSource, related: Related, visibility: Pro
   }))
 
   // The Finance Officer approves material requests for their buildings; the CEO may also decide them.
-  const decidedByCeo = decision?.actorRole === 'CEO'
+  // Recorded as the CEO, or as an Administrator who decided while working as the CEO.
+  const otherDecider = decision && decision.actorRole !== 'Finance Officer' ? decision.actorRole : null
   journey.add({ key: 'approval', label: 'Approval', role: 'Finance Officer' }, () => {
     const reason = visibility.notes ? decision?.comments ?? null : null
-    const decider = decidedByCeo ? { role: 'CEO' } : {}
+    const decider = otherDecider ? { role: otherDecider } : {}
     switch (requisition.status) {
       case RequisitionWorkflowStates.Approved:
         return {
@@ -168,7 +169,7 @@ function buildProgress(source: ProgressSource, related: Related, visibility: Pro
       case RequisitionWorkflowStates.Rejected:
         return {
           kind: 'stopped',
-          headline: decidedByCeo ? 'Rejected by the CEO' : 'Rejected by the Finance Officer',
+          headline: `Rejected by the ${otherDecider ?? 'Finance Officer'}`,
           at: requisition.approvedAt ?? decision?.occurredAt ?? requisition.updatedAt,
           actorName: visibility.names ? source.approvedByUserName : null,
           detail: reason,

@@ -51,21 +51,21 @@ export class AuthControllerImpl extends ControllerBase {
   }
 
   /**
-   * Changes only the current session's workspace role for the explicitly
-   * configured IT verification account. The database role remains unchanged.
+   * Changes only the current session's workspace role: for the explicitly configured IT verification account, or
+   * an Administrator working as the CEO. The database role remains unchanged.
    */
   async switchRole(): Promise<ActionResult> {
     const request = await this.fromBody(SwitchRoleRequestDto)
     const userId = this.currentUserId()
     const previousRole = this.currentRole()
     const user = await this.authenticationService.getCurrentUserAsync(userId, request.role.trim())
-    if (user === null || !user.canSwitchRoles) {
+    if (user === null || user.availableRoles.length < 2) {
       return this.statusCode(403, ApiResponse.fail('Role switching is not enabled for this account.'))
     }
 
     await this.signInAsync(user)
     this.logger.information(
-      'IT verification role context changed for user {UserId}: {PreviousRole} -> {EffectiveRole}.',
+      'Workspace role changed for user {UserId}: {PreviousRole} -> {EffectiveRole}.',
       { UserId: userId, PreviousRole: previousRole, EffectiveRole: user.role })
 
     return this.ok(ApiResponse.ok(toCurrentUserJson(user)))

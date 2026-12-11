@@ -145,7 +145,9 @@ export const OversightRole = 'CEO'
 export function oversightNoticeForEvent(event: WorkflowEvent): EventNotice | null {
   const ref = event.reference ?? 'A request'
   const project = event.projectName
-  const byFinance = event.actorRole !== OversightRole
+  // Records name the role that acted: the Finance Officer, or the Administrator (also when working as the CEO).
+  const byFinance = event.actorRole === 'Finance Officer'
+  const byAdministrator = event.actorRole === 'Administrator'
   const note = (title: string, message: string, pushBody: string, targetPath: string, category: NotificationCategory): EventNotice => ({
     title, message: prefix(project, message), pushTitle: title, pushBody: prefix(project, pushBody), targetPath, category,
     priority: 'Informational', reason: 'Oversight', notifySelf: false, requiresProjectAccess: true,
@@ -171,7 +173,7 @@ export function oversightNoticeForEvent(event: WorkflowEvent): EventNotice | nul
     case 'ControlEvents:FuelReceiptRecorded':
       return note('Fuel bought', `${event.variant ?? ref}.`, `${event.variant ?? 'Fuel was bought'}.`, '/fuel', 'Finance')
     case 'ControlEvents:BudgetRevised':
-      return byFinance ? note('Budget changed by the Administrator', `The Administrator set the budget to ${event.variant ?? 'a new amount'}.`,
+      return byAdministrator ? note('Budget changed by the Administrator', `The Administrator set the budget to ${event.variant ?? 'a new amount'}.`,
         'The Administrator changed a project budget.', event.projectId === null ? '/projects' : `/projects?projectId=${event.projectId}&section=budget`, 'Finance') : null
     case 'ControlEvents:CashTopUpReleased':
       return note('Money released from the budget', `${ref}: the Finance Officer moved money from the budget into a cash account.`, 'Money was released from the budget into a cash account.', '/finance?section=summary', 'Finance')

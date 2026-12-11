@@ -1,4 +1,5 @@
 import { and, asc, count, desc, eq, exists, inArray, ne, or, sql, type SQL } from 'drizzle-orm'
+import { withRecordedRole } from '../RecordedRole'
 import {
   ArgumentError,
   ArgumentOutOfRangeError,
@@ -171,8 +172,8 @@ export class SourcingService implements ISourcingService {
           createdAt: now,
         })
         .returning({ id: sourcingRounds.id })
-      await tx.insert(sourcingRoundEvents).values(newEvent(
-        actorUserId, actorRole, 'Created', null, SourcingRoundWorkflowStates.Open, notes, now, created!.id))
+      await tx.insert(sourcingRoundEvents).values(await withRecordedRole(tx, newEvent(
+        actorUserId, actorRole, 'Created', null, SourcingRoundWorkflowStates.Open, notes, now, created!.id)))
       return created!.id
     })
 
@@ -383,7 +384,7 @@ export class SourcingService implements ISourcingService {
         .where(and(eq(sourcingRounds.id, round.round.id), eq(sourcingRounds.status, round.round.status)))
         .returning({ id: sourcingRounds.id })
       ensureTransitionWon(updated.length)
-      await tx.insert(sourcingRoundEvents).values(newEvent(
+      await tx.insert(sourcingRoundEvents).values(await withRecordedRole(tx, newEvent(
         actorUserId,
         actorRole,
         'Reopened',
@@ -391,7 +392,7 @@ export class SourcingService implements ISourcingService {
         SourcingRoundWorkflowStates.Open,
         reason,
         now,
-        round.round.id))
+        round.round.id)))
     })
 
     return await this.requireVisibleRoundAsync(round.round.id, actorUserId, actorRole)
@@ -450,8 +451,8 @@ export class SourcingService implements ISourcingService {
         .where(and(eq(sourcingRounds.id, round.round.id), eq(sourcingRounds.status, SourcingRoundWorkflowStates.Open)))
         .returning({ id: sourcingRounds.id })
       ensureTransitionWon(updated.length)
-      await tx.insert(sourcingRoundEvents).values(newEvent(
-        actorUserId, actorRole, eventType, SourcingRoundWorkflowStates.Open, nextStatus, reason, now, round.round.id))
+      await tx.insert(sourcingRoundEvents).values(await withRecordedRole(tx, newEvent(
+        actorUserId, actorRole, eventType, SourcingRoundWorkflowStates.Open, nextStatus, reason, now, round.round.id)))
     })
 
     return await this.requireVisibleRoundAsync(round.round.id, actorUserId, actorRole)

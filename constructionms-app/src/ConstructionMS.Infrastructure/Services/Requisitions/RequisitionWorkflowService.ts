@@ -71,6 +71,8 @@ interface ActorContext {
   userId: number
   name: string
   role: string
+  /** The role written into approval events: an Administrator working as the CEO is recorded as Administrator. */
+  recordedRole: string
   canSwitchRoles: boolean
 }
 
@@ -760,9 +762,9 @@ export class RequisitionWorkflowService implements IRequisitionWorkflowService {
 
   private async getActorAsync(actorUserId: number): Promise<ActorContext | null> {
     const actor = await this.actorRoleResolver.resolveAsync(actorUserId)
-    return actor === null
-      ? null
-      : { userId: actor.userId, name: actor.fullName, role: actor.effectiveRole, canSwitchRoles: actor.canSwitchRoles }
+    if (actor === null) return null
+    const recordedRole = actor.effectiveRole === CeoRole && actor.actualRole === 'Administrator' ? 'Administrator' : actor.effectiveRole
+    return { userId: actor.userId, name: actor.fullName, role: actor.effectiveRole, recordedRole, canSwitchRoles: actor.canSwitchRoles }
   }
 
   private async hasProjectAccessAsync(actorUserId: number, projectId: number): Promise<boolean> {
@@ -1007,7 +1009,7 @@ function createEvent(
     String(sequenceNumber),
     eventType,
     String(actor.userId),
-    actor.role,
+    actor.recordedRole,
     fromStatus ?? '',
     toStatus,
     toRoundTripString(occurredAt),
@@ -1022,7 +1024,7 @@ function createEvent(
     sequenceNumber,
     eventType,
     actorUserId: actor.userId,
-    actorRole: actor.role,
+    actorRole: actor.recordedRole,
     fromStatus,
     toStatus,
     comments,
