@@ -38,7 +38,17 @@ function projectUrl(id: number, section: ProjectSection = 'overview', view?: 'bu
 }
 
 function canReadBudget(role: CurrentUser['role']) {
+  return role === 'CEO' || role === 'Finance Officer' || role === 'Auditor' || role === 'Administrator'
+}
+
+/** Cash and spending (available budget, money records): not the Administrator, who keeps budgets only. */
+function canReadMoney(role: CurrentUser['role']) {
   return role === 'CEO' || role === 'Finance Officer' || role === 'Auditor'
+}
+
+/** Budget areas and budget revisions. A revision by the Administrator is sent to the CEO as a notification. */
+function canEditBudget(role: CurrentUser['role']) {
+  return role === 'CEO' || role === 'Administrator'
 }
 
 export default function LiveProjectsView({ currentUser }: { currentUser: CurrentUser }) {
@@ -60,6 +70,7 @@ function ProjectWorkspace({ currentUser }: { currentUser: CurrentUser }) {
   const [moneyError, setMoneyError] = useState(false)
   const [moneyRefresh, setMoneyRefresh] = useState(0)
   const canRead = canReadBudget(currentUser.role)
+  const canReadCash = canReadMoney(currentUser.role)
   const canEdit = currentUser.role === 'CEO'
   const sections = projectSections.filter(([section]) => section !== 'budget' || canRead)
   const section = sections.find(([key]) => key === requestedSection)?.[0] ?? 'overview'
@@ -87,7 +98,7 @@ function ProjectWorkspace({ currentUser }: { currentUser: CurrentUser }) {
   }, [mobile, requestedId, hasSelection])
 
   useEffect(() => {
-    if (!canRead || !hasSelection) return
+    if (!canReadCash || !hasSelection) return
     const controller = new AbortController()
     void financeApi.cashBook(controller.signal).then(result => {
       if (!controller.signal.aborted) {
@@ -96,7 +107,7 @@ function ProjectWorkspace({ currentUser }: { currentUser: CurrentUser }) {
       }
     }).catch(() => { if (!controller.signal.aborted) setMoneyError(true) })
     return () => controller.abort()
-  }, [canRead, hasSelection, moneyRefresh])
+  }, [canReadCash, hasSelection, moneyRefresh])
 
   function refreshMoney() {
     setBudgetAvailable(null)
@@ -137,7 +148,7 @@ function ProjectWorkspace({ currentUser }: { currentUser: CurrentUser }) {
             </aside>
             {selected ? <ProjectDetail key={selected.id} project={selected} currentUser={currentUser} section={section} sections={sections}
               showBudgetHistory={search.get('view') === 'budget-history'}
-              available={budgetAvailable?.get(selected.id)} loadingMoney={canRead && budgetAvailable === null && !moneyError} moneyError={moneyError}
+              available={budgetAvailable?.get(selected.id)} loadingMoney={canReadCash && budgetAvailable === null && !moneyError} moneyError={moneyError}
               onRefreshMoney={refreshMoney} onProjectUpdated={storeProject}/>
               : requestedId !== null && <section className="projects-detail"><Link className="project-text-action" to="/projects">Back to projects</Link><p className="project-muted">This project is unavailable.</p></section>}
           </div>}
@@ -162,6 +173,8 @@ function ProjectDetail({ project, currentUser, section, sections, showBudgetHist
   const [notice, setNotice] = useState('')
   const [dialog, setDialog] = useState<'details' | 'area' | 'budget' | 'progress' | null>(null)
   const canEdit = currentUser.role === 'CEO'
+  const canChangeBudget = canEditBudget(currentUser.role)
+  const byAdministrator = currentUser.role === 'Administrator'
   const canRead = canReadBudget(currentUser.role)
   const canVerify = currentUser.role === 'Engineer' && project.status === 'Active'
 
@@ -198,7 +211,7 @@ function ProjectDetail({ project, currentUser, section, sections, showBudgetHist
 
     {section === 'overview' && <ProjectOverview project={project} summary={summary} loading={!summary && !error} currentUser={currentUser}
       available={available} loadingMoney={loadingMoney} moneyError={moneyError} onRefreshMoney={onRefreshMoney} onRecordProgress={canVerify && summary ? () => setDialog('progress') : undefined}/>}
-    {section === 'budget' && (summary?.canViewFinancials ? <ProjectBudgetView summary={summary} canEdit={canEdit} historyPath={historyPath} onAddArea={() => setDialog('area')} onRevise={() => setDialog('budget')}/>
+    {section === 'budget' && (summary?.canViewFinancials ? <ProjectBudgetView summary={summary} canEdit={canChangeBudget} historyPath={historyPath} onAddArea={() => setDialog('area')} onRevise={() => setDialog('budget')}/>
       : !error && <p className="project-muted" role="status">{summary ? 'Budget details are restricted.' : 'Loading budget…'}</p>)}
     {section === 'records' && (showBudgetHistory && canRead ? <BudgetHistory projectId={project.id} currentBudgetId={summary?.currentBudget?.id} back={projectUrl(project.id, 'records')}/>
       : <ProjectRecords project={project} currentUser={currentUser} summary={summary} loading={!summary && !error} historyPath={historyPath}/>)}
@@ -213,9 +226,9 @@ function ProjectDetail({ project, currentUser, section, sections, showBudgetHist
       onProjectUpdated(updated)
       finish('Project details saved.')
     }}/>}
-    {dialog === 'area' && canEdit && <BudgetAreaForm projectId={project.id} onDismiss={() => setDialog(null)} onSaved={finish}/>}
-    {dialog === 'budget' && canEdit && summary?.canViewFinancials && <BudgetRevisionDialog summary={summary} onDismiss={() => setDialog(null)}
-      onSaved={() => { finish('Revised budget approved.'); onRefreshMoney() }} onReload={() => { setDialog(null); setNotice(''); reloadSummary(); onRefreshMoney() }}/>}
+    {dialog === 'area' && canChangeBudget && <BudgetAreaForm projectId={project.id} onDismiss={() => setDialog(null)} onSaved={finish}/>}
+    {dialog === 'budget' && canChangeBudget && summary?.canViewFinancials && <BudgetRevisionDialog summary={summary} byAdministrator={byAdministrator} onDismiss={() => setDialog(null)}
+      onSaved={() => { finish(byAdministrator ? 'Revised budget saved. The CEO has been notified.' : 'Revised budget approved.'); onRefreshMoney() }} onReload={() => { setDialog(null); setNotice(''); reloadSummary(); onRefreshMoney() }}/>}
     {dialog === 'progress' && canVerify && <ProgressVerificationForm projectId={project.id} latest={progress} onDismiss={() => setDialog(null)} onSaved={() => finish('Progress verification recorded.')}/>}
   </section>
 }
@@ -243,6 +256,7 @@ function ProjectOverview({ project, summary, loading, currentUser, available, lo
   const [decisions, setDecisions] = useState<MyTasksResponse | null>(null)
   const progress = summary?.latestProgress
   const showBudget = canReadBudget(currentUser.role)
+  const showCash = canReadMoney(currentUser.role)
 
   useEffect(() => {
     if (currentUser.role !== 'CEO') return
@@ -258,9 +272,9 @@ function ProjectOverview({ project, summary, loading, currentUser, available, lo
     {showBudget && <div className="project-overview-money">
       <dl className="project-facts project-figures">
         <div><dt>Approved budget</dt><dd><ProjectAmount value={summary?.currentBudget?.approvedAmount ?? project.budget}/></dd></div>
-        <div><dt>Available budget</dt><dd className={available !== undefined && available < 0 ? 'project-error' : undefined}>
+        {showCash && <div><dt>Available budget</dt><dd className={available !== undefined && available < 0 ? 'project-error' : undefined}>
           {loadingMoney ? <span className="project-muted" role="status">Loading…</span> : <ProjectAmount value={available}/>}
-        </dd></div>
+        </dd></div>}
         {summary?.pendingCommitmentAmount != null && summary.pendingCommitmentAmount > 0 && <div><dt>Pending commitments</dt><dd><ProjectAmount value={summary.pendingCommitmentAmount}/></dd></div>}
       </dl>
       {moneyError && <p className="project-muted">Available budget could not be loaded. <button className="project-text-action" type="button" onClick={onRefreshMoney}>Retry</button></p>}
@@ -291,22 +305,23 @@ function ProjectRecords({ project, currentUser, summary, loading, historyPath }:
 }) {
   const { role } = currentUser
   const id = project.id
-  const financials = canReadBudget(role)
+  const financials = canReadMoney(role)
+  const budgets = canReadBudget(role)
   const latest = summary?.latestProgress
 
   return <section className="project-section" aria-labelledby="project-records-title">
     <h3 id="project-records-title">Records</h3>
-    {financials && <ul className="project-record-links">
-      <li><Link to={role === 'CEO' ? `/finance?projectId=${id}` : `/cash-book?projectId=${id}`}>Money records <span aria-hidden="true">→</span></Link></li>
+    {budgets && <ul className="project-record-links">
+      {financials && <li><Link to={role === 'CEO' ? `/finance?projectId=${id}` : `/cash-book?projectId=${id}`}>Money records <span aria-hidden="true">→</span></Link></li>}
       {role === 'CEO' && <li><Link to={`/inventory?projectId=${id}`}>Materials ledger <span aria-hidden="true">→</span></Link></li>}
       {role === 'Auditor' && <li><Link to={`/inventory?section=stock&projectId=${id}`}>Material stock records <span aria-hidden="true">→</span></Link></li>}
-      <li><Link to={`/material-history?projectId=${id}&tab=records`}>Historical records <span aria-hidden="true">→</span></Link></li>
+      {financials && <li><Link to={`/material-history?projectId=${id}&tab=records`}>Historical records <span aria-hidden="true">→</span></Link></li>}
       <li><Link to={historyPath}>Budget revision history <span aria-hidden="true">→</span></Link></li>
     </ul>}
     {latest?.evidenceReference && <div className="project-record-evidence">
       <h4>Progress evidence</h4>
       <p className="project-note">{latest.evidenceReference}</p>
     </div>}
-    {!financials && !latest?.evidenceReference && <p className="project-muted">{loading ? 'Loading progress records…' : summary ? 'No progress evidence recorded.' : 'Progress evidence unavailable.'}</p>}
+    {!budgets && !latest?.evidenceReference && <p className="project-muted">{loading ? 'Loading progress records…' : summary ? 'No progress evidence recorded.' : 'Progress evidence unavailable.'}</p>}
   </section>
 }

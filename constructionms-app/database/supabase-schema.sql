@@ -508,7 +508,7 @@ CREATE TABLE "ProjectBudgets" (
     "CreatedAt" timestamp with time zone NOT NULL,
     CONSTRAINT "PK_ProjectBudgets" PRIMARY KEY ("Id"),
     CONSTRAINT "CK_ProjectBudgets_ApprovedAmount_NonNegative" CHECK ("ApprovedAmount" <> 'NaN'::numeric AND "ApprovedAmount" >= 0),
-    CONSTRAINT "CK_ProjectBudgets_ApprovalSource" CHECK (("ApprovalSource" = 'CEOApproval' AND "ApprovedByUserId" IS NOT NULL) OR ("ApprovalSource" = 'LegacyImport' AND "ApprovedByUserId" IS NULL)),
+    CONSTRAINT "CK_ProjectBudgets_ApprovalSource" CHECK (("ApprovalSource" IN ('CEOApproval', 'AdministratorApproval') AND "ApprovedByUserId" IS NOT NULL) OR ("ApprovalSource" = 'LegacyImport' AND "ApprovedByUserId" IS NULL)),
     CONSTRAINT "FK_ProjectBudgets_Projects_ProjectId" FOREIGN KEY ("ProjectId") REFERENCES "Projects" ("Id") ON DELETE RESTRICT,
     CONSTRAINT "FK_ProjectBudgets_Users_ApprovedByUserId" FOREIGN KEY ("ApprovedByUserId") REFERENCES "Users" ("Id") ON DELETE RESTRICT
 );

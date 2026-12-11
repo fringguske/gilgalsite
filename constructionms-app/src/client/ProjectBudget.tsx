@@ -46,8 +46,10 @@ export function ProjectBudgetView({ summary, canEdit, historyPath, onAddArea, on
   </section>
 }
 
-export function BudgetRevisionDialog({ summary, onDismiss, onSaved, onReload }: {
+export function BudgetRevisionDialog({ summary, byAdministrator = false, onDismiss, onSaved, onReload }: {
   summary: ProjectSummary
+  /** The Administrator saves the revision (recorded as theirs) and the CEO is notified; the CEO approves it. */
+  byAdministrator?: boolean
   onDismiss: () => void
   onSaved: () => void
   onReload: () => void
@@ -130,12 +132,14 @@ export function BudgetRevisionDialog({ summary, onDismiss, onSaved, onReload }: 
       <p className="project-budget-change">Proposed budget change <strong>{change?.gt(0) && '+'}<ProjectAmount value={change}/></strong></p>
       {review ? <>
         {review.notes && <p className="project-note"><strong>Revision reason</strong><br/>{review.notes}</p>}
-        <p className="project-muted">Approving saves this proposal as the new budget version.</p>
+        <p className="project-muted">{byAdministrator
+          ? 'Saving makes this the new budget version, recorded under your name. The CEO is notified.'
+          : 'Approving saves this proposal as the new budget version.'}</p>
         <footer className="project-form-actions">
           <button type="button" className="lav-button secondary" onClick={onDismiss} disabled={busy}>Cancel</button>
           {conflict && <button type="button" className="lav-button secondary" onClick={onReload}>Reload latest budget</button>}
           <button type="button" className="lav-button secondary" disabled={busy} onClick={() => { setError(null); setReview(null) }}>Back to editing</button>
-          <button type="button" className="lav-button primary" disabled={busy} onClick={() => void approve()}>{busy ? 'Approving…' : 'Approve revised budget'}</button>
+          <button type="button" className="lav-button primary" disabled={busy} onClick={() => void approve()}>{byAdministrator ? busy ? 'Saving…' : 'Save revised budget' : busy ? 'Approving…' : 'Approve revised budget'}</button>
         </footer>
       </> : <>
         <label className="lav-field"><span>Revision reason <small>Optional</small></span><textarea value={notes} onChange={event => setNotes(event.currentTarget.value)} rows={2} maxLength={1000}/></label>
@@ -171,7 +175,7 @@ export function BudgetHistory({ projectId, currentBudgetId, back }: { projectId:
             <summary>
               <time dateTime={revision.createdAt}>{budgetDate.format(new Date(revision.createdAt))}</time>
               <strong><ProjectAmount value={revision.approvedAmount}/></strong>
-              <small>{revision.id === currentBudgetId ? 'Current budget' : 'Revision'} · {revision.approvedByUserName ?? (revision.approvalSource === 'LegacyImport' ? 'Legacy import' : 'CEO approval')}</small>
+              <small>{revision.id === currentBudgetId ? 'Current budget' : 'Revision'} · {revision.approvedByUserName ?? (revision.approvalSource === 'LegacyImport' ? 'Legacy import' : 'CEO approval')}{revision.approvalSource === 'AdministratorApproval' && ' (Administrator)'}</small>
             </summary>
             {revision.notes && <p className="project-note">{revision.notes}</p>}
             <p className="project-muted">Unallocated <ProjectAmount value={revision.unallocatedAmount}/></p>

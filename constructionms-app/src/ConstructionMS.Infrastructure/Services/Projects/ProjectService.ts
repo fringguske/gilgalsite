@@ -43,6 +43,7 @@ import {
   userProjectAssignments,
   users,
 } from '../../Data/schema'
+import { ControlEventWriter } from '../ControlEventWriter'
 import { BudgetCommitmentGuard } from '../Finance/BudgetCommitmentGuard'
 
 type ProjectRow = typeof projects.$inferSelect
@@ -54,7 +55,11 @@ const AdministratorRole = 'Administrator'
 const AuditorRole = 'Auditor'
 const EngineerRole = 'Engineer'
 
-const FinancialReadRoles: ReadonlySet<string> = new Set([CeoRole, AuditorRole, 'Finance Officer'])
+// The Administrator reads budgets too, because the Administrator may add budget areas and revise budgets.
+const FinancialReadRoles: ReadonlySet<string> = new Set([CeoRole, AuditorRole, 'Finance Officer', AdministratorRole])
+// Who may add budget areas and revise a project's budget. A revision by the Administrator is recorded as such
+// and the CEO is notified of it (WorkflowEventNotifier: BudgetRevised).
+const BudgetEditorRoles: readonly string[] = [CeoRole, AdministratorRole]
 const AllowedStatuses = ['Active', 'On Hold', 'Completed', 'Cancelled']
 
 interface ActorContext {
@@ -75,10 +80,14 @@ interface BudgetWithAllocations {
  * progress verifications are append-only so the executive view is explainable.
  */
 export class ProjectService implements IProjectService {
+  private readonly events: ControlEventWriter
+
   constructor(
     private readonly db: AppDbContext,
     private readonly actorRoleResolver: IActorRoleResolver,
-  ) {}
+  ) {
+    this.events = new ControlEventWriter(db)
+  }
 
   async getAllAsync(actorUserId: number, page: number, pageSize: number): Promise<PaginatedResult<ProjectResponseDto>> {
     const actor = await this.requireActiveActorAsync(actorUserId)
@@ -430,7 +439,7 @@ export class ProjectService implements IProjectService {
     projectId: number,
     dto: CreateCostCodeRequestDto,
   ): Promise<CostCodeResponseDto> {
-    await this.requireRoleAsync(actorUserId, CeoRole)
+    await this.requireAnyRoleAsync(actorUserId, BudgetEditorRoles)
     InputNormalizer.positiveInt(projectId, 'projectId')
 
     const [project] = await this.db
@@ -477,9 +486,10 @@ export class ProjectService implements IProjectService {
     projectId: number,
     dto: SetProjectBudgetRequestDto,
   ): Promise<ProjectBudgetResponseDto> {
-    const actor = await this.requireRoleAsync(actorUserId, CeoRole)
+    const actor = await this.requireAnyRoleAsync(actorUserId, BudgetEditorRoles)
     InputNormalizer.positiveInt(projectId, 'projectId')
     const approvedAmount = InputNormalizer.nonNegative(dto.approvedAmount, 'ApprovedAmount', 18, 2)
+    const byAdministrator = actor.roleName === AdministratorRole
 
     const budget = await this.db.transaction(async (tx) => {
       await BudgetCommitmentGuard.lockProjectAsync(tx, projectId)
@@ -550,11 +560,30 @@ export class ProjectService implements IProjectService {
           projectId,
           approvedAmount,
           approvedByUserId: actor.id,
-          approvalSource: 'CEOApproval',
+          approvalSource: byAdministrator ? 'AdministratorApproval' : 'CEOApproval',
           notes: InputNormalizer.optionalText(dto.notes, 'Notes', 1_000),
           createdAt: new Date(),
         })
         .returning()
+      if (byAdministrator) {
+        // The CEO is told about every budget the Administrator sets (WorkflowEventNotifier: BudgetRevised).
+        await this.events.appendAsync({
+          chainKey: `BUDGET-${projectId}`,
+          requisitionId: null,
+          projectId,
+          entityType: 'ProjectBudget',
+          entityId: created!.id,
+          referenceNumber: `BUDGET-${created!.id}`,
+          eventType: 'BudgetRevised',
+          actorUserId: actor.id,
+          actorRole: actor.roleName,
+          details: {
+            ApprovedAmount: toNumber(approvedAmount),
+            Allocations: allocationDtos.map(allocation => ({ CostCodeId: allocation.costCodeId, Amount: allocation.amount })),
+          },
+          occurredAt: created!.createdAt,
+        }, tx)
+      }
       if (allocationDtos.length > 0) {
         await tx.insert(projectBudgetAllocations).values(allocationDtos.map(allocation => ({
           projectBudgetId: created!.id,
@@ -687,6 +716,15 @@ export class ProjectService implements IProjectService {
       roleName: resolvedActor.effectiveRole,
       canSwitchRoles: resolvedActor.canSwitchRoles,
     }
+  }
+
+  private async requireAnyRoleAsync(actorUserId: number, allowedRoles: readonly string[]): Promise<ActorContext> {
+    const actor = await this.requireActiveActorAsync(actorUserId)
+    if (!allowedRoles.includes(actor.roleName)) {
+      throw new UnauthorizedAccessError(`This action requires the ${allowedRoles.join(' or ')} role.`)
+    }
+
+    return actor
   }
 
   private async requireRoleAsync(actorUserId: number, requiredRole: string): Promise<ActorContext> {
