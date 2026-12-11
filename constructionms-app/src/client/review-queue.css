@@ -80,7 +80,6 @@
 .review-decision { display: grid; gap: .55rem; }
 .review-decision-buttons { display: flex; flex-wrap: wrap; gap: .5rem; }
 .review-queue .lav-button { transition: none; }
-.review-queue .lav-button:hover:not(:disabled) { transform: none; }
 .review-queue .lav-button.primary { border-color: #214e44; background: #214e44; }
 .review-queue .lav-button.primary:hover:not(:disabled) { border-color: #183e37; background: #183e37; }
 .review-decision-buttons .lav-button { min-width: 120px; }

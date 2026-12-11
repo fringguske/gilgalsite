@@ -145,13 +145,11 @@
   line-height: 1;
   transition:
     background 0.16s ease,
-    border-color 0.16s ease,
-    transform 0.16s ease;
+    border-color 0.16s ease;
 }
 
-.lav-button:hover:not(:disabled) {
-  transform: translateY(-1px);
-}
+/* No lift on hover: moving the button 1px up took its bottom edge out from under the pointer, so a press there
+   flickered between hovered and not and the click was lost. */
 
 .lav-button.primary {
   border-color: var(--lav-clay);

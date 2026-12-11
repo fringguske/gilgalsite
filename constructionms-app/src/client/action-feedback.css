@@ -15,6 +15,9 @@
   font-size: .82rem;
   line-height: 1.4;
   animation: action-feedback-in .14s ease-out;
+  /* The message floats over the page for a few seconds; clicks go through it to whatever is underneath, so it can
+     never swallow a click on a button it happens to cover. Only its close button takes clicks. */
+  pointer-events: none;
 }
 
 .action-feedback.toast {
@@ -49,6 +52,7 @@
 .action-feedback-text b { font-weight: 800; }
 
 .action-feedback-close {
+  pointer-events: auto;
   flex: 0 0 auto;
   width: 22px;
   height: 22px;
