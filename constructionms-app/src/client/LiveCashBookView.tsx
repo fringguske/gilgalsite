@@ -29,7 +29,7 @@ function recordLink(row: CashBookMovement): { to: string; label: string } | null
     case 'PettyCashReconciliation': return { to: '/petty-cash', label: 'Open petty cash' }
     case 'CashTopUp': return { to: '/finance?section=summary', label: 'Open Budgets & funding' }
     case 'OpeningPosition': return { to: '/opening-positions', label: 'Open opening cash' }
-    case 'FuelReceipt': return { to: '/fuel', label: 'Open fuel receipts and the receipt photo' }
+    case 'FuelReceipt': return { to: '/fuel', label: 'Open fuel receipts' }
     default: return null
   }
 }

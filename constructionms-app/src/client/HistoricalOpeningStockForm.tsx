@@ -138,7 +138,7 @@ export function HistoricalOpeningStockForm({ projects, today, saving, onSaving, 
         </table>
       </ScrollableTable>
       {selected.length > 0 && <>
-        <EvidenceReferenceField label="Supporting reference (optional)" value={evidence} onChange={setEvidence}/>
+        <EvidenceReferenceField label="Supporting reference" value={evidence} onChange={setEvidence}/>
         <label><span>Notes (optional)</span><textarea rows={2} maxLength={900} disabled={saving} value={notes} onChange={event => setNotes(event.currentTarget.value)}/></label>
       </>}
       <button type="submit" className="lav-button primary" disabled={!selected.length || loading || saving}>

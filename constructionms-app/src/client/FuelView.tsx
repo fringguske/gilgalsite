@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { MpesaChannels, mpesaChannelLabels, mpesaChargeLimits } from '@/ConstructionMS.Application/Finance/MpesaCharges'
 import {
-  cashAccountsApi, documentsApi, fuelApi, projectsApi,
+  cashAccountsApi, fuelApi, projectsApi,
   type CashAccount, type CurrentUser, type FuelReceipt, type FuelReceiptList, type MpesaChannel, type Project, type Vehicle, type VehicleOwnership,
 } from './api'
 import { kes } from './BudgetsFunding'
-import { EvidenceFiles } from './EvidenceReferenceField'
 import './budgets-funding.css'
 import './fuel.css'
 
@@ -77,7 +76,7 @@ export default function FuelView({ currentUser }: { currentUser: CurrentUser }) 
     <header className="fuel-head">
       <div>
         <h1>Fuel</h1>
-        <p>Fuel receipts from the station, charged to one building each. The CEO is notified of every receipt.</p>
+        <p>Fuel receipts from the station.</p>
       </div>
       {canRecord && !formOpen && <button type="button" className="lav-button primary" onClick={() => { setFormOpen(true); setSaved(null) }}>Record a fuel receipt</button>}
     </header>
@@ -88,9 +87,9 @@ export default function FuelView({ currentUser }: { currentUser: CurrentUser }) 
       projects={activeProjects}
       onVehicleAdded={vehicle => setVehicles(list => [...list, vehicle].sort((a, b) => a.registrationNumber.localeCompare(b.registrationNumber)))}
       onCancel={() => setFormOpen(false)}
-      onSaved={(receipt, note) => {
+      onSaved={receipt => {
         setFormOpen(false)
-        setSaved(`${receipt.vehicleRegistration}: ${litresText(receipt.litres)}, KES ${kes(receipt.amount)} recorded for ${receipt.projectName}.${note ? ` ${note}` : ''}`)
+        setSaved(`${receipt.vehicleRegistration}: ${litresText(receipt.litres)}, KES ${kes(receipt.amount)} recorded for ${receipt.projectName}.`)
         setMonth(receipt.purchasedOn.slice(0, 7))
         setRefresh(value => value + 1)
       }}
@@ -166,7 +165,7 @@ export default function FuelView({ currentUser }: { currentUser: CurrentUser }) 
                 <th scope="col" className="num">Odometer</th>
                 <th scope="col">Receipt</th>
               </tr></thead>
-              <tbody>{data.items.map(item => <ReceiptRow key={item.id} item={item} currentUser={currentUser}/>)}</tbody>
+              <tbody>{data.items.map(item => <ReceiptRow key={item.id} item={item}/>)}</tbody>
             </table></div>
           </section>
         </>}
@@ -174,7 +173,7 @@ export default function FuelView({ currentUser }: { currentUser: CurrentUser }) 
   </div>
 }
 
-function ReceiptRow({ item, currentUser }: { item: FuelReceipt; currentUser: CurrentUser }) {
+function ReceiptRow({ item }: { item: FuelReceipt }) {
   const paid = item.mpesaChannel ? `M-Pesa ${mpesaChannelLabels[item.mpesaChannel]}` : methods[item.method] ?? item.method
   return <tr className={item.flags.length > 0 ? 'fuel-flagged' : ''}>
     <td data-label="Date">{day.format(new Date(`${item.purchasedOn}T12:00:00+03:00`))}</td>
@@ -194,8 +193,6 @@ function ReceiptRow({ item, currentUser }: { item: FuelReceipt; currentUser: Cur
       <small>{paid}{item.externalReference ? ` ${item.externalReference}` : ''}{item.cashAccountName ? ` · from ${item.cashAccountName}` : ''}</small>
       <small>Recorded by {item.recordedByName}</small>
       {item.notes && <small>{item.notes}</small>}
-      <EvidenceFiles sourceType="FuelReceipt" sourceId={item.id} kind="Receipt" label="Receipt photo"
-        canUpload={currentUser.role === 'Finance Officer' && item.recordedByName === currentUser.fullName}/>
     </td>
   </tr>
 }
@@ -205,7 +202,7 @@ function FuelReceiptForm({ vehicles, projects, onVehicleAdded, onCancel, onSaved
   projects: Project[]
   onVehicleAdded: (vehicle: Vehicle) => void
   onCancel: () => void
-  onSaved: (receipt: FuelReceipt, note: string | null) => void
+  onSaved: (receipt: FuelReceipt) => void
 }) {
   const activeVehicles = vehicles.filter(vehicle => vehicle.isActive)
   const [vehicleId, setVehicleId] = useState<number | null>(null)
@@ -227,7 +224,6 @@ function FuelReceiptForm({ vehicles, projects, onVehicleAdded, onCancel, onSaved
   const [accounts, setAccounts] = useState<CashAccount[]>([])
   const [accountId, setAccountId] = useState<number | null>(null)
   const [notes, setNotes] = useState('')
-  const [photo, setPhoto] = useState<File | null>(null)
   const [busy, setBusy] = useState(false)
   const busyRef = useRef(false)
   const [error, setError] = useState<string | null>(null)
@@ -271,15 +267,7 @@ function FuelReceiptForm({ vehicles, projects, onVehicleAdded, onCancel, onSaved
         method, mpesaChannel: isMpesa ? channel : null, transactionCost: isMpesa ? costValue : null,
         externalReference: reference.trim() || null, cashAccountId: accountId, notes: notes.trim() || null,
       })
-      let note: string | null = photo ? 'Receipt photo attached.' : 'Add the receipt photo from its row below.'
-      if (photo) {
-        try {
-          await documentsApi.uploadEvidence(photo, 'FuelReceipt', receipt.id, 'Receipt')
-        } catch (cause) {
-          note = `The receipt photo did not upload (${messageOf(cause, 'upload failed')}). Add it from the receipt's row below.`
-        }
-      }
-      onSaved(receipt, note)
+      onSaved(receipt)
     } catch (cause) {
       setError(messageOf(cause, 'The fuel receipt could not be saved.'))
     } finally {
@@ -361,11 +349,9 @@ function FuelReceiptForm({ vehicles, projects, onVehicleAdded, onCancel, onSaved
         </label>}
         {isMpesa && <label className="lav-field"><span>Transaction cost (KES)</span>
           <input type="number" required min="0" max={limits.cap} step="0.01" value={cost ?? String(limits.standard)} onChange={event => setCost(event.currentTarget.value)} aria-invalid={!costValid}/>
-          <small className={costValid ? 'fuel-hint' : 'fuel-warn'}>
-            {channel === 'Till'
-              ? `Usually 0. Some stations add a charge on their Till; enter it if the M-Pesa message shows one (at most ${kes(limits.cap)}).`
-              : `Enter 0 to ${kes(limits.cap)}, as on the M-Pesa message.`}
-          </small>
+          {(channel !== 'Till' || !costValid) && <small className={costValid ? 'fuel-hint' : 'fuel-warn'}>
+            Enter 0 to {kes(limits.cap)}, as on the M-Pesa message.
+          </small>}
         </label>}
         <label className="lav-field"><span>{isMpesa ? 'M-Pesa code' : method === 'Card' ? 'Card slip number' : 'Reference'} <small>optional</small></span>
           <input maxLength={100} value={reference} onChange={event => setReference(event.currentTarget.value)}/>
@@ -376,9 +362,6 @@ function FuelReceiptForm({ vehicles, projects, onVehicleAdded, onCancel, onSaved
           </select>
           {shortOfCash && <small className="fuel-warn">This account holds KES {kes(account!.balance)}. Top it up first in Budgets &amp; funding.</small>}
         </label>}
-        <label className="lav-field"><span>Receipt photo <small>optional now, can be added later</small></span>
-          <input type="file" accept="image/*,application/pdf" onChange={event => setPhoto(event.currentTarget.files?.[0] ?? null)}/>
-        </label>
         <label className="lav-field wide"><span>Note <small>optional, e.g. the trip</small></span>
           <input maxLength={500} value={notes} onChange={event => setNotes(event.currentTarget.value)}/>
         </label>

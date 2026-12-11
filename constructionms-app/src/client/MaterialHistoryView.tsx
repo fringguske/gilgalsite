@@ -6,8 +6,7 @@ import {
   type BuildingHistoryBalances, type HistoryBalanceWithStock, type HistoryEntry, type HistoryLine, type HistoryRevision, type MaterialHistory,
 } from '@/ConstructionMS.Application/DTOs/Projects/MaterialHistory'
 import { dec, formatNumber } from '@/ConstructionMS.Application/Common/Money'
-import { documentsApi, materialHistoryApi, materialsApi, projectsApi, type CurrentUser } from './api'
-import { EvidenceFiles, EvidenceReferenceField } from './EvidenceReferenceField'
+import { materialHistoryApi, materialsApi, projectsApi, type CurrentUser } from './api'
 import { ScrollableTable } from './ScrollableTable'
 import {
   parseRegister, planImport, readDelimited, readSpreadsheetFile, skippedCsv, suggestStore, suggestTarget,
@@ -139,7 +138,7 @@ function BuildingHistory({ site, sites, user, tab, writer, onBusy, onTab, onBuil
         : tab === 'balances'
           ? site ? <BalancesPanel data={data} site={site} user={user} writer={writer} onReview={() => { setView('review'); setPage(1); onTab('records') }} onChanged={refresh}/>
             : <AllBalancesPanel user={user} writer={writer} revision={revision} onBuilding={onBuilding} onChanged={refresh}/>
-          : <RecordsPanel data={data} site={site} sites={sites} user={user} writer={writer} loading={loading} page={page} view={view} query={query}
+          : <RecordsPanel data={data} site={site} sites={sites} writer={writer} loading={loading} page={page} view={view} query={query}
             dates={dates} onDates={value => { setDates(value); setPage(1) }}
             onPage={setPage} onView={value => { setView(value); setPage(1) }} onQuery={setQuery}
             onSearch={() => { setSearch(query.trim()); setPage(1) }} onChanged={refresh}/>}
@@ -258,11 +257,11 @@ function movementLines(entry: HistoryEntry, projectId: number): string[] {
 }
 
 function RecordsPanel(props: {
-  data: MaterialHistory; site: Site | null; sites: Site[]; user: CurrentUser; writer: boolean; loading: boolean; page: number; view: View; query: string
+  data: MaterialHistory; site: Site | null; sites: Site[]; writer: boolean; loading: boolean; page: number; view: View; query: string
   dates: { from: string; to: string }; onDates: (dates: { from: string; to: string }) => void
   onPage: (page: number) => void; onView: (view: View) => void; onQuery: (query: string) => void; onSearch: () => void; onChanged: (notice: string) => void
 }) {
-  const { data, site, sites, user, writer, loading, page, view, query, dates } = props
+  const { data, site, sites, writer, loading, page, view, query, dates } = props
   const perspective = (entry: HistoryEntry) => site?.id ?? entry.projectId
   const [open, setOpen] = useState<HistoryEntry | null>(null)
   const [reason, setReason] = useState<{ title: string; detail: string; preset?: string; action: (reason: string) => Promise<string> } | null>(null)
@@ -348,7 +347,7 @@ function RecordsPanel(props: {
         </article>
       })}</div>
     </details>}
-    {open && <EntryDialog entry={open} site={site} sites={sites} user={user} onClose={() => setOpen(null)} onSaved={text => { setOpen(null); props.onChanged(text) }}/>}
+    {open && <EntryDialog entry={open} site={site} sites={sites} onClose={() => setOpen(null)} onSaved={text => { setOpen(null); props.onChanged(text) }}/>}
     {reason && <ReasonDialog title={reason.title} detail={reason.detail} preset={reason.preset} onClose={() => setReason(null)}
       onConfirm={async text => { const result = await reason.action(text); setReason(null); props.onChanged(result) }}/>}
   </section>
@@ -511,8 +510,8 @@ function EntryFields({ draft, onChange, sites, materials, chooseBuilding }: {
   </>
 }
 
-function EntryDialog({ entry, site, sites, user, onClose, onSaved }: {
-  entry: HistoryEntry; site: Site | null; sites: Site[]; user: CurrentUser; onClose: () => void; onSaved: (notice: string) => void
+function EntryDialog({ entry, site, sites, onClose, onSaved }: {
+  entry: HistoryEntry; site: Site | null; sites: Site[]; onClose: () => void; onSaved: (notice: string) => void
 }) {
   const editable = entry.canEdit && !entry.voidedAt
   const [draft, setDraft] = useState(() => draftFrom(entry))
@@ -549,8 +548,6 @@ function EntryDialog({ entry, site, sites, user, onClose, onSaved }: {
         {(['date', 'material', 'supplier', 'reference', 'receiptType', 'vehicle', 'person', 'notes', 'reviewNote'] as const).filter(key => entry[key])
           .map(key => <div key={key}><dt>{fieldLabels[key]}</dt><dd>{String(entry[key])}</dd></div>)}
       </dl>}
-      {!incoming && <EvidenceFiles kind="Receipt" label="Receipt files" sourceType="HistoricalMaterialEntry" sourceId={entry.id}
-        canUpload={editable && user.id === entry.recordedBy && user.role === entry.recordedRole}/>}
       <h3 className="mh-subhead">Change history</h3>
       {revisions === null ? <p role="status">Loading…</p> : revisions.length === 0 ? <p>No changes since it was entered.</p>
         : <ol className="mh-revisions">{revisions.map(item => <li key={item.id}>
@@ -693,35 +690,22 @@ function EntryForm({ site, sites, materials, onSaved, onBusy }: {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-  const [receiptRetry, setReceiptRetry] = useState<number | null>(null)
   function working(value: boolean) { setBusy(value); onBusy(value) }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = event.currentTarget
-    setError(''); setNotice(''); setReceiptRetry(null)
-    const receipt = new FormData(form).get('receipt')
+    setError(''); setNotice('')
     const { projectId: _project, ...line } = lineFromDraft(draft, null)
     const result = historyLineSchema.safeParse(line)
     if (!result.success) { setError(historyIssue(result.error.issues[0]!)); return }
-    if (receipt instanceof File && receipt.size > 4 * 1024 * 1024) { setError('Choose a receipt up to 4 MB.'); return }
     working(true)
     try {
       const target = Number(draft.projectId)
       const saved = await projectsApi.addMaterialHistory(target, [result.data as HistoryLine])
       const name = sites.find(item => item.id === target)?.name ?? 'the building'
-      const summary = saved.added ? `Record added to ${name}.` : 'An identical record already exists. Add a reference or note to record a separate one.'
-      setNotice(summary)
+      setNotice(saved.added ? `Record added to ${name}.` : 'An identical record already exists. Add a reference or note to record a separate one.')
       setDraft(empty(target)); form.reset()
       onSaved()
-      if (receipt instanceof File && receipt.size && saved.receiptEntryId !== null) {
-        try {
-          await documentsApi.uploadEvidence(receipt, 'HistoricalMaterialEntry', saved.receiptEntryId, 'Receipt')
-          setNotice(`${summary} Receipt attached.`)
-        } catch (cause) {
-          setError(`The record is saved. Receipt upload failed: ${message(cause)}`)
-          setReceiptRetry(saved.receiptEntryId)
-        }
-      }
     } catch (cause) { setError(message(cause)) }
     finally { working(false) }
   }
@@ -729,14 +713,10 @@ function EntryForm({ site, sites, materials, onSaved, onBusy }: {
     <h2>{site ? `Add a record for ${site.name}` : 'Add a record'}</h2>
     <form onSubmit={submit}><fieldset disabled={busy}>
       <EntryFields draft={draft} onChange={setDraft} sites={sites} materials={materials} chooseBuilding={site === null}/>
-      <label className="lav-field">Receipt photo or PDF (optional, up to 4 MB)
-        <input name="receipt" type="file" accept="image/jpeg,image/png,image/webp,application/pdf"/></label>
       <button type="submit" className="lav-button primary">{busy ? 'Saving…' : 'Save record'}</button>
     </fieldset></form>
     {notice && <p role="status" className="mh-notice">{notice}</p>}
     {error && <p role="alert" className="mh-error">{error}</p>}
-    {receiptRetry && <EvidenceReferenceField label="Attach the receipt to the saved record" value="" onChange={() => undefined}
-      sourceType="HistoricalMaterialEntry" sourceId={receiptRetry} evidenceKind="Receipt" showReferenceInput={false}/>}
   </section>
 }
 

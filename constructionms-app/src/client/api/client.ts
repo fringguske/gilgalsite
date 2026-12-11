@@ -109,7 +109,6 @@ import type {
   CreateOpeningPositionRequest,
   CreateOperationalPeriodRequest,
   CustodyCloseout,
-  EvidenceDocument,
   MaterialReturn,
   MaterialIssueDisputeResolution,
   MyTasksResponse,
@@ -330,73 +329,6 @@ async function sendRequest<T>(
   }
 
   return body.data as T
-}
-
-function requestFormData<T>(
-  path: string,
-  formData: FormData,
-  signal?: AbortSignal,
-): Promise<T> {
-  return sendChange(path, changeKey('POST', buildUrl(path), formData), () => sendFormData<T>(path, formData, signal))
-}
-
-async function sendFormData<T>(
-  path: string,
-  formData: FormData,
-  signal?: AbortSignal,
-): Promise<T> {
-  let response: Response
-  try {
-    response = await fetch(buildUrl(path), {
-      method: 'POST',
-      credentials: 'include',
-      headers: new Headers({ Accept: 'application/json' }),
-      body: formData,
-      signal,
-    })
-  } catch (error) {
-    if (error instanceof DOMException && error.name === 'AbortError') throw error
-    throw new ApiError('The server could not be reached. Check your connection and try again.', 0)
-  }
-
-  const body = await readResponseBody(response)
-  notifyAuthenticationExpired(response)
-  if (!response.ok) {
-    throw new ApiError(
-      getErrorMessage(response, body),
-      response.status,
-      body,
-      getValidationErrors(body),
-    )
-  }
-  if (!isApiEnvelope(body) || !body.success) {
-    throw new ApiError(
-      isApiEnvelope(body) ? body.error || 'The upload could not be completed.' : 'The server returned an unexpected response.',
-      response.status,
-      body,
-    )
-  }
-  return body.data as T
-}
-
-async function requestFile(path: string, signal?: AbortSignal): Promise<Blob> {
-  let response: Response
-  try {
-    response = await fetch(buildUrl(path), {
-      credentials: 'include',
-      headers: new Headers({ Accept: 'application/pdf,image/jpeg,image/png,image/webp' }),
-      signal,
-    })
-  } catch (error) {
-    if (error instanceof DOMException && error.name === 'AbortError') throw error
-    throw new ApiError('The server could not be reached. Check your connection and try again.', 0)
-  }
-  if (!response.ok) {
-    notifyAuthenticationExpired(response)
-    const body = await readResponseBody(response)
-    throw new ApiError(getErrorMessage(response, body), response.status, body, getValidationErrors(body))
-  }
-  return response.blob()
 }
 
 function requestWithoutResponse(
@@ -1089,27 +1021,6 @@ export const pettyCashApi = {
     request<PettyCashRequest>(`/finance/petty-cash/${id}/reconciliation`, { method: 'POST', body, signal }),
   reviewReconciliation: (id: number, body: { approve: boolean; notes: string }, signal?: AbortSignal) =>
     request<PettyCashRequest>(`/finance/petty-cash/${id}/reconciliation-decision`, { method: 'POST', body, signal }),
-}
-
-export const documentsApi = {
-  uploadEvidence: (
-    file: File,
-    sourceType: string,
-    sourceId: number,
-    evidenceKind: string,
-    signal?: AbortSignal,
-  ) => {
-    const formData = new FormData()
-    formData.append('file', file)
-    formData.append('sourceType', sourceType)
-    formData.append('sourceId', String(sourceId))
-    formData.append('evidenceKind', evidenceKind)
-    return requestFormData<EvidenceDocument>('/evidence', formData, signal)
-  },
-  forSource: (sourceType: string, sourceId: number, signal?: AbortSignal) =>
-    request<EvidenceDocument[]>(`/evidence/source/${encodeURIComponent(sourceType)}/${sourceId}`, { signal }),
-  content: (documentId: string, signal?: AbortSignal) =>
-    requestFile(`/evidence/${encodeURIComponent(documentId)}/content`, signal),
 }
 
 export interface PushSubscriptionJson {

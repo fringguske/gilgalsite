@@ -3,7 +3,6 @@ import { Link, useSearchParams } from 'react-router'
 import {
   financeApi, projectsApi, tasksApi, type CurrentUser, type MyTasksResponse, type Project, type ProjectSummary,
 } from './api'
-import { EvidenceFiles } from './EvidenceReferenceField'
 import { BudgetHistory, BudgetRevisionDialog, ProjectBudgetView } from './ProjectBudget'
 import { BudgetAreaForm, ProgressVerificationForm, ProjectAmount, ProjectDetailsForm, projectError } from './ProjectForms'
 import './live-api.css'
@@ -304,11 +303,10 @@ function ProjectRecords({ project, currentUser, summary, loading, historyPath }:
       <li><Link to={`/material-history?projectId=${id}&tab=records`}>Historical records <span aria-hidden="true">→</span></Link></li>
       <li><Link to={historyPath}>Budget revision history <span aria-hidden="true">→</span></Link></li>
     </ul>}
-    {latest && <div className="project-record-evidence">
+    {latest?.evidenceReference && <div className="project-record-evidence">
       <h4>Progress evidence</h4>
-      {latest.evidenceReference && <p className="project-note">{latest.evidenceReference}</p>}
-      <EvidenceFiles sourceType="ProjectProgressVerification" sourceId={latest.id} kind="Photo" label="Evidence files" canUpload={role === 'Engineer' && latest.verifiedByUserId === currentUser.id}/>
+      <p className="project-note">{latest.evidenceReference}</p>
     </div>}
-    {!financials && !latest && <p className="project-muted">{loading ? 'Loading progress records…' : summary ? 'No progress evidence recorded.' : 'Progress evidence unavailable.'}</p>}
+    {!financials && !latest?.evidenceReference && <p className="project-muted">{loading ? 'Loading progress records…' : summary ? 'No progress evidence recorded.' : 'Progress evidence unavailable.'}</p>}
   </section>
 }

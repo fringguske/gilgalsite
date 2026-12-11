@@ -21,8 +21,6 @@
 .fuel-flag-callout { margin: 0; padding: .6rem .75rem; border-left: 3px solid #b85f34; background: #fbf4ec; color: #5d3418; font-size: .84rem; }
 .fuel-receipts tr.fuel-flagged > * { background: #fffaf4; }
 .fuel-flag { display: block; width: fit-content; margin-top: .3rem; padding: .1rem .4rem; border: 1px solid #e3b98f; color: #8a4b22; font-size: .72rem; font-weight: 700; }
-.fuel-receipts .record-evidence { margin-top: .35rem; }
-.fuel-receipts .record-evidence .lav-button { min-height: 30px; padding: 0 .6rem; font-size: .76rem; }
 
 .fuel-form-wrap { display: grid; gap: .6rem; }
 /* A hint under one input must not push the other inputs in its row down. */

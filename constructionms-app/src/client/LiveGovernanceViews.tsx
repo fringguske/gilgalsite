@@ -20,7 +20,7 @@ import {
   type OperationalPeriod,
   type OperationalPeriodScope,
 } from './api'
-import { EvidenceFiles, EvidenceReferenceField } from './EvidenceReferenceField'
+import { EvidenceReferenceField } from './EvidenceReferenceField'
 import { HistoricalOpeningStockForm } from './HistoricalOpeningStockForm'
 import { ScrollableTable } from './ScrollableTable'
 import { periodStatusText, statusText } from './statusLabels'
@@ -108,10 +108,6 @@ function taskDetail(task: MyTask) {
     return task.detail.split(' · ')[0]
   }
   return task.detail
-}
-
-function RecordEvidence({ sourceType, sourceId, canUpload, kind = 'Other' }: { sourceType: string; sourceId: number; canUpload: boolean; kind?: string }) {
-  return <EvidenceFiles sourceType={sourceType} sourceId={sourceId} canUpload={canUpload} kind={kind}/>
 }
 
 export function MyTasksView({ currentUser }: { currentUser: CurrentUser }) {
@@ -302,8 +298,6 @@ export function OpeningPositionsView({ currentUser }: { currentUser: CurrentUser
           const inventory = item.positionType === 'Inventory'
           const pending = item.status === 'AwaitingApproval' || item.status === 'AwaitingVerification'
           const canDecide = pending && currentUser.role === (inventory ? 'Administrator' : 'CEO')
-          const ownsRecord = item.submittedByName === currentUser.fullName
-            && currentUser.role === (inventory ? 'Storekeeper' : 'Finance Officer')
           const showMaterialTable = item.inventoryLines.length > 1
           const showUnitCost = item.inventoryLines.some(line => line.unitCost !== null)
           const totalValue = inventory
@@ -347,7 +341,6 @@ export function OpeningPositionsView({ currentUser }: { currentUser: CurrentUser
               <div><dt>Verified by</dt><dd>{item.verifiedByName ?? (inventory ? 'Waiting' : 'Not required')}</dd></div>
               <div><dt>Value</dt><dd>{inventory && !totalValue ? 'Not valued' : money(totalValue)}</dd></div>
             </dl>
-            <RecordEvidence sourceType="OpeningPositionBatch" sourceId={item.id} canUpload={ownsRecord}/>
             {item.notes && <p className="record-reference">{item.notes}</p>}
             {item.decisionNotes && <p className="record-reference">Decision: {item.decisionNotes}</p>}
             <footer>
@@ -408,7 +401,7 @@ export function HandoverDifferencesView({ currentUser }: { currentUser: CurrentU
   return <div className="lav-view governance-view ceo-readable">
     <header className="lav-page-head"><div><span className="lav-kicker">Material handovers</span><h1>Handover differences</h1></div><span className="lav-count-chip">{disputed.length} waiting</span></header>
     {error && !resolving && <Notice tone="error">{error}</Notice>}{notice && <Notice tone="success">{notice}</Notice>}
-    {latestResolution && <section className="lav-panel governance-evidence-result"><div><strong>{latestResolution.materialName}</strong><span>{number(latestResolution.returnedToStoreQuantity)} {latestResolution.unit} returned to store · resolved by {latestResolution.resolvedByName}</span></div><RecordEvidence sourceType="MaterialIssueDisputeResolution" sourceId={latestResolution.id} kind="Photo" canUpload={canResolve && latestResolution.resolvedByName === currentUser.fullName}/></section>}
+    {latestResolution && <section className="lav-panel governance-evidence-result"><div><strong>{latestResolution.materialName}</strong><span>{number(latestResolution.returnedToStoreQuantity)} {latestResolution.unit} returned to store · resolved by {latestResolution.resolvedByName}</span></div></section>}
     {loading ? <Loading label="Loading handovers…"/> : <section className="custody-close-register"><header><h2>Waiting for the CEO</h2><span>{disputed.length}</span></header>{disputed.length ? disputed.map(issue => { const difference = issue.quantityIssued - (issue.confirmedQuantity ?? issue.quantityIssued); return <article key={issue.id}><div><span>{issue.projectName}</span><strong>{issue.materialName}</strong><small>{issue.issuedToName} · {dateTime(issue.issuedAt)}</small></div><dl><div><dt>Issued</dt><dd>{number(issue.quantityIssued)}</dd></div><div><dt>Received</dt><dd>{number(issue.confirmedQuantity ?? 0)}</dd></div><div><dt>Difference</dt><dd>{number(difference)} {issue.materialUnit}</dd></div><div><dt>Contractor&apos;s note</dt><dd>{issue.confirmationNotes || 'None'}</dd></div></dl><div className="custody-close-action">{canResolve ? <button className="lav-button primary" onClick={() => { setResolving(issue); setNotes(''); setEvidenceReference(''); setError(null) }}>Resolve difference</button> : <span>Waiting for the CEO</span>}</div></article> }) : <Empty title="No handover differences" detail="When the Contractor receives less than was issued, it appears here for the CEO."/>}</section>}
     {resolving && <div className="governance-dialog-wrap"><button className="governance-dialog-backdrop" aria-label="Close form" onClick={() => setResolving(null)}/><form className="lav-panel governance-dialog" role="dialog" aria-modal="true" aria-labelledby="handover-difference-title" onSubmit={event => void resolve(event)}><header><h2 id="handover-difference-title">Resolve handover difference</h2><button type="button" aria-label="Close" onClick={() => setResolving(null)}>×</button></header>{error && <Notice tone="error">{error}</Notice>}<p className="record-reference">{resolving.materialName}: the missing {number(resolving.quantityIssued - (resolving.confirmedQuantity ?? resolving.quantityIssued))} {resolving.materialUnit} go back to store stock and the handover is confirmed.</p><label><span>Notes</span><textarea required minLength={3} rows={3} value={notes} onChange={event => setNotes(event.currentTarget.value)}/></label><EvidenceReferenceField label="Evidence reference" value={evidenceReference} onChange={setEvidenceReference}/><footer><button type="button" className="lav-button secondary" onClick={() => setResolving(null)}>Cancel</button><button className="lav-button primary" disabled={busy || notes.trim().length < 3}>{busy ? 'Saving…' : 'Confirm'}</button></footer></form></div>}
   </div>
@@ -508,7 +501,6 @@ export function PeriodClosingView({ currentUser }: { currentUser: CurrentUser })
   return <div className="lav-view governance-view ceo-readable">
     <header className="lav-page-head"><div><h1>Period closing and corrections</h1></div>{canCreatePeriod ? <button type="button" className="lav-button secondary" onClick={() => setCreateOpen(value => !value)}>{createOpen ? 'Close form' : 'Open period'}</button> : <span className="lav-count-chip">{periods.filter(item => item.status !== 'Closed').length} open</span>}</header>
     {error && <Notice tone="error">{error}</Notice>}{notice && <Notice tone="success">{notice}</Notice>}
-    {corrections.length > 0 && <details className="record-evidence-register"><summary>Correction evidence</summary><div>{corrections.map(item => <article key={item.id}><strong>{item.correctionNumber} · {item.materialName ?? item.cashAccountName}</strong><RecordEvidence sourceType="ControlledCorrection" sourceId={item.id} canUpload={item.submittedByName === currentUser.fullName && ((item.correctionType === 'Inventory' && currentUser.role === 'Storekeeper') || (item.correctionType === 'Finance' && currentUser.role === 'Finance Officer'))}/></article>)}</div></details>}
     {canCreatePeriod && createOpen && <form className="lav-panel governance-form compact" onSubmit={event => void create(event)}><h2>Open {scope.toLowerCase()} period</h2><div className="governance-fields three"><label><span>Project</span><select required value={form.projectId} onChange={event => setForm({ ...form, projectId: event.currentTarget.value })}><option value="">Choose project</option>{currentUser.projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label><label><span>Period name</span><input required minLength={2} maxLength={100} value={form.name} onChange={event => setForm({ ...form, name: event.currentTarget.value })}/></label><label><span>Scope</span><input disabled value={scope}/></label><label><span>From</span><input required type="date" max={form.endDate} value={form.startDate} onChange={event => setForm({ ...form, startDate: event.currentTarget.value })}/></label><label><span>To</span><input required type="date" min={form.startDate} value={form.endDate} onChange={event => setForm({ ...form, endDate: event.currentTarget.value })}/></label></div><button className="lav-button primary" disabled={busy}>Open period</button></form>}
     {periodsLoadError && <Notice tone="error">Periods could not be loaded: {periodsLoadError}</Notice>}
     {periodsLoading ? <Loading label="Loading periods…"/> : periods.length ? <section className="period-register">{periods.map(period => { const periodCorrections = corrections.filter(item => item.operationalPeriodId === period.id); const ownsScope = (currentUser.role === 'CEO' && period.scope === 'Inventory') || (currentUser.role === 'Finance Officer' && period.scope === 'Finance'); return <article className="lav-panel" key={period.id}><header><div><span>{period.projectName} · {period.scope}</span><h2>{period.name}</h2><small>{date(period.startDate)} to {date(period.endDate)} · {period.periodNumber}</small></div><b className={`governance-status ${period.status.toLowerCase()}`}>{periodStatusText(period.status, period.scope)}</b></header><div className="period-facts"><span>Created by<strong>{period.createdByName}</strong></span><span>Latest event<strong>{period.latestEventType ? words(period.latestEventType) : 'Opened'}</strong></span><span>Corrections<strong>{correctionsLoading || correctionsLoadError ? 'Unavailable' : periodCorrections.length}</strong></span></div><footer>{ownsScope && (period.status === 'Open' || period.status === 'Returned') && <button className="lav-button primary" onClick={() => { setAction({ kind: 'submit', item: period }); setActionNotes('') }}>Submit close</button>}{currentUser.role === 'CEO' && period.status === 'AwaitingClose' && <><button className="lav-button secondary" onClick={() => { setAction({ kind: 'decision', item: period, approve: false }); setActionNotes('') }}>Return</button><button className="lav-button primary" onClick={() => { setAction({ kind: 'decision', item: period, approve: true }); setActionNotes('') }}>Close period</button></>}{canCreateCorrection && period.scope === scope && period.status === 'Closed' && <button className="lav-button secondary" onClick={() => setCorrectionPeriodId(period.id)}>Request correction</button>}</footer></article> })}</section> : periodsLoadError ? null : <Empty title="No period recorded"/>}

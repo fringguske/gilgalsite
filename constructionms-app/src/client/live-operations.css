@@ -213,10 +213,6 @@
   color: #576672;
 }
 
-.ops-receipt-table .record-evidence {
-  margin-top: .35rem;
-}
-
 .ops-receipt-table time,
 .ops-receipt-table .ops-receipt-amount {
   white-space: nowrap;

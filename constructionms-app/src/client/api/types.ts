@@ -1152,22 +1152,6 @@ export interface MyTasksResponse {
   items: MyTask[]
 }
 
-export interface EvidenceDocument {
-  id: string
-  projectId: number
-  projectName: string
-  sourceType: string
-  sourceId: number
-  evidenceKind: string
-  originalFileName: string
-  contentType: string
-  sizeBytes: number
-  sha256Hash: string
-  uploadedByUserId: number
-  uploadedByName: string
-  uploadedAt: IsoDateTime
-}
-
 export type OpeningPositionType = 'Inventory' | 'Cash'
 export type OpeningPositionStatus = 'AwaitingVerification' | 'AwaitingApproval' | 'Approved' | 'Rejected'
 

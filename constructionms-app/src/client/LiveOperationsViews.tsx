@@ -46,7 +46,6 @@ import './live-operations.css'
 import { AvailableProjectMaterials } from './AvailableProjectMaterials'
 import { CeoMaterialsInventory } from './CeoMaterialsInventory'
 import { HistoryStockSummary } from './HistoryStockSummary'
-import { EvidenceFiles } from './EvidenceReferenceField'
 import { PaperworkLink } from './PurchasePaperworkView'
 import { BudgetsFunding } from './BudgetsFunding'
 import { ScrollableTable } from './ScrollableTable'
@@ -247,7 +246,7 @@ function InventoryRecords({ currentUser }: { currentUser: CurrentUser }) {
       : role === 'Finance Officer'
           ? 'Delivery records'
           : role === 'Auditor'
-            ? inventorySection === 'stock' ? 'Current stock' : inventorySection === 'movements' ? 'Material movements' : 'Material evidence'
+            ? inventorySection === 'stock' ? 'Current stock' : inventorySection === 'movements' ? 'Material movements' : 'Deliveries and usage'
             : null
   return <div className="lav-view ops-view">
     {pageHeading && <header className="lav-page-head"><div><h1>{pageHeading}</h1></div></header>}
@@ -255,7 +254,7 @@ function InventoryRecords({ currentUser }: { currentUser: CurrentUser }) {
     {role === 'Auditor' && <nav className="ops-action-nav auditor-inventory-nav" aria-label="Auditor material record sections">
       <button type="button" className={inventorySection === 'stock' ? 'active' : ''} aria-current={inventorySection === 'stock' ? 'page' : undefined} onClick={() => setSearchParams({}, { replace: true })}>Current stock</button>
       <button type="button" className={inventorySection === 'movements' ? 'active' : ''} aria-current={inventorySection === 'movements' ? 'page' : undefined} onClick={() => setSearchParams({ section: 'movements' }, { replace: true })}>Movements</button>
-      <button type="button" className={inventorySection === 'evidence' ? 'active' : ''} aria-current={inventorySection === 'evidence' ? 'page' : undefined} onClick={() => setSearchParams({ section: 'evidence' }, { replace: true })}>Evidence</button>
+      <button type="button" className={inventorySection === 'evidence' ? 'active' : ''} aria-current={inventorySection === 'evidence' ? 'page' : undefined} onClick={() => setSearchParams({ section: 'evidence' }, { replace: true })}>Deliveries &amp; usage</button>
     </nav>}
     {role === 'Storekeeper' && inventorySection === 'work' && <StorekeeperActions key={searchParams.get('orderId') ?? ''} currentUser={currentUser} projectSummaries={projectSummaries} orders={orders} receipts={receipts} requisitions={requisitions} balances={balances} ledger={ledger} materials={materials} issues={issues} transfers={transfers} counts={counts} onChanged={changed}/>}
     {role === 'Contractor' && <AvailableProjectMaterials projects={currentUser.projects} balances={balances}/>}
@@ -295,7 +294,7 @@ function InventoryEvidenceRegister({ currentUser, receipts, issues, expanded = f
   const usageRecords = currentUser.role === 'Finance Officer' ? [] : issues.flatMap(issue => issue.usage.map(usage => ({ issue, usage })))
   if (!receipts.length && !usageRecords.length) return null
   return <details className="record-evidence-register lav-panel" open={expanded || currentUser.role === 'Finance Officer'}>
-    <summary>{currentUser.role === 'Finance Officer' ? 'Received deliveries' : 'Evidence files'} <span>{receipts.length + usageRecords.length} records</span></summary>
+    <summary>{currentUser.role === 'Finance Officer' ? 'Received deliveries' : 'Deliveries and usage'} <span>{receipts.length + usageRecords.length} records</span></summary>
     <div className="record-evidence-list">
       {receipts.map(receipt => <article key={`receipt-${receipt.id}`}>
         <div><strong>{receipt.materialName} · {receipt.receiptNumber}</strong><small>{receipt.projectName} · received {when(receipt.receivedAt)} by {receipt.receivedByName}</small>
@@ -303,11 +302,9 @@ function InventoryEvidenceRegister({ currentUser, receipts, issues, expanded = f
           {expanded && receipt.acceptedTonnes === null && <small>{receipt.acceptedQuantity} {receipt.materialUnit} accepted · {receipt.supplierName}</small>}
           <PaperworkLink requisitionId={receipt.requisitionId} kind="delivery" id={receipt.id}/>
         </div>
-        <EvidenceFiles sourceType="GoodsReceipt" sourceId={receipt.id} kind="DeliveryNote" label="Delivery files" canUpload={currentUser.role === 'Storekeeper' && receipt.receivedByName === currentUser.fullName}/>
       </article>)}
       {usageRecords.map(({ issue, usage }) => <article key={`usage-${usage.id}`}>
         <div><strong>{usage.usageType}: {usage.quantity} {issue.materialUnit} of {issue.materialName}</strong><small>{issue.projectName} · recorded {when(usage.recordedAt)} by {usage.recordedByName}</small></div>
-        <EvidenceFiles sourceType="MaterialUsageRecord" sourceId={usage.id} kind="Photo" label="Usage files" canUpload={currentUser.role === 'Foreman' && usage.recordedByName === currentUser.fullName}/>
       </article>)}
     </div>
   </details>
@@ -412,9 +409,8 @@ export function LiveTechnicalAcceptanceView({ currentUser }: { currentUser: Curr
           <span><small>Condition</small><strong>{item.condition}</strong><em>Delivery note {item.deliveryNoteReference}</em></span>
         </div>
         <PaperworkLink requisitionId={item.requisitionId} kind="delivery" id={item.goodsReceiptId}/>
-        <EvidenceFiles sourceType="GoodsReceipt" sourceId={item.goodsReceiptId} kind="DeliveryNote" label="Delivery files" canUpload={false}/>
         {item.outcome
-          ? <footer><div className="technical-review-result"><span>Reviewed by <b>{item.reviewedByName}</b>{item.reviewedAt ? ` · ${when(item.reviewedAt)}` : ''}</span>{item.notes && <p>{item.notes}</p>}{item.technicalAcceptanceId && <EvidenceFiles sourceType="GoodsReceiptTechnicalAcceptance" sourceId={item.technicalAcceptanceId} kind="Inspection" label="Inspection files" canUpload={item.reviewedByUserId === currentUser.id}/>}</div>{item.outcome === 'Rejected' && <button type="button" className="lav-button secondary" onClick={() => openReview(item)}>Review again</button>}</footer>
+          ? <footer><div className="technical-review-result"><span>Reviewed by <b>{item.reviewedByName}</b>{item.reviewedAt ? ` · ${when(item.reviewedAt)}` : ''}</span>{item.notes && <p>{item.notes}</p>}</div>{item.outcome === 'Rejected' && <button type="button" className="lav-button secondary" onClick={() => openReview(item)}>Review again</button>}</footer>
           : <footer><span>Confirm the material and specification.</span><button type="button" className="lav-button primary" onClick={() => openReview(item)}>Review delivery</button></footer>}
       </article>)}</div> : <Empty>{activeList === 'pending' ? 'No delivery needs an Engineer decision.' : 'No delivery has been reviewed.'}</Empty>}
     </section>}
@@ -540,7 +536,7 @@ function StorekeeperActions({ currentUser, projectSummaries, orders, receipts, r
       <div className="ops-fields three"><label><span>{tripsOrder ? 'Trips delivered' : 'Delivered'}</span><input type="number" min={tripsOrder ? '1' : '0.001'} step={tripsOrder ? '1' : '0.001'} required value={receiving.delivered} onChange={e => setReceiving({ ...receiving, delivered: e.target.value, accepted: receiving.accepted === '' || receiving.accepted === receiving.delivered ? e.target.value : receiving.accepted })}/></label><label><span>{tripsOrder ? 'Good trips accepted' : 'How many good ones arrived?'}</span><input type="number" min="0" max={receiving.delivered || undefined} step={tripsOrder ? '1' : '0.001'} required value={receiving.accepted} onChange={e => setReceiving({ ...receiving, accepted: e.target.value })}/></label>{tripsOrder
         ? <label><span>Tonnes on the delivery notes</span><input type="number" min="0.001" step="0.001" inputMode="decimal" required={receivingAccepted > 0} disabled={receiving.accepted !== '' && receivingAccepted === 0} placeholder="e.g. 34.2" value={receiving.tonnes} onChange={e => setReceiving({ ...receiving, tonnes: e.target.value })}/><small className="ops-field-hint">Add up the weighing notes of the good trips. This goes into stock.</small></label>
         : <label><span>Unit</span><select disabled value={selectedOrderLine?.materialUnit ?? ''}><option>{selectedOrderLine?.materialUnit || 'Choose order'}</option></select></label>}</div>
-      <label><span>Evidence reference (optional)</span><input placeholder="Photo/file reference" value={receiving.evidence} onChange={e => setReceiving({ ...receiving, evidence: e.target.value })}/></label>
+      <label><span>Evidence reference (optional)</span><input placeholder="Delivery note number" value={receiving.evidence} onChange={e => setReceiving({ ...receiving, evidence: e.target.value })}/></label>
       <button className="lav-button primary" disabled={busy}>Save delivery</button>
     </form>}
     {activeAction === 'issue' && <DirectIssueForm projects={currentUser.projects} balances={balances} ledger={ledger} busy={busy} onSubmit={submit}/>}
@@ -665,7 +661,7 @@ const paymentDate = new Intl.DateTimeFormat('en-KE', {
 })
 
 /** Supplier payments made through Gilgal Site, newest first, in the same columns as the captured receipts below. */
-function PaymentsMade({ payments, currentUser }: { payments: Payment[]; currentUser: CurrentUser }) {
+function PaymentsMade({ payments }: { payments: Payment[] }) {
   return <section className="ops-payment-register" aria-label="Paid in Gilgal Site">
     <h3>Paid in Gilgal Site <span className="ops-register-count">({payments.length})</span></h3>
     {payments.length ? <ScrollableTable className="ops-payment-table" label="Payments made in Gilgal Site">
@@ -677,7 +673,6 @@ function PaymentsMade({ payments, currentUser }: { payments: Payment[]; currentU
           <th scope="col">Quantity</th>
           <th scope="col">Supplier</th>
           <th scope="col" className="ops-receipt-amount">Paid</th>
-          <th scope="col">Files</th>
         </tr></thead>
         <tbody>{payments.map(payment => <tr key={payment.id}>
           <td><time dateTime={payment.paidAt}>{paymentDate.format(new Date(payment.paidAt))}</time></td>
@@ -696,7 +691,6 @@ function PaymentsMade({ payments, currentUser }: { payments: Payment[]; currentU
             {payment.mpesaPaidTo && <small>{payment.mpesaPaidTo}</small>}
             {payment.transactionCost > 0 && <small>+ KES {formatNumber(payment.transactionCost)} M-Pesa charge</small>}
           </td>
-          <td><EvidenceFiles sourceType="Payment" sourceId={payment.id} kind="PaymentProof" label="Files" canUpload={currentUser.role === 'Finance Officer' && payment.paidByName === currentUser.fullName}/></td>
         </tr>)}</tbody>
       </table>
     </ScrollableTable> : <p className="ops-payment-empty">No supplier has been paid through Gilgal Site yet.</p>}
@@ -792,8 +786,6 @@ function CapturedReceipts({ projects }: { projects: CurrentUser['projects'] }) {
                 <td>
                   <strong>{receipt.reference || '—'}</strong>
                   {receipt.receiptType && <small>{receipt.receiptType}</small>}
-                  {receipt.hasReceiptFile && <EvidenceFiles sourceType="HistoricalMaterialEntry" sourceId={receipt.id}
-                    kind="Receipt" label="Receipt files" canUpload={false}/>}
                 </td>
                 <td>{receipt.material || '—'}<small>{receipt.projectName}</small></td>
                 <td>{quantity === null ? '—' : <>
@@ -822,7 +814,6 @@ export function LiveFinanceView({ currentUser }: { currentUser: CurrentUser }) {
   const [payments, setPayments] = useState<Payment[]>([])
   const [orders, setOrders] = useState<PurchaseOrder[]>([])
   const [receipts, setReceipts] = useState<GoodsReceipt[]>([])
-  const [technicalAcceptances, setTechnicalAcceptances] = useState<TechnicalAcceptanceWorkItem[]>([])
   const [cashBookRequest, setCashBookRequest] = useState<{ role: CurrentUser['role']; refresh: number; data: CashBook | null; error: string | null } | null>(null)
   const [loadedRequest, setLoadedRequest] = useState<{ role: CurrentUser['role']; refresh: number; section: FinanceDeskSection | 'all'; overdueOnly: boolean } | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -866,15 +857,7 @@ export function LiveFinanceView({ currentUser }: { currentUser: CurrentUser }) {
         if (financeSection === 'invoices') {
           const invoiceItems = await everyPage<SupplierInvoice>(page => financeApi.invoices(controller.signal, { page, pageSize: 100 }))
           setInvoices(invoiceItems)
-          try {
-            const acceptanceItems = await everyPage<TechnicalAcceptanceWorkItem>(page => inventoryApi.technicalAcceptances({ page, pageSize: 100 }, controller.signal))
-            setTechnicalAcceptances(acceptanceItems)
-            return null
-          } catch (error) {
-            if (error instanceof DOMException && error.name === 'AbortError') throw error
-            setTechnicalAcceptances([])
-            return 'Technical inspection details are unavailable.'
-          }
+          return null
         }
         if (financeSection === 'authorized') {
           setAuthorizations(await everyPage<PaymentAuthorization>(page => financeApi.authorizations(true, controller.signal, { page, pageSize: 100, overdueOnly })))
@@ -891,14 +874,7 @@ export function LiveFinanceView({ currentUser }: { currentUser: CurrentUser }) {
           // The Finance Officer records invoices too, against orders the store has received.
           setOrders(await everyPage<PurchaseOrder>(page => purchaseOrdersApi.list({ page, pageSize: 100, status: 'Issued' }, controller.signal)))
           setReceipts(await everyPage<GoodsReceipt>(page => inventoryApi.receipts(controller.signal, { page, pageSize: 100 })))
-          try {
-            setTechnicalAcceptances(await everyPage<TechnicalAcceptanceWorkItem>(page => inventoryApi.technicalAcceptances({ page, pageSize: 100 }, controller.signal)))
-            return null
-          } catch (error) {
-            if (error instanceof DOMException && error.name === 'AbortError') throw error
-            setTechnicalAcceptances([])
-            return 'Technical inspection details are unavailable.'
-          }
+          return null
         }
         if (financeSection === 'authorized') {
           setAuthorizations(await everyPage<PaymentAuthorization>(page => financeApi.authorizations(true, controller.signal, { page, pageSize: 100 })))
@@ -911,14 +887,7 @@ export function LiveFinanceView({ currentUser }: { currentUser: CurrentUser }) {
       if (role === 'Auditor') {
         if (financeSection === 'invoices') {
           setInvoices(await everyPage<SupplierInvoice>(page => financeApi.invoices(controller.signal, { page, pageSize: 100 })))
-          try {
-            setTechnicalAcceptances(await everyPage<TechnicalAcceptanceWorkItem>(page => inventoryApi.technicalAcceptances({ page, pageSize: 100 }, controller.signal)))
-            return null
-          } catch (error) {
-            if (error instanceof DOMException && error.name === 'AbortError') throw error
-            setTechnicalAcceptances([])
-            return 'Technical inspection details are unavailable.'
-          }
+          return null
         }
         setPayments(await everyPage<Payment>(page => financeApi.payments(controller.signal, { page, pageSize: 100 })))
         return null
@@ -932,7 +901,6 @@ export function LiveFinanceView({ currentUser }: { currentUser: CurrentUser }) {
       setInvoices(invoiceItems)
       setAuthorizations(authorizationItems)
       setPayments(paymentItems)
-      setTechnicalAcceptances([])
       return null
     }
 
@@ -989,7 +957,6 @@ export function LiveFinanceView({ currentUser }: { currentUser: CurrentUser }) {
       ]}
       renderDetail={(invoice, controls) => <InvoiceReview
         invoice={invoice}
-        technicalAcceptances={technicalAcceptances.filter(item => item.purchaseOrderId === invoice.purchaseOrderId && item.technicalAcceptanceId !== null)}
         onRefresh={() => setRefresh(value => value + 1)}
         onDecided={(updated, message) => {
           controls.decided(message)
@@ -1000,7 +967,7 @@ export function LiveFinanceView({ currentUser }: { currentUser: CurrentUser }) {
       />}
     />}
     {invoiceId !== null && showInvoices && <button type="button" className="ops-text-action" onClick={() => setSearchParams({ section: 'invoices', view: 'all' }, { replace: true })}>Show all invoice records</button>}
-    {showInvoices && <section className="lav-panel ops-panel"><header className="lav-panel-head"><div><h2>{role === 'Finance Officer' && !showAllInvoiceRecords ? 'Invoices to match' : 'Supplier invoices'}</h2></div>{role === 'Finance Officer' && invoiceId === null ? <button type="button" className="ops-text-action" onClick={() => { if (showAllInvoiceRecords) { const next = new URLSearchParams(searchParams); next.delete('view'); setSearchParams(next, { replace: true }); setShowAllInvoices(false) } else setShowAllInvoices(true) }}>{showAllInvoiceRecords ? 'Show invoices to match' : 'View all invoices'}</button> : <strong>{invoiceRecords.length} records</strong>}</header>{invoiceRecords.length ? <div className="ops-invoice-grid">{invoiceRecords.map(invoice => <InvoiceCard key={invoice.id} invoice={invoice} technicalAcceptances={technicalAcceptances.filter(item => item.purchaseOrderId === invoice.purchaseOrderId && item.technicalAcceptanceId !== null)} currentUser={currentUser} run={run}/>)}</div> : <Empty>{role === 'CEO' ? 'No supplier invoice is recorded.' : role === 'Finance Officer' && !showAllInvoiceRecords ? 'No invoice needs matching.' : 'No supplier invoice recorded.'}</Empty>}</section>}
+    {showInvoices && <section className="lav-panel ops-panel"><header className="lav-panel-head"><div><h2>{role === 'Finance Officer' && !showAllInvoiceRecords ? 'Invoices to match' : 'Supplier invoices'}</h2></div>{role === 'Finance Officer' && invoiceId === null ? <button type="button" className="ops-text-action" onClick={() => { if (showAllInvoiceRecords) { const next = new URLSearchParams(searchParams); next.delete('view'); setSearchParams(next, { replace: true }); setShowAllInvoices(false) } else setShowAllInvoices(true) }}>{showAllInvoiceRecords ? 'Show invoices to match' : 'View all invoices'}</button> : <strong>{invoiceRecords.length} records</strong>}</header>{invoiceRecords.length ? <div className="ops-invoice-grid">{invoiceRecords.map(invoice => <InvoiceCard key={invoice.id} invoice={invoice} currentUser={currentUser} run={run}/>)}</div> : <Empty>{role === 'CEO' ? 'No supplier invoice is recorded.' : role === 'Finance Officer' && !showAllInvoiceRecords ? 'No invoice needs matching.' : 'No supplier invoice recorded.'}</Empty>}</section>}
     {financeSection === 'summary' && cashBookLoading && <section className="lav-panel ops-panel"><Loading>Loading project budgets…</Loading></section>}
     {financeSection === 'summary' && cashBookError && <section className="lav-panel ops-panel"><Notice tone="error">{cashBookError} <button type="button" onClick={() => setRefresh(value => value + 1)}>Try again</button></Notice></section>}
     {financeSection === 'summary' && cashBook && <BudgetsFunding cashBook={cashBook} currentUser={currentUser} projectId={budgetProjectId} shortfallsOnly={shortfallsOnly}/>}
@@ -1009,7 +976,7 @@ export function LiveFinanceView({ currentUser }: { currentUser: CurrentUser }) {
       <header className="lav-panel-head"><h2>Executed payments</h2>
         {paymentId !== null && <button className="ops-text-action" type="button" onClick={() => setSearchParams({ section: 'executed' }, { replace: true })}>Show all payments</button>}
       </header>
-      <PaymentsMade payments={visiblePayments} currentUser={currentUser}/>
+      <PaymentsMade payments={visiblePayments}/>
       {paymentId === null && <CapturedReceipts key={`${currentUser.id}-${role}`} projects={currentUser.projects}/>}
     </section>}
     </>}
@@ -1058,7 +1025,7 @@ function InvoiceCapture({ orders, receipts, invoices, preferredOrderId, onRun }:
     <label><span>Invoice amount</span><input type="number" min="0.01" step="0.01" required value={form.amount} onChange={e => setForm({ ...form, amount: e.target.value })}/>{perTonne && <small className="ops-field-hint">Tonnes × price per tonne</small>}</label><label><span>Document reference</span><input value={form.document} onChange={e => setForm({ ...form, document: e.target.value })}/></label></div><button className="lav-button primary">Record invoice</button></form>
 }
 
-function InvoiceCard({ invoice, technicalAcceptances, currentUser, run }: { invoice: SupplierInvoice; technicalAcceptances: TechnicalAcceptanceWorkItem[]; currentUser: CurrentUser; run: (action: () => Promise<unknown>, text: string) => Promise<boolean> }) {
+function InvoiceCard({ invoice, currentUser, run }: { invoice: SupplierInvoice; currentUser: CurrentUser; run: (action: () => Promise<unknown>, text: string) => Promise<boolean> }) {
   const role = currentUser.role
   const technicalStatus = invoice.requiresTechnicalAcceptance && invoice.technicalAcceptanceStatus === 'Rejected' ? 'Rejected' : 'NotRequired'
   const action = () => {
@@ -1080,9 +1047,7 @@ function InvoiceCard({ invoice, technicalAcceptances, currentUser, run }: { invo
     {invoice.tonnes !== null && <p className="invoice-tonnes">{invoiceTonnesText(invoice)}{tonnesComparison(invoice) && <b> · {tonnesComparison(invoice)}</b>}</p>}
     {technicalState}
     <PaperworkLink requisitionId={invoice.requisitionId} kind="invoice" id={invoice.id}/>
-    {technicalAcceptances.length > 0 && <div className="invoice-acceptance-files">{technicalAcceptances.map(item => item.technicalAcceptanceId && <EvidenceFiles key={item.technicalAcceptanceId} sourceType="GoodsReceiptTechnicalAcceptance" sourceId={item.technicalAcceptanceId} kind="Inspection" label={`Inspection files · ${item.receiptNumber}`} canUpload={false}/>)}</div>}
     {invoice.reviewedAt && <div className="ops-match"><span className={invoice.quantityMatches ? 'pass' : 'fail'}>Quantity {invoice.quantityMatches ? 'matches' : 'differs'}</span><span className={invoice.priceMatches ? 'pass' : 'fail'}>Price {invoice.priceMatches ? 'matches' : 'differs'}</span><span className={invoice.amountMatches ? 'pass' : 'fail'}>Total {invoice.amountMatches ? 'matches' : 'differs'}</span></div>}
-    <EvidenceFiles sourceType="SupplierInvoice" sourceId={invoice.id} kind="Invoice" label="Invoice files" canUpload={role === 'Finance Officer' && invoice.capturedByName === currentUser.fullName}/>
     <footer><small>Captured by {invoice.capturedByName} · {when(invoice.capturedAt)}</small>{action()}</footer>
   </article>
 }
@@ -1117,9 +1082,8 @@ function tonnesComparison(invoice: SupplierInvoice) {
 }
 
 /** One invoice in the CEO's queue: approve or reject payment, or authorize a matched invoice. Same server operations as before. */
-function InvoiceReview({ invoice, technicalAcceptances, onDecided, onRefresh }: {
+function InvoiceReview({ invoice, onDecided, onRefresh }: {
   invoice: SupplierInvoice
-  technicalAcceptances: TechnicalAcceptanceWorkItem[]
   onDecided: (updated: SupplierInvoice, message: string) => void
   onRefresh: () => void
 }) {
@@ -1161,11 +1125,9 @@ function InvoiceReview({ invoice, technicalAcceptances, onDecided, onRefresh }: 
       }}
     />
     <details className="review-section">
-      <summary>Files and related records</summary>
+      <summary>Related records</summary>
       <div>
         <PaperworkLink requisitionId={invoice.requisitionId} kind="invoice" id={invoice.id}/>
-        <EvidenceFiles sourceType="SupplierInvoice" sourceId={invoice.id} kind="Invoice" label="Invoice files" canUpload={false}/>
-        {technicalAcceptances.length > 0 && <div className="invoice-acceptance-files">{technicalAcceptances.map(item => item.technicalAcceptanceId && <EvidenceFiles key={item.technicalAcceptanceId} sourceType="GoodsReceiptTechnicalAcceptance" sourceId={item.technicalAcceptanceId} kind="Inspection" label={`Inspection files · ${item.receiptNumber}`} canUpload={false}/>)}</div>}
       </div>
     </details>
   </article>
@@ -1295,7 +1257,7 @@ function FinancePaymentActions({ authorizations, overdueOnly, run }: { authoriza
         <label><span>Payment method</span><select value={form.method} onChange={event => setForm({ ...form, method: event.target.value })}><option value="BankTransfer">Bank transfer</option><option value="MPesa">M-Pesa</option><option value="Cheque">Cheque</option><option value="Cash">Cash</option></select></label>
         {isMpesa && <MpesaPaymentFields amount={selected.amount} value={mpesa} onChange={setMpesa} showDestination/>}
         <label><span>{isMpesa ? 'M-Pesa transaction code (optional)' : 'External transaction reference (optional)'}</span><input maxLength={100} value={form.reference} onChange={event => setForm({ ...form, reference: event.target.value })} placeholder={isMpesa ? 'For example SLK8ABC123' : 'Bank, M-Pesa or cheque reference'}/></label>
-        <label><span>Evidence reference (optional)</span><input maxLength={500} value={form.evidence} onChange={event => setForm({ ...form, evidence: event.target.value })} placeholder="Receipt or confirmation file"/></label>
+        <label><span>Evidence reference (optional)</span><input maxLength={500} value={form.evidence} onChange={event => setForm({ ...form, evidence: event.target.value })} placeholder="Receipt or confirmation number"/></label>
         <div className="ops-buttons"><button type="button" className="lav-button secondary" onClick={() => setSelectedId(null)}>Cancel</button><button className="lav-button primary" disabled={cashAccountLoading || Boolean(cashAccountError) || (cashAccounts.length > 0 && !form.cashAccount) || (isMpesa && mpesaCost === null)}>Record payment</button></div>
       </form>
     </div>}
@@ -1431,10 +1393,6 @@ function PettyCashCard({ item, currentUser, run }: { item: PettyCashRequest; cur
         {handover && <p className="flat-note">{handover}</p>}
         {receipt && <p className="flat-note">{receipt}</p>}
         {accounted && <p className="flat-note">{accounted}</p>}
-        {(item.disbursement || item.latestReconciliation) && <div className="petty-cash-evidence">
-          {item.disbursement && <EvidenceFiles sourceType="PettyCashDisbursement" sourceId={item.disbursement.id} kind="PaymentProof" label="Handover files" canUpload={role === 'Finance Officer' && item.disbursement.disbursedByUserId === currentUser.id}/>}
-          {item.latestReconciliation && <EvidenceFiles sourceType="PettyCashReconciliation" sourceId={item.latestReconciliation.id} kind="Receipt" label="Receipt files" canUpload={role === 'Contractor' && item.latestReconciliation.submittedByName === currentUser.fullName}/>}
-        </div>}
       </div>
     </details>
   </article>
@@ -1573,25 +1531,6 @@ function controlRecordTitle(item: ControlEvent) {
   return item.entityType.replaceAll(/([A-Z])/g, ' $1').trim()
 }
 
-function controlEventEvidence(item: ControlEvent) {
-  const sources: Record<string, { sourceType: string; kind: string }> = {
-    GoodsReceipt: { sourceType: 'GoodsReceipt', kind: 'DeliveryNote' },
-    GoodsReceiptTechnicalAcceptance: { sourceType: 'GoodsReceiptTechnicalAcceptance', kind: 'Inspection' },
-    MaterialUsage: { sourceType: 'MaterialUsageRecord', kind: 'Photo' },
-    SupplierInvoice: { sourceType: 'SupplierInvoice', kind: 'Invoice' },
-    Payment: { sourceType: 'Payment', kind: 'PaymentProof' },
-    PettyCashDisbursement: { sourceType: 'PettyCashDisbursement', kind: 'PaymentProof' },
-    PettyCashReconciliation: { sourceType: 'PettyCashReconciliation', kind: 'Receipt' },
-    OpeningPositionBatch: { sourceType: 'OpeningPositionBatch', kind: 'Other' },
-    MaterialReturn: { sourceType: 'MaterialReturn', kind: 'Photo' },
-    MaterialReturnReceipt: { sourceType: 'MaterialReturnReceipt', kind: 'Photo' },
-    MaterialIssueDisputeResolution: { sourceType: 'MaterialIssueDisputeResolution', kind: 'Photo' },
-    MaterialCustodyCloseout: { sourceType: 'MaterialCustodyCloseout', kind: 'Photo' },
-    ControlledCorrection: { sourceType: 'ControlledCorrection', kind: 'Other' },
-  }
-  return sources[item.entityType] ?? null
-}
-
 function keyControlMilestones(items: ControlEvent[]) {
   const ordered = [...items].sort((left, right) => new Date(left.occurredAt).getTime() - new Date(right.occurredAt).getTime())
   const findFirst = (matches: (item: ControlEvent) => boolean) => ordered.find(matches)
@@ -1723,13 +1662,11 @@ export function LiveAuditView() {
             <div className="ops-timeline">
               {selectedChain.ordered.map((item, index) => {
                 const eventMaterial = controlEventMaterial(item)
-                const evidence = controlEventEvidence(item)
                 return <article key={`${item.entityType}-${item.entityId}-${item.sequenceNumber}`}>
                   <i>{index + 1}</i>
                   <div>
                     <span>{item.actorRole} · {item.actorName}</span>
                     <b>{controlEventLabel(item)}{eventMaterial ? `: ${eventMaterial}` : ''}</b>
-                    {evidence && <EvidenceFiles sourceType={evidence.sourceType} sourceId={item.entityId} kind={evidence.kind} label="Files" canUpload={false}/>}
                   </div>
                   <time>{when(item.occurredAt)}</time>
                 </article>

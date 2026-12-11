@@ -4,7 +4,6 @@ export {
   accessRequestsApi,
   authApi,
   dashboardApi,
-  documentsApi,
   materialsApi,
   materialHistoryApi,
   materialCatalogRequestsApi,
