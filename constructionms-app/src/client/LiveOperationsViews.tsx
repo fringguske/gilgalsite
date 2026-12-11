@@ -807,6 +807,33 @@ function CapturedReceipts({ projects }: { projects: CurrentUser['projects'] }) {
   </section>
 }
 
+type InvoicePaymentFilter = 'all' | 'waiting' | 'paid'
+
+/** Invoices the supplier is still owed: captured, matched, with the CEO, or authorized but not yet paid. */
+const WaitingForPaymentStatuses: ReadonlySet<string> = new Set(['PendingReview', 'Matched', 'AwaitingCeoApproval', 'ReadyForAuthorization', 'Authorized'])
+
+function invoicePaymentFilter(value: string | null): InvoicePaymentFilter {
+  return value === 'waiting' || value === 'paid' ? value : 'all'
+}
+
+function InvoicePaymentFilterNav({ value, groups, onChange }: {
+  value: InvoicePaymentFilter
+  groups: Record<InvoicePaymentFilter, SupplierInvoice[]>
+  onChange: (value: InvoicePaymentFilter) => void
+}) {
+  const options: [InvoicePaymentFilter, string][] = [['all', 'All invoices'], ['waiting', 'Waiting for payment'], ['paid', 'Paid']]
+  return <nav className="ops-invoice-filter" aria-label="Show invoices">
+    {options.map(([key, label]) => {
+      const items = groups[key]
+      const total = Math.round(items.reduce((sum, invoice) => sum + invoice.amount * 100, 0)) / 100
+      return <button key={key} type="button" className={value === key ? 'active' : ''} aria-pressed={value === key} onClick={() => onChange(key)}>
+        <span>{label} ({items.length})</span>
+        <small>{money(total)}</small>
+      </button>
+    })}
+  </nav>
+}
+
 export function LiveFinanceView({ currentUser }: { currentUser: CurrentUser }) {
   const [searchParams, setSearchParams] = useSearchParams()
   const [invoices, setInvoices] = useState<SupplierInvoice[]>([])
@@ -921,10 +948,24 @@ export function LiveFinanceView({ currentUser }: { currentUser: CurrentUser }) {
   }, [dataSection, financeSection, overdueOnly, refresh, role])
   const financeReadyInvoices = invoices.filter(invoice => invoice.status === 'PendingReview'
     && (invoice.technicalAcceptanceStatus ?? 'NotRequired') !== 'Rejected')
+  // The full invoice list can be narrowed to the invoices already paid or the ones still waiting to be paid.
+  const listingAllInvoices = invoiceId === null && !(role === 'Finance Officer' && !showAllInvoiceRecords)
+  const paymentFilter = invoicePaymentFilter(searchParams.get('payment'))
+  const invoicesByPayment = {
+    all: invoices,
+    waiting: invoices.filter(invoice => WaitingForPaymentStatuses.has(invoice.status)),
+    paid: invoices.filter(invoice => invoice.status === 'Paid'),
+  }
   const invoiceRecords = invoiceId !== null ? invoices.filter(invoice => invoice.id === invoiceId)
       : role === 'Finance Officer' && !showAllInvoiceRecords
       ? financeReadyInvoices
-      : invoices
+      : invoicesByPayment[paymentFilter]
+  const choosePaymentFilter = (value: InvoicePaymentFilter) => {
+    const next = new URLSearchParams(searchParams)
+    if (value === 'all') next.delete('payment')
+    else next.set('payment', value)
+    setSearchParams(next, { replace: true })
+  }
   // One action at a time: a second click while the first is still saving is ignored, so a button can never show
   // "done" and "already done" together. Each new action clears the previous message.
   const actionBusy = useRef(false)
@@ -967,7 +1008,7 @@ export function LiveFinanceView({ currentUser }: { currentUser: CurrentUser }) {
       />}
     />}
     {invoiceId !== null && showInvoices && <button type="button" className="ops-text-action" onClick={() => setSearchParams({ section: 'invoices', view: 'all' }, { replace: true })}>Show all invoice records</button>}
-    {showInvoices && <section className="lav-panel ops-panel"><header className="lav-panel-head"><div><h2>{role === 'Finance Officer' && !showAllInvoiceRecords ? 'Invoices to match' : 'Supplier invoices'}</h2></div>{role === 'Finance Officer' && invoiceId === null ? <button type="button" className="ops-text-action" onClick={() => { if (showAllInvoiceRecords) { const next = new URLSearchParams(searchParams); next.delete('view'); setSearchParams(next, { replace: true }); setShowAllInvoices(false) } else setShowAllInvoices(true) }}>{showAllInvoiceRecords ? 'Show invoices to match' : 'View all invoices'}</button> : <strong>{invoiceRecords.length} records</strong>}</header>{invoiceRecords.length ? <div className="ops-invoice-grid">{invoiceRecords.map(invoice => <InvoiceCard key={invoice.id} invoice={invoice} currentUser={currentUser} run={run}/>)}</div> : <Empty>{role === 'CEO' ? 'No supplier invoice is recorded.' : role === 'Finance Officer' && !showAllInvoiceRecords ? 'No invoice needs matching.' : 'No supplier invoice recorded.'}</Empty>}</section>}
+    {showInvoices && <section className="lav-panel ops-panel"><header className="lav-panel-head"><div><h2>{role === 'Finance Officer' && !showAllInvoiceRecords ? 'Invoices to match' : 'Supplier invoices'}</h2></div>{role === 'Finance Officer' && invoiceId === null ? <button type="button" className="ops-text-action" onClick={() => { if (showAllInvoiceRecords) { const next = new URLSearchParams(searchParams); next.delete('view'); setSearchParams(next, { replace: true }); setShowAllInvoices(false) } else setShowAllInvoices(true) }}>{showAllInvoiceRecords ? 'Show invoices to match' : 'View all invoices'}</button> : <strong>{invoiceRecords.length} {invoiceRecords.length === 1 ? 'record' : 'records'}</strong>}</header>{listingAllInvoices && <InvoicePaymentFilterNav value={paymentFilter} groups={invoicesByPayment} onChange={choosePaymentFilter}/>}{invoiceRecords.length ? <div className="ops-invoice-grid">{invoiceRecords.map(invoice => <InvoiceCard key={invoice.id} invoice={invoice} currentUser={currentUser} run={run}/>)}</div> : <Empty>{listingAllInvoices && paymentFilter === 'waiting' ? 'No invoice is waiting for payment.' : listingAllInvoices && paymentFilter === 'paid' ? 'No invoice has been paid yet.' : role === 'CEO' ? 'No supplier invoice is recorded.' : role === 'Finance Officer' && !showAllInvoiceRecords ? 'No invoice needs matching.' : 'No supplier invoice recorded.'}</Empty>}</section>}
     {financeSection === 'summary' && cashBookLoading && <section className="lav-panel ops-panel"><Loading>Loading project budgets…</Loading></section>}
     {financeSection === 'summary' && cashBookError && <section className="lav-panel ops-panel"><Notice tone="error">{cashBookError} <button type="button" onClick={() => setRefresh(value => value + 1)}>Try again</button></Notice></section>}
     {financeSection === 'summary' && cashBook && <BudgetsFunding cashBook={cashBook} currentUser={currentUser} projectId={budgetProjectId} shortfallsOnly={shortfallsOnly}/>}

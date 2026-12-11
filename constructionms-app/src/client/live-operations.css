@@ -513,3 +513,64 @@ button.audit-chain-row:focus-visible {
 .ops-form label { align-content: start; }
 .invoice-tonnes { color: #34474f; }
 .invoice-tonnes b { color: #8a4b22; font-weight: 700; }
+
+/* Supplier invoices: all, waiting for payment, or paid. */
+.ops-invoice-filter {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 14px 0;
+  border: 1px solid #cbd4db;
+  background: #fff;
+}
+
+.ops-invoice-filter button {
+  display: grid;
+  gap: 2px;
+  min-height: 52px;
+  align-content: center;
+  border: 0;
+  border-right: 1px solid #cbd4db;
+  background: #fff;
+  padding: 0.55rem 0.7rem;
+  color: #425261;
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+}
+
+.ops-invoice-filter button:last-child {
+  border-right: 0;
+}
+
+.ops-invoice-filter span {
+  font-size: 0.86rem;
+  font-weight: 750;
+}
+
+.ops-invoice-filter small {
+  color: #67766f;
+  font-size: 0.76rem;
+}
+
+.ops-invoice-filter button.active {
+  background: #183e37;
+  color: #fff;
+}
+
+.ops-invoice-filter button.active small {
+  color: #d5e4df;
+}
+
+@media (max-width: 560px) {
+  .ops-invoice-filter button {
+    padding: 0.5rem 0.3rem;
+  }
+
+  .ops-invoice-filter span {
+    font-size: 0.78rem;
+  }
+
+  .ops-invoice-filter small {
+    font-size: 0.72rem;
+  }
+}
