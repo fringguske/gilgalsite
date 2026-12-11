@@ -574,3 +574,159 @@ button.audit-chain-row:focus-visible {
     font-size: 0.72rem;
   }
 }
+
+/* Supplier invoices: table rows on a computer, compact cards on a phone. */
+.invoice-list {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.86rem;
+}
+
+.invoice-list th {
+  padding: 0.55rem 0.75rem;
+  border-bottom: 1px solid #d9e1e3;
+  color: #5d6b74;
+  font-size: 0.74rem;
+  font-weight: 750;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.invoice-list td {
+  padding: 0.75rem;
+  border-bottom: 1px solid #e7ecee;
+  color: #24343f;
+  vertical-align: middle;
+}
+
+.invoice-list tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.invoice-list .num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.invoice-row {
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+.invoice-row:hover,
+.invoice-row:focus-within {
+  background: #f5f8f7;
+}
+
+.invoice-supplier a {
+  color: #1f3a33;
+  font-weight: 750;
+  text-decoration: none;
+}
+
+.invoice-supplier a:hover,
+.invoice-supplier a:focus-visible {
+  text-decoration: underline;
+}
+
+.invoice-supplier small,
+.invoice-status small {
+  display: block;
+  margin-top: 0.15rem;
+  color: #66757d;
+  font-size: 0.74rem;
+}
+
+.invoice-amount {
+  font-weight: 750;
+}
+
+.invoice-action {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.invoice-pay {
+  display: inline-block;
+  padding: 0.28rem 0.7rem;
+  border-radius: 999px !important;
+  font-size: 0.74rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.invoice-pay.awaiting {
+  background: #fde8d2;
+  color: #8a3f06;
+}
+
+.invoice-pay.paid {
+  background: #dcf0e2;
+  color: #17603a;
+}
+
+.invoice-pay.other {
+  background: #edf0f2;
+  color: #4b5961;
+}
+
+.invoice-detail {
+  grid-template-columns: minmax(0, 760px);
+  margin-top: 0.5rem;
+}
+
+.money-view > .ops-text-action {
+  justify-self: start;
+}
+
+@media (max-width: 720px) {
+  .invoice-list,
+  .invoice-list tbody {
+    display: block;
+  }
+
+  .invoice-list thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+
+  .invoice-list tbody {
+    display: grid;
+    gap: 0.6rem;
+  }
+
+  .invoice-list tr.invoice-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "supplier amount"
+      "number project"
+      "status action";
+    gap: 0.35rem 0.75rem;
+    padding: 0.8rem 0.9rem;
+    border: 1px solid #dfe5e8;
+    background: #fff;
+  }
+
+  .invoice-list td {
+    padding: 0;
+    border: 0;
+  }
+
+  .invoice-supplier { grid-area: supplier; min-width: 0; }
+  .invoice-amount { grid-area: amount; }
+  .invoice-number { grid-area: number; min-width: 0; color: #5d6b74; font-size: 0.78rem; overflow-wrap: anywhere; }
+  .invoice-project { grid-area: project; max-width: 45vw; overflow: hidden; color: #5d6b74; font-size: 0.78rem; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
+  .invoice-status { grid-area: status; }
+  .invoice-action { grid-area: action; align-self: end; }
+  .invoice-action:empty { display: none; }
+
+  .invoice-number::before { content: "Invoice "; }
+  .invoice-supplier a,
+  .invoice-supplier small {
+    overflow-wrap: anywhere;
+  }
+}

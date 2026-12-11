@@ -76,7 +76,7 @@ export default function LiveCashBookView({ currentUser }: { currentUser: Current
   const hasAccount = accountOptions.some(account => cashAccountId === null || account.id === cashAccountId)
   const showAccount = cashAccountId === null && accountOptions.length > 1
 
-  return <div className="lav-view cashbook">
+  return <div className="lav-view cashbook money-view">
     <header className="cashbook-head">
       <h1>Cashbook</h1>
       <div className="cashbook-toolbar" role="group" aria-label="Cashbook filters">

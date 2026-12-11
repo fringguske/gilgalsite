@@ -960,6 +960,23 @@ export function LiveFinanceView({ currentUser }: { currentUser: CurrentUser }) {
       : role === 'Finance Officer' && !showAllInvoiceRecords
       ? financeReadyInvoices
       : invoicesByPayment[paymentFilter]
+  // An opened invoice shows from the top of the page.
+  useEffect(() => { if (invoiceId !== null) window.scrollTo({ top: 0, behavior: 'instant' }) }, [invoiceId])
+  // Opening an invoice keeps the list's place (filter and view), so going back returns to the same list.
+  const invoiceLink = (invoice: SupplierInvoice) => {
+    const next = new URLSearchParams(searchParams)
+    next.set('section', 'invoices')
+    next.set('invoiceId', String(invoice.id))
+    if (role === 'Finance Officer' && showAllInvoiceRecords) next.set('view', 'all')
+    return `/finance?${next.toString()}`
+  }
+  const backToInvoices = () => {
+    const next = new URLSearchParams(searchParams)
+    next.delete('invoiceId')
+    next.set('section', 'invoices')
+    if (role === 'Finance Officer' && !next.has('view')) next.set('view', 'all')
+    setSearchParams(next, { replace: true })
+  }
   const choosePaymentFilter = (value: InvoicePaymentFilter) => {
     const next = new URLSearchParams(searchParams)
     if (value === 'all') next.delete('payment')
@@ -982,7 +999,7 @@ export function LiveFinanceView({ currentUser }: { currentUser: CurrentUser }) {
     ? invoices.filter(invoice => invoice.status === 'AwaitingCeoApproval'
       || (invoice.status === 'ReadyForAuthorization' && invoice.reviewedByUserId !== currentUser.id))
     : []
-  return <div className="lav-view ops-view"><header className="lav-page-head"><div><h1>{role === 'CEO' ? 'Money' : role === 'Auditor' ? 'Money records' : 'Invoices and payments'}</h1></div></header>{loadError && <Notice tone="error">{loadError} <button type="button" onClick={() => { setLoadError(null); setRefresh(value => value + 1) }}>Try again</button></Notice>}{error && <Notice tone="error">{error}</Notice>}{notice && <Notice tone="success">{notice}</Notice>}{!loading && loadWarning && <Notice>{loadWarning}</Notice>}
+  return <div className="lav-view ops-view money-view"><header className="lav-page-head"><div><h1>{role === 'CEO' ? 'Money' : role === 'Auditor' ? 'Money records' : 'Invoices and payments'}</h1></div></header>{loadError && <Notice tone="error">{loadError} <button type="button" onClick={() => { setLoadError(null); setRefresh(value => value + 1) }}>Try again</button></Notice>}{error && <Notice tone="error">{error}</Notice>}{notice && <Notice tone="success">{notice}</Notice>}{!loading && loadWarning && <Notice>{loadWarning}</Notice>}
     {loading ? <Loading>Loading finance records…</Loading> : loadError ? null : <>
     {role === 'Finance Officer' && financeSection === 'invoices' && <InvoiceCapture key={preferredOrderId ?? 'blank'} orders={orders} receipts={receipts} invoices={invoices} preferredOrderId={preferredOrderId} onRun={run}/>}
     {role === 'CEO' && financeSection === 'invoices' && invoiceId === null && <ReviewQueue
@@ -1007,8 +1024,10 @@ export function LiveFinanceView({ currentUser }: { currentUser: CurrentUser }) {
         }}
       />}
     />}
-    {invoiceId !== null && showInvoices && <button type="button" className="ops-text-action" onClick={() => setSearchParams({ section: 'invoices', view: 'all' }, { replace: true })}>Show all invoice records</button>}
-    {showInvoices && <section className="lav-panel ops-panel"><header className="lav-panel-head"><div><h2>{role === 'Finance Officer' && !showAllInvoiceRecords ? 'Invoices to match' : 'Supplier invoices'}</h2></div>{role === 'Finance Officer' && invoiceId === null ? <button type="button" className="ops-text-action" onClick={() => { if (showAllInvoiceRecords) { const next = new URLSearchParams(searchParams); next.delete('view'); setSearchParams(next, { replace: true }); setShowAllInvoices(false) } else setShowAllInvoices(true) }}>{showAllInvoiceRecords ? 'Show invoices to match' : 'View all invoices'}</button> : <strong>{invoiceRecords.length} {invoiceRecords.length === 1 ? 'record' : 'records'}</strong>}</header>{listingAllInvoices && <InvoicePaymentFilterNav value={paymentFilter} groups={invoicesByPayment} onChange={choosePaymentFilter}/>}{invoiceRecords.length ? <div className="ops-invoice-grid">{invoiceRecords.map(invoice => <InvoiceCard key={invoice.id} invoice={invoice} currentUser={currentUser} run={run}/>)}</div> : <Empty>{listingAllInvoices && paymentFilter === 'waiting' ? 'No invoice is waiting for payment.' : listingAllInvoices && paymentFilter === 'paid' ? 'No invoice has been paid yet.' : role === 'CEO' ? 'No supplier invoice is recorded.' : role === 'Finance Officer' && !showAllInvoiceRecords ? 'No invoice needs matching.' : 'No supplier invoice recorded.'}</Empty>}</section>}
+    {invoiceId !== null && showInvoices && <button type="button" className="ops-text-action" onClick={backToInvoices}>← All invoices</button>}
+    {showInvoices && <section className="lav-panel ops-panel"><header className="lav-panel-head"><div><h2>{role === 'Finance Officer' && !showAllInvoiceRecords ? 'Invoices to match' : 'Supplier invoices'}</h2></div>{role === 'Finance Officer' && invoiceId === null ? <button type="button" className="ops-text-action" onClick={() => { if (showAllInvoiceRecords) { const next = new URLSearchParams(searchParams); next.delete('view'); setSearchParams(next, { replace: true }); setShowAllInvoices(false) } else setShowAllInvoices(true) }}>{showAllInvoiceRecords ? 'Show invoices to match' : 'View all invoices'}</button> : <strong>{invoiceRecords.length} {invoiceRecords.length === 1 ? 'record' : 'records'}</strong>}</header>{listingAllInvoices && <InvoicePaymentFilterNav value={paymentFilter} groups={invoicesByPayment} onChange={choosePaymentFilter}/>}{invoiceRecords.length ? invoiceId !== null
+      ? <div className="ops-invoice-grid invoice-detail">{invoiceRecords.map(invoice => <InvoiceCard key={invoice.id} invoice={invoice} currentUser={currentUser} run={run}/>)}</div>
+      : <InvoiceTable invoices={invoiceRecords} currentUser={currentUser} run={run} onOpen={invoiceLink}/> : <Empty>{listingAllInvoices && paymentFilter === 'waiting' ? 'No invoice is waiting for payment.' : listingAllInvoices && paymentFilter === 'paid' ? 'No invoice has been paid yet.' : role === 'CEO' ? 'No supplier invoice is recorded.' : role === 'Finance Officer' && !showAllInvoiceRecords ? 'No invoice needs matching.' : 'No supplier invoice recorded.'}</Empty>}</section>}
     {financeSection === 'summary' && cashBookLoading && <section className="lav-panel ops-panel"><Loading>Loading project budgets…</Loading></section>}
     {financeSection === 'summary' && cashBookError && <section className="lav-panel ops-panel"><Notice tone="error">{cashBookError} <button type="button" onClick={() => setRefresh(value => value + 1)}>Try again</button></Notice></section>}
     {financeSection === 'summary' && cashBook && <BudgetsFunding cashBook={cashBook} currentUser={currentUser} projectId={budgetProjectId} shortfallsOnly={shortfallsOnly}/>}
@@ -1066,17 +1085,78 @@ function InvoiceCapture({ orders, receipts, invoices, preferredOrderId, onRun }:
     <label><span>Invoice amount</span><input type="number" min="0.01" step="0.01" required value={form.amount} onChange={e => setForm({ ...form, amount: e.target.value })}/>{perTonne && <small className="ops-field-hint">Tonnes × price per tonne</small>}</label><label><span>Document reference</span><input value={form.document} onChange={e => setForm({ ...form, document: e.target.value })}/></label></div><button className="lav-button primary">Record invoice</button></form>
 }
 
-function InvoiceCard({ invoice, currentUser, run }: { invoice: SupplierInvoice; currentUser: CurrentUser; run: (action: () => Promise<unknown>, text: string) => Promise<boolean> }) {
+type InvoiceRun = (action: () => Promise<unknown>, text: string) => Promise<boolean>
+
+function invoiceTechnicalStatus(invoice: SupplierInvoice) {
+  return invoice.requiresTechnicalAcceptance && invoice.technicalAcceptanceStatus === 'Rejected' ? 'Rejected' : 'NotRequired'
+}
+
+/** The one thing the signed-in person can do next with an invoice, if anything. */
+function invoiceAction(invoice: SupplierInvoice, currentUser: CurrentUser, run: InvoiceRun): ReactNode {
   const role = currentUser.role
-  const technicalStatus = invoice.requiresTechnicalAcceptance && invoice.technicalAcceptanceStatus === 'Rejected' ? 'Rejected' : 'NotRequired'
-  const action = () => {
-    if (role === 'Finance Officer' && invoice.status === 'PendingReview' && technicalStatus === 'Rejected') return <span className="ops-status rejected">Delivery rejected</span>
-    if (role === 'Finance Officer' && invoice.status === 'PendingReview') return <button className="lav-button primary" onClick={() => void run(() => financeApi.reviewInvoice(invoice.id), 'Three-way match completed.')}>Run match</button>
-    if (role === 'CEO' && (invoice.status === 'AwaitingCeoApproval' || (invoice.status === 'ReadyForAuthorization' && invoice.reviewedByUserId !== currentUser.id))) {
-      return <Link className="lav-button primary" to={`/finance?section=invoices&review=${invoice.id}`}>Review</Link>
-    }
-    return null
+  const technicalStatus = invoiceTechnicalStatus(invoice)
+  if (role === 'Finance Officer' && invoice.status === 'PendingReview' && technicalStatus === 'Rejected') return <span className="ops-status rejected">Delivery rejected</span>
+  if (role === 'Finance Officer' && invoice.status === 'PendingReview') return <button className="lav-button primary" onClick={() => void run(() => financeApi.reviewInvoice(invoice.id), 'Three-way match completed.')}>Run match</button>
+  if (role === 'CEO' && (invoice.status === 'AwaitingCeoApproval' || (invoice.status === 'ReadyForAuthorization' && invoice.reviewedByUserId !== currentUser.id))) {
+    return <Link className="lav-button primary" to={`/finance?section=invoices&review=${invoice.id}`}>Review</Link>
   }
+  return null
+}
+
+/** Unpaid first, then invoices that will not be paid as they are (mismatched, returned, rejected), then paid. */
+function invoicePaymentRank(invoice: SupplierInvoice) {
+  return WaitingForPaymentStatuses.has(invoice.status) ? 0 : invoice.status === 'Paid' ? 2 : 1
+}
+
+function InvoicePaymentStatus({ invoice }: { invoice: SupplierInvoice }) {
+  const rank = invoicePaymentRank(invoice)
+  if (rank === 2) return <span className="invoice-pay paid">Paid</span>
+  if (rank === 0) return <><span className="invoice-pay awaiting">Awaiting payment</span><small>{statusText('SupplierInvoice', invoice.status)}</small></>
+  return <span className="invoice-pay other">{statusText('SupplierInvoice', invoice.status)}</span>
+}
+
+/**
+ * The invoice list: table rows on a computer, compact stacked cards on a phone. A row opens the invoice's full record
+ * (related records, match results, Engineer check and who captured it).
+ */
+function InvoiceTable({ invoices, currentUser, run, onOpen }: {
+  invoices: SupplierInvoice[]
+  currentUser: CurrentUser
+  run: InvoiceRun
+  onOpen: (invoice: SupplierInvoice) => string
+}) {
+  const ordered = [...invoices].sort((left, right) => invoicePaymentRank(left) - invoicePaymentRank(right))
+  const hasActions = ordered.some(invoice => invoiceAction(invoice, currentUser, run) !== null)
+  return <table className="invoice-list">
+    <thead><tr>
+      <th scope="col">Supplier</th>
+      <th scope="col">Invoice no.</th>
+      <th scope="col">Project</th>
+      <th scope="col" className="num">Amount</th>
+      <th scope="col">Payment</th>
+      {hasActions && <th scope="col"><span className="lav-visually-hidden">Action</span></th>}
+    </tr></thead>
+    <tbody>{ordered.map(invoice => {
+      const to = onOpen(invoice)
+      const action = invoiceAction(invoice, currentUser, run)
+      return <tr key={invoice.id} className={`invoice-row rank-${invoicePaymentRank(invoice)}`} onClick={event => {
+        if ((event.target as HTMLElement).closest('a, button')) return
+        (event.currentTarget.querySelector('a.invoice-open') as HTMLAnchorElement | null)?.click()
+      }}>
+        <td className="invoice-supplier"><Link className="invoice-open" to={to}>{invoice.supplierName}</Link><small>{invoiceQuantityText(invoice)}</small></td>
+        <td className="invoice-number">{invoice.invoiceNumber}</td>
+        <td className="invoice-project">{invoice.projectName}</td>
+        <td className="invoice-amount num">{money(invoice.amount)}</td>
+        <td className="invoice-status"><InvoicePaymentStatus invoice={invoice}/></td>
+        {hasActions && <td className="invoice-action">{action}</td>}
+      </tr>
+    })}</tbody>
+  </table>
+}
+
+function InvoiceCard({ invoice, currentUser, run }: { invoice: SupplierInvoice; currentUser: CurrentUser; run: InvoiceRun }) {
+  const technicalStatus = invoiceTechnicalStatus(invoice)
+  const action = () => invoiceAction(invoice, currentUser, run)
   const technicalState = technicalStatus !== 'NotRequired' && <div className={`invoice-technical-state ${technicalStatus.toLowerCase()}`}>
     <b>Engineer check</b>
     <span>{invoice.technicalAcceptanceRejectedCount} {invoice.technicalAcceptanceRejectedCount === 1 ? 'delivery' : 'deliveries'} rejected</span>
@@ -1361,7 +1441,7 @@ export function LivePettyCashView({ currentUser }: { currentUser: CurrentUser })
   }) : differencesOnly ? items.filter(hasCashDifference) : items
 
   if (loading) return <Loading>Loading petty cash records…</Loading>
-  return <div className="lav-view ops-view petty-cash-view">
+  return <div className="lav-view ops-view petty-cash-view money-view">
     <header className="lav-page-head"><div><h1>{differencesOnly ? 'Cash reconciliation differences' : 'Petty cash'}</h1></div>{differencesOnly && <Link to="/petty-cash">All petty cash records</Link>}{role === 'Contractor' && <button type="button" className="lav-button secondary" onClick={() => setRequestOpen(value => !value)}>{requestOpen ? 'Close form' : 'New request'}</button>}</header>
     {error && <Notice tone="error">{error}</Notice>}{notice && <Notice tone="success">{notice}</Notice>}
     {role === 'Contractor' && requestOpen && <PettyCashRequestForm summaries={projectSummaries} run={run} onSaved={() => setRequestOpen(false)}/>}

@@ -72,7 +72,7 @@ export default function FuelView({ currentUser }: { currentUser: CurrentUser }) 
   const activeProjects = projects.filter(project => project.status === 'Active')
   const flagged = (data?.items ?? []).filter(item => item.flags.length > 0)
 
-  return <div className="lav-view fuel">
+  return <div className="lav-view fuel money-view">
     <header className="fuel-head">
       <div>
         <h1>Fuel</h1>

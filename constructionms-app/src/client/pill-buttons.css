@@ -1,0 +1,100 @@
+/*
+ * Money and Suppliers pages: pill-shaped buttons with space between them, so each one is easy to pick out.
+ * A user-requested exception to the square corners used elsewhere: live-shell.css forces border-radius: 0 !important
+ * on everything, so these rules need !important to win.
+ */
+.money-view .lav-button,
+.supplier-view .lav-button,
+.supplier-view .supplier-row-actions button,
+.supplier-view .supplier-form-actions button,
+.supplier-view .supplier-review-actions button,
+.supplier-view .supplier-review-form button,
+.supplier-view .approved-supplier-list button,
+.supplier-view .supplier-payment-buttons button {
+  border-radius: 999px !important;
+}
+
+.money-view .lav-button,
+.supplier-view .lav-button {
+  padding: 0 18px;
+}
+
+/* Groups of buttons that used to sit edge to edge become separate pills with a gap. */
+.money-view .ops-action-nav,
+.money-view .ops-invoice-filter,
+.supplier-view .supplier-control-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  border: 0;
+  background: transparent;
+}
+
+.money-view .ops-action-nav button,
+.money-view .ops-invoice-filter button,
+.supplier-view .supplier-control-nav button,
+.money-view .ops-action-nav button:last-child,
+.money-view .ops-invoice-filter button:last-child,
+.supplier-view .supplier-control-nav button:last-child,
+.money-view .ops-action-nav button:nth-child(n),
+.supplier-view .supplier-control-nav button:nth-child(n) {
+  flex: 1 1 0;
+  min-width: max-content;
+  border: 1px solid #c3cfd5;
+  border-radius: 999px !important;
+  background: #fff;
+}
+
+.money-view .ops-action-nav button.active,
+.money-view .ops-invoice-filter button.active,
+.supplier-view .supplier-control-nav button.active {
+  border-color: #183e37;
+  background: #183e37;
+  color: #fff;
+}
+
+.money-view .ops-action-nav button:not(.active):hover,
+.money-view .ops-invoice-filter button:not(.active):hover,
+.supplier-view .supplier-control-nav button:not(.active):hover {
+  border-color: #7f9a92;
+}
+
+/* Buttons placed side by side keep a small space between them. */
+.money-view .lav-button + .lav-button,
+.money-view .lav-button + a.lav-button,
+.money-view a.lav-button + .lav-button {
+  margin-left: 8px;
+}
+
+@media (max-width: 560px) {
+  .money-view .ops-invoice-filter button,
+  .money-view .ops-action-nav button,
+  .supplier-view .supplier-control-nav button {
+    min-width: 0;
+  }
+}
+
+/* A link styled as a button (e.g. Review) keeps a button's height inside table cells too. */
+.money-view a.lav-button {
+  display: inline-flex;
+  min-height: 34px;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
+
+/* Supplier rows: buttons keep their label on one line; on a phone they move under the supplier's name. */
+.supplier-view .supplier-row-actions button {
+  white-space: nowrap;
+}
+
+@media (max-width: 600px) {
+  .supplier-view .approved-supplier-list article {
+    grid-template-columns: 36px minmax(0, 1fr) auto;
+  }
+
+  .supplier-view .approved-supplier-list .supplier-row-actions {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
+}
