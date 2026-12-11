@@ -8,7 +8,8 @@ import {
   KeyNotFoundError,
   UnauthorizedAccessError,
 } from '@/ConstructionMS.Application/Common/Exceptions'
-import { dec, sum, toNumber } from '@/ConstructionMS.Application/Common/Money'
+import { PriceBases, TripsLabel, TripsUnit, type PriceBasis } from '@/ConstructionMS.Application/Materials/Trips'
+import { dec, roundAwayFromZero, sum, toNumber } from '@/ConstructionMS.Application/Common/Money'
 import { Pagination } from '@/ConstructionMS.Application/Common/Pagination'
 import { createPaginatedResult, type PaginatedResult } from '@/ConstructionMS.Application/Common/PaginatedResult'
 import { SegregationOfDutiesChecker } from '@/ConstructionMS.Application/Common/SegregationOfDutiesChecker'
@@ -271,6 +272,7 @@ export class PurchaseOrderService implements IPurchaseOrderService {
     if (requisition.status !== RequisitionWorkflowStates.Approved) {
       throw new InvalidOperationError('Only an approved material request can be ordered.')
     }
+    const pricing = tripPricing(requisition.quantityUnit, dto, unitPrice)
 
     await PurchaseWorkflowAuthorization.requireProjectAssignmentAsync(
       this.db, this.actorRoleResolver, actorUserId, actorRole, requisition.projectId)
@@ -354,11 +356,14 @@ export class PurchaseOrderService implements IPurchaseOrderService {
           recordedByUserId: actorUserId,
           quoteReference: supplierReference ?? 'Agreed price',
           quantityOffered: requisition.quantity,
-          unitPrice,
+          unitPrice: pricing.unitPrice,
           standardPriceSnapshot: source.standardPrice,
           validUntil: null,
           notes: null,
           recordedAt: now,
+          priceBasis: pricing.priceBasis,
+          pricePerTonne: pricing.pricePerTonne,
+          estimatedTonnesPerTrip: pricing.estimatedTonnesPerTrip,
         })
         .returning({ id: supplierQuotes.id })
 
@@ -385,7 +390,7 @@ export class PurchaseOrderService implements IPurchaseOrderService {
           requisitionId: requisition.id,
           materialId: requisition.materialId,
           quantity: requisition.quantity,
-          unitPrice,
+          unitPrice: pricing.unitPrice,
           // No Engineer check in the current flow: the Storekeeper's receipt is final.
           requiresTechnicalAcceptance: false,
         })
@@ -877,7 +882,16 @@ interface LoadedOrder {
   issuedByUserName: string | null
   rejectedByUserName: string | null
   cancelledByUserName: string | null
-  lines: { line: PurchaseOrderLineRow; materialName: string | null; materialUnit: string | null }[]
+  lines: {
+    line: PurchaseOrderLineRow
+    materialName: string | null
+    materialUnit: string | null
+    quantityUnit: string | null
+    priceBasis: string | null
+    pricePerTonne: number | null
+    estimatedTonnesPerTrip: number | null
+    receivedTonnes: string | null
+  }[]
   events: {
     id: number
     eventType: string
@@ -927,9 +941,22 @@ async function loadOrdersAsync(
 
   const ids = rows.map(row => row.order.id)
   const lines = await db
-    .select({ line: purchaseOrderLines, materialName: materials.name, materialUnit: materials.unit })
+    .select({
+      line: purchaseOrderLines,
+      materialName: materials.name,
+      materialUnit: materials.unit,
+      quantityUnit: requisitions.quantityUnit,
+      priceBasis: supplierQuotes.priceBasis,
+      pricePerTonne: supplierQuotes.pricePerTonne,
+      estimatedTonnesPerTrip: supplierQuotes.estimatedTonnesPerTrip,
+      receivedTonnes: sql<string | null>`(SELECT sum(receipt."AcceptedTonnes") FROM "GoodsReceipts" receipt
+        WHERE receipt."PurchaseOrderLineId" = ${purchaseOrderLines.id})`,
+    })
     .from(purchaseOrderLines)
     .leftJoin(materials, eq(purchaseOrderLines.materialId, materials.id))
+    .leftJoin(requisitions, eq(purchaseOrderLines.requisitionId, requisitions.id))
+    .leftJoin(purchaseOrders, eq(purchaseOrderLines.purchaseOrderId, purchaseOrders.id))
+    .leftJoin(supplierQuotes, eq(purchaseOrders.supplierQuoteId, supplierQuotes.id))
     .where(inArray(purchaseOrderLines.purchaseOrderId, ids))
     .orderBy(asc(purchaseOrderLines.id))
   const events = await db
@@ -1163,17 +1190,23 @@ function toDto(loaded: LoadedOrder, actorRole: string): PurchaseOrderResponseDto
     issuedAt: order.issuedAt,
     rejectedAt: storekeeper ? null : order.rejectedAt,
     cancelledAt: storekeeper ? null : order.cancelledAt,
-    lines: loaded.lines.map(({ line, materialName, materialUnit }) => omitNullKeys<PurchaseOrderLineResponseDto>({
-      id: line.id,
-      requisitionId: line.requisitionId,
-      materialId: line.materialId,
-      materialName: materialName ?? '',
-      materialUnit: materialUnit ?? '',
-      quantity: line.quantity,
-      requiresTechnicalAcceptance: line.requiresTechnicalAcceptance,
-      unitPrice: showCommercials ? line.unitPrice : null,
-      lineTotal: showCommercials ? toNumber(dec(line.quantity).times(line.unitPrice)) : null,
-    }, ['unitPrice', 'lineTotal'])),
+    lines: loaded.lines.map(item => omitNullKeys<PurchaseOrderLineResponseDto>({
+      id: item.line.id,
+      requisitionId: item.line.requisitionId,
+      materialId: item.line.materialId,
+      materialName: item.materialName ?? '',
+      materialUnit: item.quantityUnit === TripsUnit ? TripsLabel : item.materialUnit ?? '',
+      quantity: item.line.quantity,
+      requiresTechnicalAcceptance: item.line.requiresTechnicalAcceptance,
+      unitPrice: showCommercials ? item.line.unitPrice : null,
+      lineTotal: showCommercials ? toNumber(dec(item.line.quantity).times(item.line.unitPrice)) : null,
+      quantityUnit: item.quantityUnit,
+      stockUnit: item.materialUnit ?? '',
+      priceBasis: item.quantityUnit === TripsUnit ? item.priceBasis ?? 'PerTrip' : null,
+      pricePerTonne: showCommercials ? item.pricePerTonne : null,
+      estimatedTonnesPerTrip: item.estimatedTonnesPerTrip,
+      receivedTonnes: item.receivedTonnes === null ? null : toNumber(item.receivedTonnes),
+    }, ['unitPrice', 'lineTotal', 'pricePerTonne'])),
     events: fullEvidence
       ? loaded.events.map(event => omitNullKeys<PurchaseOrderEventResponseDto>({
           id: event.id,
@@ -1194,4 +1227,40 @@ function toDto(loaded: LoadedOrder, actorRole: string): PurchaseOrderResponseDto
     'rejectedByUserId', 'rejectedByUserName', 'cancelledByUserId', 'cancelledByUserName',
     'createdAt', 'submittedAt', 'approvedAt', 'issuedAt', 'rejectedAt', 'cancelledAt',
   ])
+}
+
+/**
+ * The price recorded with an order. An order in trips is priced per trip, or per tonne with the tonnes a trip is
+ * expected to carry; either way its unit price is per trip (the estimate, when per tonne), so totals and budget
+ * commitments work as for any other order. The invoice later charges the actual tonnes.
+ */
+function tripPricing(
+  quantityUnit: string | null,
+  dto: PlacePurchaseOrderRequestDto,
+  unitPrice: number,
+): { unitPrice: number; priceBasis: PriceBasis | null; pricePerTonne: number | null; estimatedTonnesPerTrip: number | null } {
+  const basis = dto.priceBasis?.trim() || null
+  if (quantityUnit !== TripsUnit) {
+    if (basis || dto.pricePerTonne != null || dto.estimatedTonnesPerTrip != null) {
+      throw new ArgumentError('Per trip and per tonne prices apply only to a request in trips.', 'PriceBasis')
+    }
+    return { unitPrice, priceBasis: null, pricePerTonne: null, estimatedTonnesPerTrip: null }
+  }
+  if (!basis || !(PriceBases as readonly string[]).includes(basis)) {
+    throw new ArgumentError('Say whether the supplier charges per trip or per tonne.', 'PriceBasis')
+  }
+  if (basis === 'PerTrip') {
+    if (dto.pricePerTonne != null || dto.estimatedTonnesPerTrip != null) {
+      throw new ArgumentError('A price per trip has no price per tonne.', 'PricePerTonne')
+    }
+    return { unitPrice, priceBasis: 'PerTrip', pricePerTonne: null, estimatedTonnesPerTrip: null }
+  }
+  const pricePerTonne = InputNormalizer.positive(dto.pricePerTonne ?? 0, 'PricePerTonne', 18, 2)
+  const tonnesPerTrip = InputNormalizer.positive(dto.estimatedTonnesPerTrip ?? 0, 'EstimatedTonnesPerTrip', 18, 3)
+  return {
+    unitPrice: toNumber(roundAwayFromZero(dec(pricePerTonne).times(tonnesPerTrip), 2)),
+    priceBasis: 'PerTonne',
+    pricePerTonne,
+    estimatedTonnesPerTrip: tonnesPerTrip,
+  }
 }

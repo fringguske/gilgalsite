@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { and, asc, count, desc, eq, exists, inArray, sql, type SQL } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import { ArgumentError } from '@/ConstructionMS.Application/Common/Exceptions'
+import { TripsUnit, isTonneUnit } from '@/ConstructionMS.Application/Materials/Trips'
 import { OperationErrorKind, OperationResult } from '@/ConstructionMS.Application/Common/OperationResult'
 import { Pagination } from '@/ConstructionMS.Application/Common/Pagination'
 import { createPaginatedResult, type PaginatedResult } from '@/ConstructionMS.Application/Common/PaginatedResult'
@@ -30,6 +31,7 @@ import {
   userProjectAssignments,
   users,
 } from '../../Data/schema'
+import { orderUnit } from '../../Data/OrderUnit'
 import { toRoundTripString } from '../ControlEventWriter'
 import { loadPurchasePaperworkAsync } from './PurchasePaperworkReader'
 import { loadRequisitionProgressAsync, type ProgressVisibility } from './RequisitionProgressReader'
@@ -76,7 +78,9 @@ interface LoadedRequisition {
   requisition: RequisitionRow
   projectName: string | null
   materialName: string | null
+  /** The unit the quantity is in ("trips" for a request in trips). */
   materialUnit: string | null
+  stockUnit: string | null
   costCode: string | null
   costCodeName: string | null
   requestedByUserName: string | null
@@ -266,6 +270,10 @@ export class RequisitionWorkflowService implements IRequisitionWorkflowService {
       return failure(OperationErrorKind.Validation, 'The selected material does not exist.')
     }
 
+    if (request.quantityUnit) {
+      return failure(OperationErrorKind.Validation, 'Trips are for materials bought from a supplier. Ask the store in the material\'s own unit.')
+    }
+
     if (!await this.isCostCodeActiveAsync(request.costCodeId, request.projectId)) {
       return failure(OperationErrorKind.Validation, 'The selected cost code is not active for this project.')
     }
@@ -353,6 +361,12 @@ export class RequisitionWorkflowService implements IRequisitionWorkflowService {
       return failure(OperationErrorKind.Validation, 'The selected material does not exist.')
     }
 
+    const unitCheck = await this.quantityUnitAsync(request.materialId, request.quantityUnit, request.quantity)
+    if (!unitCheck.succeeded) {
+      return failure(unitCheck.errorKind, unitCheck.error!)
+    }
+    const quantityUnit = unitCheck.value!
+
     if (!await this.isCostCodeActiveAsync(request.costCodeId, request.projectId)) {
       return failure(OperationErrorKind.Validation, 'The selected cost code is not active for this project.')
     }
@@ -371,6 +385,7 @@ export class RequisitionWorkflowService implements IRequisitionWorkflowService {
           costCodeId: request.costCodeId,
           requestType: RequisitionTypes.StockReplenishment,
           quantity: request.quantity,
+          quantityUnit,
           neededByDate: request.neededByDate,
           purpose,
           notes,
@@ -398,7 +413,8 @@ export class RequisitionWorkflowService implements IRequisitionWorkflowService {
           request.neededByDate,
           purpose,
           notes,
-          RequisitionTypes.StockReplenishment),
+          RequisitionTypes.StockReplenishment,
+          quantityUnit),
         now,
         null))
       return requisition!.id
@@ -461,6 +477,15 @@ export class RequisitionWorkflowService implements IRequisitionWorkflowService {
       return failure(OperationErrorKind.Validation, 'The selected cost code is not active for this project.')
     }
 
+    if (request.quantityUnit && requisition.requestType !== RequisitionTypes.StockReplenishment) {
+      return failure(OperationErrorKind.Validation, 'Trips are for materials bought from a supplier. Ask the store in the material\'s own unit.')
+    }
+    const unitCheck = await this.quantityUnitAsync(requisition.materialId, request.quantityUnit, request.quantity)
+    if (!unitCheck.succeeded) {
+      return failure(unitCheck.errorKind, unitCheck.error!)
+    }
+    const quantityUnit = unitCheck.value!
+
     const purpose = InputNormalizer.optionalText(request.purpose, 'Purpose', 500) ?? NoPurposeGiven
     const notes = InputNormalizer.optionalText(request.notes, 'Notes', 1_000)
     const now = new Date()
@@ -473,6 +498,7 @@ export class RequisitionWorkflowService implements IRequisitionWorkflowService {
         .update(requisitions)
         .set({
           quantity: request.quantity,
+          quantityUnit,
           costCodeId: request.costCodeId,
           neededByDate: request.neededByDate,
           purpose,
@@ -505,7 +531,9 @@ export class RequisitionWorkflowService implements IRequisitionWorkflowService {
           request.quantity,
           request.neededByDate,
           purpose,
-          notes),
+          notes,
+          requisition.requestType,
+          quantityUnit),
         now,
         previousHash))
       return true
@@ -763,6 +791,26 @@ export class RequisitionWorkflowService implements IRequisitionWorkflowService {
     return project !== undefined
   }
 
+  /**
+   * The request's unit: 'Trips' only for a material measured in tonnes, in whole trips; otherwise null (the
+   * material's own unit).
+   */
+  private async quantityUnitAsync(materialId: number, requested: string | null | undefined, quantity: number): Promise<OperationResult<string | null>> {
+    const unit = requested?.trim() ?? ''
+    if (unit === '') return OperationResult.success(null)
+    if (unit.toLowerCase() !== TripsUnit.toLowerCase()) {
+      return failure(OperationErrorKind.Validation, 'Ask for tonnes or trips.')
+    }
+    const [material] = await this.db.select({ unit: materials.unit }).from(materials).where(eq(materials.id, materialId)).limit(1)
+    if (!material || !isTonneUnit(material.unit)) {
+      return failure(OperationErrorKind.Validation, 'Only materials measured in tonnes can be asked for in trips.')
+    }
+    if (!Number.isInteger(quantity) || quantity < 1) {
+      return failure(OperationErrorKind.Validation, 'Trips are whole lorry loads: enter 1, 2, 3 and so on.')
+    }
+    return OperationResult.success(TripsUnit)
+  }
+
   private async materialExistsAsync(materialId: number): Promise<boolean> {
     const [material] = await this.db
       .select({ id: materials.id })
@@ -853,7 +901,8 @@ async function loadRequisitionsAsync(
       requisition: requisitions,
       projectName: projects.name,
       materialName: materials.name,
-      materialUnit: materials.unit,
+      materialUnit: orderUnit,
+      stockUnit: materials.unit,
       costCode: costCodes.code,
       costCodeName: costCodes.name,
       requestedByUserName: requestedByUser.fullName,
@@ -993,8 +1042,12 @@ function serializeRequisitionSnapshot(
   purpose: string,
   notes: string | null,
   requestType: string = RequisitionTypes.SiteUse,
+  quantityUnit: string | null = null,
 ): string {
-  return serializeJson({ projectId, materialId, costCodeId, quantity, neededByDate, purpose, notes, requestType })
+  // The unit is written only for a request in trips, so other snapshots read exactly as before.
+  return serializeJson(quantityUnit
+    ? { projectId, materialId, costCodeId, quantity, quantityUnit, neededByDate, purpose, notes, requestType }
+    : { projectId, materialId, costCodeId, quantity, neededByDate, purpose, notes, requestType })
 }
 
 function validateRequestFields(
@@ -1074,6 +1127,8 @@ function toDto(
     materialId: requisition.materialId,
     materialName: loaded.materialName ?? '',
     materialUnit: loaded.materialUnit ?? '',
+    quantityUnit: requisition.quantityUnit,
+    stockUnit: loaded.stockUnit ?? '',
     costCodeId: requisition.costCodeId,
     costCode: loaded.costCode ?? '',
     costCodeName: loaded.costCodeName ?? '',

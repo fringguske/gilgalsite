@@ -38,11 +38,22 @@ export interface PurchaseOrderLineResponseDto {
   requisitionId: number
   materialId: number
   materialName: string
+  /** The unit the quantity is in: "trips" for an order in trips, otherwise the material's unit. */
   materialUnit: string
   quantity: number
   requiresTechnicalAcceptance: boolean
   unitPrice?: number | null
   lineTotal?: number | null
+  /** 'Trips' for an order in trips, otherwise null. */
+  quantityUnit: string | null
+  /** The material's own unit, which stock is kept in. */
+  stockUnit: string
+  /** For an order in trips: priced 'PerTrip' or 'PerTonne'. */
+  priceBasis: string | null
+  pricePerTonne?: number | null
+  estimatedTonnesPerTrip: number | null
+  /** For an order in trips: the tonnes on the delivery notes of the trips received so far. */
+  receivedTonnes: number | null
 }
 
 export interface PurchaseOrderEventResponseDto {

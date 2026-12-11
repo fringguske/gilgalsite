@@ -7,7 +7,12 @@ export interface RequisitionWorkflowResponseDto {
   projectName: string
   materialId: number
   materialName: string
+  /** The unit the quantity is in: "trips" for a request in trips, otherwise the material's unit. */
   materialUnit: string
+  /** 'Trips' for a request in trips, otherwise null. */
+  quantityUnit: string | null
+  /** The material's own unit, which stock is kept in (tonnes for a request in trips). */
+  stockUnit: string
   costCodeId: number
   costCode: string
   costCodeName: string

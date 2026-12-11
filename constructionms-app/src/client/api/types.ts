@@ -460,7 +460,12 @@ export interface Requisition {
   projectName: string
   materialId: number
   materialName: string
+  /** The unit the quantity is in: "trips" for a request in trips. */
   materialUnit: string
+  /** 'Trips' for a request in trips, otherwise null. */
+  quantityUnit: 'Trips' | null
+  /** The material's own unit, which stock is kept in. */
+  stockUnit: string
   costCodeId: number
   costCode: string
   costCodeName: string
@@ -494,6 +499,7 @@ export interface CreateRequisitionRequest {
   materialId: number
   costCodeId: number
   quantity: number
+  quantityUnit?: 'Trips' | null
   neededByDate: IsoDate
   purpose?: string | null
   notes?: string | null
@@ -511,6 +517,7 @@ export interface CreateStockReplenishmentRequest {
 export interface UpdateRequisitionRequest {
   costCodeId: number
   quantity: number
+  quantityUnit?: 'Trips' | null
   neededByDate: IsoDate
   purpose?: string | null
   notes?: string | null
@@ -623,12 +630,22 @@ export interface PurchaseOrderLine {
   requisitionId: number
   materialId: number
   materialName: string
+  /** "trips" for an order in trips. */
   materialUnit: string
   quantity: number
   requiresTechnicalAcceptance: boolean
   unitPrice?: number | null
   lineTotal?: number | null
+  quantityUnit: 'Trips' | null
+  stockUnit: string
+  priceBasis: PriceBasis | null
+  pricePerTonne?: number | null
+  estimatedTonnesPerTrip: number | null
+  /** The tonnes on the delivery notes of the trips received so far. */
+  receivedTonnes: number | null
 }
+
+export type PriceBasis = 'PerTrip' | 'PerTonne'
 
 export interface PurchaseOrderEvent {
   id: number
@@ -687,6 +704,9 @@ export interface PlacePurchaseOrderRequest {
   requisitionId: number
   supplierId: number
   unitPrice: number
+  priceBasis?: PriceBasis | null
+  pricePerTonne?: number | null
+  estimatedTonnesPerTrip?: number | null
   expectedDeliveryDate: IsoDate
   deliveryLocation?: string | null
   supplierReference?: string | null
@@ -723,6 +743,10 @@ export interface GoodsReceipt {
   technicalAcceptanceStatus: TechnicalAcceptanceStatus
   technicalAcceptanceReviewedByName: string | null
   technicalAcceptanceReviewedAt: IsoDateTime | null
+  quantityUnit: 'Trips' | null
+  stockUnit: string
+  /** For trips: the tonnes on the delivery notes, which went into stock. */
+  acceptedTonnes: number | null
 }
 
 export type TechnicalAcceptanceOutcome = 'Accepted' | 'Rejected'
@@ -826,6 +850,13 @@ export interface SupplierInvoice {
   technicalAcceptanceRejectedCount: number
   latestTechnicalReviewerName: string | null
   latestTechnicalReviewAt: IsoDateTime | null
+  quantityUnit: 'Trips' | null
+  priceBasis: PriceBasis | null
+  orderedPricePerTonne: number | null
+  /** The tonnes on the invoice, and on the delivery notes of the trips accepted. */
+  tonnes: number | null
+  deliveredTonnes: number | null
+  pricePerTonne: number | null
 }
 
 export interface PaymentAuthorization {

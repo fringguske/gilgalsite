@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { todayInKenya } from '@/ConstructionMS.Application/DTOs/Projects/MaterialHistory'
+import { TripsLabel, TripsUnit } from '@/ConstructionMS.Application/Materials/Trips'
 import { and, asc, count, desc, eq, exists, gt, inArray, ne, not, or, sql, type AnyColumn, type SQL } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import {
@@ -98,6 +99,7 @@ interface LoadedReceipt {
   projectName: string
   materialName: string
   materialUnit: string
+  quantityUnit: string | null
   receivedByName: string
   technicalAcceptances: (TechnicalAcceptanceRow & { engineerName: string })[]
 }
@@ -152,6 +154,7 @@ export class InventoryWorkflowService implements IInventoryWorkflowService {
     const condition = dec(accepted).eq(delivered) ? 'Good' : dec(accepted).eq(0) ? 'Damaged' : 'Mixed'
     const evidence = InputNormalizer.optionalText(request.evidenceReference, 'EvidenceReference', 500)
     const rejected = dec(delivered).minus(accepted)
+    const acceptedTonnes = request.acceptedTonnes == null ? null : InputNormalizer.positive(request.acceptedTonnes, 'AcceptedTonnes', 18, 3)
 
     const receiptId = await this.db.transaction(async (tx) => {
       const orders = await tx
@@ -175,6 +178,26 @@ export class InventoryWorkflowService implements IInventoryWorkflowService {
         .where(eq(purchaseOrderLines.purchaseOrderId, order.id))
         .orderBy(asc(purchaseOrderLines.id))
       const line = PurchaseOrderInvariant.requireSingleLine({ lines })
+      // An order in trips counts whole trips; the tonnes on their delivery notes are what goes into stock.
+      const [{ quantityUnit } = { quantityUnit: null }] = await tx
+        .select({ quantityUnit: requisitions.quantityUnit })
+        .from(requisitions)
+        .where(eq(requisitions.id, order.requisitionId))
+        .limit(1)
+      const byTrip = quantityUnit === TripsUnit
+      if (byTrip) {
+        if (!Number.isInteger(delivered) || !Number.isInteger(accepted)) {
+          throw new ArgumentError('Count whole trips: 1, 2, 3 and so on.', 'DeliveredQuantity')
+        }
+        if (accepted > 0 && acceptedTonnes === null) {
+          throw new ArgumentError('Enter the tonnes on the delivery notes of the trips accepted.', 'AcceptedTonnes')
+        }
+        if (accepted === 0 && acceptedTonnes !== null) {
+          throw new ArgumentError('No trips were accepted, so there are no tonnes to add to stock.', 'AcceptedTonnes')
+        }
+      } else if (acceptedTonnes !== null) {
+        throw new ArgumentError('Tonnes are entered only for an order in trips.', 'AcceptedTonnes')
+      }
 
       // A pending engineering check still reserves the outstanding PO quantity, while a
       // technically rejected receipt releases it so the supplier can deliver a replacement.
@@ -211,11 +234,12 @@ export class InventoryWorkflowService implements IInventoryWorkflowService {
           discrepancyNotes: null,
           receivedByUserId: actorUserId,
           receivedAt: now,
+          acceptedTonnes,
         })
         .returning()
       if (dec(accepted).gt(0)) {
-        await changeBalanceAsync(tx, order.projectId, line.materialId, dec(accepted), 'Receipt', 'GoodsReceipt',
-          receipt!.id, receipt!.receiptNumber, actorUserId, null, now)
+        await changeBalanceAsync(tx, order.projectId, line.materialId, dec(acceptedTonnes ?? accepted), 'Receipt', 'GoodsReceipt',
+          receipt!.id, receipt!.receiptNumber, actorUserId, byTrip ? `${accepted} ${accepted === 1 ? 'trip' : 'trips'}` : null, now)
       }
       await this.events.appendAsync({
         chainKey: chain(order.requisitionId),
@@ -227,7 +251,9 @@ export class InventoryWorkflowService implements IInventoryWorkflowService {
         eventType: 'GoodsReceived',
         actorUserId,
         actorRole,
-        details: { delivered, accepted, rejected: toNumber(rejected), condition },
+        details: byTrip
+          ? { delivered, accepted, rejected: toNumber(rejected), condition, unit: TripsUnit, acceptedTonnes }
+          : { delivered, accepted, rejected: toNumber(rejected), condition },
         occurredAt: now,
       }, tx)
       return receipt!.id
@@ -377,7 +403,7 @@ export class InventoryWorkflowService implements IInventoryWorkflowService {
           tx,
           receipt.receipt.projectId,
           receipt.receipt.materialId,
-          dec(receipt.receipt.acceptedQuantity),
+          dec(receipt.receipt.acceptedTonnes ?? receipt.receipt.acceptedQuantity),
           'TechnicalAcceptance',
           'GoodsReceipt',
           receipt.receipt.id,
@@ -1410,10 +1436,12 @@ async function loadReceiptsAsync(db: DbExecutor, filter: SQL | undefined, page: 
       projectName: projects.name,
       materialName: materials.name,
       materialUnit: materials.unit,
+      quantityUnit: requisitions.quantityUnit,
       receivedByName: users.fullName,
     })
     .from(goodsReceipts)
     .innerJoin(purchaseOrders, eq(goodsReceipts.purchaseOrderId, purchaseOrders.id))
+    .leftJoin(requisitions, eq(purchaseOrders.requisitionId, requisitions.id))
     .innerJoin(suppliers, eq(purchaseOrders.supplierId, suppliers.id))
     .innerJoin(purchaseOrderLines, eq(goodsReceipts.purchaseOrderLineId, purchaseOrderLines.id))
     .innerJoin(projects, eq(goodsReceipts.projectId, projects.id))
@@ -1672,11 +1700,14 @@ function toReceiptDto(item: LoadedReceipt): GoodsReceiptResponseDto {
     projectName: item.projectName,
     materialId: item.receipt.materialId,
     materialName: item.materialName,
-    materialUnit: item.materialUnit,
+    materialUnit: item.quantityUnit === TripsUnit ? TripsLabel : item.materialUnit,
     orderedQuantity: item.lineQuantity,
     deliveredQuantity: item.receipt.deliveredQuantity,
     acceptedQuantity: item.receipt.acceptedQuantity,
     rejectedQuantity: item.receipt.rejectedQuantity,
+    quantityUnit: item.quantityUnit,
+    stockUnit: item.materialUnit,
+    acceptedTonnes: item.receipt.acceptedTonnes,
     condition: item.receipt.condition,
     deliveryNoteReference: item.receipt.deliveryNoteReference,
     evidenceReference: item.receipt.evidenceReference,
@@ -1706,7 +1737,7 @@ function toTechnicalAcceptanceDto(item: LoadedReceipt): TechnicalAcceptanceRespo
     supplierName: item.supplierName,
     materialId: item.receipt.materialId,
     materialName: item.materialName,
-    materialUnit: item.materialUnit,
+    materialUnit: item.quantityUnit === TripsUnit ? TripsLabel : item.materialUnit,
     orderedQuantity: item.lineQuantity,
     deliveredQuantity: item.receipt.deliveredQuantity,
     acceptedQuantity: item.receipt.acceptedQuantity,

@@ -34,6 +34,7 @@ import './flat-records.css'
 import { FlatMeta } from './FlatRecord'
 import { DecisionActions, ReviewFacts, ReviewQueue } from './ReviewQueue'
 import { SimilarMaterials } from './SimilarMaterials'
+import { TripsUnit, isTonneUnit } from '@/ConstructionMS.Application/Materials/Trips'
 import { PaperworkLink } from './PurchasePaperworkView'
 import { statusText } from './statusLabels'
 import './live-api.css'
@@ -969,6 +970,8 @@ function CreateRequisitionForm({ restock, projects, materials, openInitially = f
   const [materialId, setMaterialId] = useState('')
   const [costCodeId, setCostCodeId] = useState('')
   const [quantity, setQuantity] = useState('')
+  // Materials in tonnes (ballast, blocks, sand) may be asked for in lorry trips instead.
+  const [inTrips, setInTrips] = useState(false)
   const [neededByDate, setNeededByDate] = useState('')
   const [purpose, setPurpose] = useState('')
   const [notes, setNotes] = useState('')
@@ -986,6 +989,8 @@ function CreateRequisitionForm({ restock, projects, materials, openInitially = f
 
   const selectedProject = projects.find((project) => project.project.id === Number(projectId))
   const selectedMaterial = materials.find((material) => material.id === Number(materialId))
+  const tripsAllowed = restock && isTonneUnit(selectedMaterial?.unit)
+  const askingTrips = tripsAllowed && inTrips
   const costCodes = selectedProject?.costCodes.filter((code) => code.isActive) ?? []
   const materialGroups = useMemo(() => {
     const grouped = new Map<string, Material[]>()
@@ -1043,11 +1048,13 @@ function CreateRequisitionForm({ restock, projects, materials, openInitially = f
         materialId: Number(materialId),
         costCodeId: Number(costCodeId),
         quantity: Number(quantity),
+        quantityUnit: askingTrips ? TripsUnit : null,
         neededByDate,
         purpose: purpose.trim() || null,
         notes: notes.trim() || null,
       })
       onCreated(created)
+      setInTrips(false)
       setMaterialId('')
       setCostCodeId('')
       setQuantity('')
@@ -1209,11 +1216,12 @@ function CreateRequisitionForm({ restock, projects, materials, openInitially = f
               </>
             ) : <>
             <label className="lav-field compact">
-              <span>Quantity</span>
+              <span>{askingTrips ? 'How many trips' : 'Quantity'}</span>
               <input
                 type="number"
-                min="0.001"
-                step="0.001"
+                min={askingTrips ? '1' : '0.001'}
+                step={askingTrips ? '1' : '0.001'}
+                inputMode={askingTrips ? 'numeric' : 'decimal'}
                 value={quantity}
                 onChange={(event) => setQuantity(event.currentTarget.value)}
                 required
@@ -1221,10 +1229,16 @@ function CreateRequisitionForm({ restock, projects, materials, openInitially = f
             </label>
             <label className="lav-field compact">
               <span>Unit of measure</span>
-              <select value={selectedMaterial?.unit ?? ''} disabled aria-label="Unit fixed by selected material">
-                <option value="">Choose material first</option>
-                {selectedMaterial && <option value={selectedMaterial.unit}>{selectedMaterial.unit}</option>}
-              </select>
+              {tripsAllowed
+                ? <select value={askingTrips ? 'trips' : 'tonnes'} onChange={(event) => setInTrips(event.currentTarget.value === 'trips')} aria-label="Ask in tonnes or lorry trips">
+                  <option value="tonnes">{selectedMaterial!.unit}</option>
+                  <option value="trips">trips (lorry loads)</option>
+                </select>
+                : <select value={selectedMaterial?.unit ?? ''} disabled aria-label="Unit fixed by selected material">
+                  <option value="">Choose material first</option>
+                  {selectedMaterial && <option value={selectedMaterial.unit}>{selectedMaterial.unit}</option>}
+                </select>}
+              {askingTrips && <small className="lav-field-hint">The exact tonnes come from the delivery notes and the invoice.</small>}
             </label>
             <label className="lav-field compact">
               <span>Needed by</span>
@@ -1386,6 +1400,7 @@ function ForemanRevisionForm({
       const updated = await requisitionsApi.update(requisition.id, {
         costCodeId: Number(costCodeId),
         quantity: Number(quantity),
+        quantityUnit: requisition.quantityUnit,
         neededByDate,
         purpose: purpose.trim() || null,
         notes: notes.trim() || null,
@@ -1447,8 +1462,8 @@ function ForemanRevisionForm({
           <span>Quantity ({requisition.materialUnit})</span>
           <input
             type="number"
-            min="0.001"
-            step="0.001"
+            min={requisition.quantityUnit ? '1' : '0.001'}
+            step={requisition.quantityUnit ? '1' : '0.001'}
             value={quantity}
             onChange={(event) => setQuantity(event.currentTarget.value)}
             required

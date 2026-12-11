@@ -131,6 +131,10 @@ export const supplierQuotes = pgTable("SupplierQuotes", {
 	validUntil: date("ValidUntil"),
 	notes: varchar("Notes", { length: 1000 }),
 	recordedAt: timestamp("RecordedAt", { withTimezone: true, mode: 'date' }).notNull(),
+	/** For an order in trips: 'PerTrip' or 'PerTonne'. */
+	priceBasis: varchar("PriceBasis", { length: 10 }),
+	pricePerTonne: numeric("PricePerTonne", { precision: 18, scale: 2, mode: 'number' }),
+	estimatedTonnesPerTrip: numeric("EstimatedTonnesPerTrip", { precision: 18, scale: 3, mode: 'number' }),
 });
 
 export const suppliers = pgTable("Suppliers", {
@@ -259,6 +263,9 @@ export const supplierInvoices = pgTable("SupplierInvoices", {
 	ceoDecision: varchar("CeoDecision", { length: 20 }),
 	ceoDecisionNotes: varchar("CeoDecisionNotes", { length: 1000 }),
 	ceoDecisionAt: timestamp("CeoDecisionAt", { withTimezone: true, mode: 'date' }),
+	/** For an order in trips: the tonnes on the invoice, and its price per tonne when priced per tonne. */
+	tonnes: numeric("Tonnes", { precision: 18, scale: 3, mode: 'number' }),
+	pricePerTonne: numeric("PricePerTonne", { precision: 18, scale: 2, mode: 'number' }),
 });
 
 export const paymentAuthorizations = pgTable("PaymentAuthorizations", {
@@ -394,6 +401,8 @@ export const requisitions = pgTable("Requisitions", {
 	workflowRevision: integer("WorkflowRevision").notNull(),
 	costCodeId: integer("CostCodeId").notNull(),
 	requestType: varchar("RequestType", { length: 30 }).notNull(),
+	/** 'Trips' when asked for in lorry trips; null means the material's own unit. */
+	quantityUnit: varchar("QuantityUnit", { length: 10 }),
 });
 
 export const users = pgTable("Users", {
@@ -897,6 +906,8 @@ export const goodsReceipts = pgTable("GoodsReceipts", {
 	receivedByUserId: integer("ReceivedByUserId").notNull(),
 	receivedAt: timestamp("ReceivedAt", { withTimezone: true, mode: 'date' }).notNull(),
 	supplierId: integer("SupplierId").notNull(),
+	/** For trips: the tonnes on the delivery notes of the trips accepted. This is what goes into stock. */
+	acceptedTonnes: numeric("AcceptedTonnes", { precision: 18, scale: 3, mode: 'number' }),
 });
 
 export const materials = pgTable("Materials", {

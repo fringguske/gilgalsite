@@ -58,6 +58,7 @@ import {
   userProjectAssignments,
   users,
 } from '../../Data/schema'
+import { orderUnit, orderUnitOf } from '../../Data/OrderUnit'
 
 
 const fromProject = alias(projects, 'from_project')
@@ -371,7 +372,7 @@ export class MyTasksService implements IMyTasksService {
         projectId: requisitions.projectId,
         projectName: projects.name,
         materialName: materials.name,
-        unit: materials.unit,
+        unit: orderUnit,
       })
       .from(requisitions)
       .innerJoin(projects, eq(requisitions.projectId, projects.id))
@@ -566,7 +567,7 @@ export class MyTasksService implements IMyTasksService {
         projectId: requisitions.projectId,
         projectName: projects.name,
         materialName: materials.name,
-        unit: materials.unit,
+        unit: orderUnit,
       })
       .from(requisitions)
       .innerJoin(projects, eq(requisitions.projectId, projects.id))
@@ -590,7 +591,7 @@ export class MyTasksService implements IMyTasksService {
         receipt: goodsReceipts,
         projectName: projects.name,
         materialName: materials.name,
-        unit: materials.unit,
+        unit: orderUnitOf(purchaseOrders.requisitionId),
         lineQuantity: purchaseOrderLines.quantity,
         supplierName: suppliers.name,
       })
@@ -697,7 +698,7 @@ export class MyTasksService implements IMyTasksService {
         projectId: requisitions.projectId,
         projectName: projects.name,
         materialName: materials.name,
-        unit: materials.unit,
+        unit: orderUnit,
         foremanName: users.fullName,
       })
       .from(requisitions)
@@ -814,7 +815,7 @@ export class MyTasksService implements IMyTasksService {
         projectId: requisitions.projectId,
         projectName: projects.name,
         materialName: materials.name,
-        unit: materials.unit,
+        unit: orderUnit,
       })
       .from(requisitions)
       .innerJoin(projects, eq(requisitions.projectId, projects.id))
@@ -1070,7 +1071,7 @@ export class MyTasksService implements IMyTasksService {
           purchaseOrderId: purchaseOrderLines.purchaseOrderId,
           quantity: purchaseOrderLines.quantity,
           materialName: materials.name,
-          materialUnit: materials.unit,
+          materialUnit: orderUnitOf(purchaseOrderLines.requisitionId),
         })
         .from(purchaseOrderLines)
         .innerJoin(materials, eq(purchaseOrderLines.materialId, materials.id))

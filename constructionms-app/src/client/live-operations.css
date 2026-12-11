@@ -509,3 +509,11 @@ button.audit-chain-row:focus-visible {
 @media (max-width: 560px) {
   .ops-stock-filter .lav-field { width: 100%; }
 }
+
+/* A short line under a store or invoice form field, e.g. where the tonnes of a trips delivery come from. */
+.ops-form .ops-field-hint { display: block; margin-top: 4px; color: #687771; font-size: 11px; line-height: 1.35; font-weight: 500; }
+.ops-form .ops-field-hint.ops-field-warn { color: #8a4b22; font-weight: 650; }
+/* A hint under one field must not push the other inputs in its row down. */
+.ops-form label { align-content: start; }
+.invoice-tonnes { color: #34474f; }
+.invoice-tonnes b { color: #8a4b22; font-weight: 700; }

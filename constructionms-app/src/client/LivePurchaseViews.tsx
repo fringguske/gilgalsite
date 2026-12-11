@@ -12,6 +12,7 @@ import {
   type MaterialCatalogRequest,
   type PurchaseOrder,
   type PurchaseOrderStatus,
+  type PriceBasis,
   type Requisition,
   type SupplierSummary,
 } from './api'
@@ -22,6 +23,7 @@ import './flat-records.css'
 import { FlatMeta } from './FlatRecord'
 import { DecisionActions, ReviewFacts, ReviewQueue } from './ReviewQueue'
 import { SimilarMaterials } from './SimilarMaterials'
+import { tripsText } from '@/ConstructionMS.Application/Materials/Trips'
 
 export interface LiveProcurementViewProps {
   currentUser: CurrentUser
@@ -405,6 +407,11 @@ function PlaceOrderForm({
 }) {
   const [supplierId, setSupplierId] = useState('')
   const [unitPrice, setUnitPrice] = useState('')
+  // A request in trips is priced per trip, or per tonne with the tonnes a trip usually carries.
+  const byTrip = requisition.quantityUnit === 'Trips'
+  const [priceBasis, setPriceBasis] = useState<PriceBasis>('PerTonne')
+  const [pricePerTonne, setPricePerTonne] = useState('')
+  const [tonnesPerTrip, setTonnesPerTrip] = useState('')
   const [expectedDeliveryDate, setExpectedDeliveryDate] = useState(localDate(7))
   const [deliveryLocation, setDeliveryLocation] = useState('')
   const [supplierReference, setSupplierReference] = useState('')
@@ -413,9 +420,20 @@ function PlaceOrderForm({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const supplier = suppliers.find((item) => item.id === Number(supplierId)) ?? null
-  const price = Number(unitPrice)
-  const total = unitPrice !== '' && Number.isFinite(price) && price > 0 ? price * requisition.quantity : null
-  const item = `${formatNumber(requisition.quantity)} ${requisition.materialUnit} ${requisition.materialName}`
+  const perTonne = byTrip && priceBasis === 'PerTonne'
+  const tonnePrice = Number(pricePerTonne)
+  const tonnesEach = Number(tonnesPerTrip)
+  // Priced per tonne, the price of a trip is an estimate: the invoice charges the tonnes actually delivered.
+  const price = perTonne
+    ? (tonnePrice > 0 && tonnesEach > 0 ? Math.round(tonnePrice * tonnesEach * 100) / 100 : NaN)
+    : Number(unitPrice)
+  const total = (perTonne || unitPrice !== '') && Number.isFinite(price) && price > 0 ? price * requisition.quantity : null
+  const item = byTrip
+    ? `${tripsText(requisition.quantity)} of ${requisition.materialName}`
+    : `${formatNumber(requisition.quantity)} ${requisition.materialUnit} ${requisition.materialName}`
+  const priceText = perTonne
+    ? `${formatMoney(tonnePrice)} per tonne (about ${formatNumber(tonnesEach)} t a trip, so about ${formatMoney(price)} a trip)`
+    : `${formatMoney(price)} ${byTrip ? 'a trip' : 'each'}`
 
   async function place() {
     if (busy) return
@@ -426,6 +444,9 @@ function PlaceOrderForm({
         requisitionId: requisition.id,
         supplierId: Number(supplierId),
         unitPrice: price,
+        priceBasis: byTrip ? priceBasis : null,
+        pricePerTonne: perTonne ? tonnePrice : null,
+        estimatedTonnesPerTrip: perTonne ? tonnesEach : null,
         expectedDeliveryDate,
         deliveryLocation: deliveryLocation.trim() || null,
         supplierReference: supplierReference.trim() || null,
@@ -462,9 +483,10 @@ function PlaceOrderForm({
         <div className="lav-order-confirm" role="group" aria-label="Check the order">
           <strong>Place this order with {supplier.name}?</strong>
           <p>
-            {item} at {formatMoney(price)} each, {formatMoney(total)} in total, delivered by{' '}
+            {item} at {priceText}, {perTonne ? 'about ' : ''}{formatMoney(total)} in total, delivered by{' '}
             {formatDate(expectedDeliveryDate)} to {deliveryLocation.trim() || requisition.projectName}.
           </p>
+          {perTonne && <p>The invoice charges the tonnes actually delivered at {formatMoney(tonnePrice)} per tonne.</p>}
           <p>It goes to the CEO for approval, then to the supplier. It cannot be changed afterwards, so check the supplier and price.</p>
           <div className="lav-form-actions">
             <button className="lav-button secondary" type="button" disabled={busy} onClick={() => setReviewing(false)}>Back</button>
@@ -487,10 +509,27 @@ function PlaceOrderForm({
                 ))}
               </select>
             </label>
-            <label className="lav-field compact">
-              <span>Unit price (KES)</span>
+            {byTrip && <label className="lav-field compact">
+              <span>The supplier charges</span>
+              <select value={priceBasis} onChange={(event) => setPriceBasis(event.currentTarget.value as PriceBasis)}>
+                <option value="PerTonne">Per tonne</option>
+                <option value="PerTrip">Per trip</option>
+              </select>
+            </label>}
+            {perTonne ? <>
+              <label className="lav-field compact">
+                <span>Price per tonne (KES)</span>
+                <input type="number" min="0.01" step="0.01" inputMode="decimal" required value={pricePerTonne} onChange={(event) => setPricePerTonne(event.currentTarget.value)} />
+              </label>
+              <label className="lav-field compact">
+                <span>Tonnes a trip usually carries</span>
+                <input type="number" min="0.001" step="0.001" inputMode="decimal" required placeholder="e.g. 17" value={tonnesPerTrip} onChange={(event) => setTonnesPerTrip(event.currentTarget.value)} />
+                <small className="lav-field-hint">For the order estimate only. The invoice charges the real tonnes.</small>
+              </label>
+            </> : <label className="lav-field compact">
+              <span>{byTrip ? 'Price per trip (KES)' : 'Unit price (KES)'}</span>
               <input type="number" min="0.01" step="0.01" inputMode="decimal" required value={unitPrice} onChange={(event) => setUnitPrice(event.currentTarget.value)} />
-            </label>
+            </label>}
             <label className="lav-field compact">
               <span>Expected delivery</span>
               <input type="date" min={localDate()} required value={expectedDeliveryDate} onChange={(event) => setExpectedDeliveryDate(event.currentTarget.value)} />
@@ -509,7 +548,7 @@ function PlaceOrderForm({
             </label>
           </div>
           <div className="lav-form-actions">
-            <span>{total !== null ? `Order total: ${formatMoney(total)}` : 'The quantity is the approved quantity.'}</span>
+            <span>{total !== null ? `Order total: ${perTonne ? 'about ' : ''}${formatMoney(total)}` : 'The quantity is the approved quantity.'}</span>
             <button className="lav-button primary" type="submit">Review order</button>
           </div>
         </>

@@ -1000,7 +1000,7 @@ export const inventoryApi = {
   receipts: (signal?: AbortSignal, query: PageQuery = {}) => request<PaginatedResult<GoodsReceipt>>('/inventory/receipts', { signal }, pageQuery({ page: 1, pageSize: 100, ...query })),
   technicalAcceptances: (query: { page?: number; pageSize?: number; projectId?: number; status?: Exclude<TechnicalAcceptanceStatus, 'NotRequired'> } = {}, signal?: AbortSignal) =>
     request<PaginatedResult<TechnicalAcceptanceWorkItem>>('/inventory/technical-acceptances', { signal }, { page: 1, pageSize: 100, ...query }),
-  receive: (body: { purchaseOrderId: number; deliveredQuantity: number; acceptedQuantity: number; evidenceReference?: string | null }, signal?: AbortSignal) =>
+  receive: (body: { purchaseOrderId: number; deliveredQuantity: number; acceptedQuantity: number; evidenceReference?: string | null; acceptedTonnes?: number | null }, signal?: AbortSignal) =>
     request<GoodsReceipt>('/inventory/receipts', { method: 'POST', body, signal }),
   recordTechnicalAcceptance: (receiptId: number, body: { outcome: TechnicalAcceptanceOutcome; notes: string; evidenceReference?: string | null }, signal?: AbortSignal) =>
     request<TechnicalAcceptanceWorkItem>(`/inventory/receipts/${receiptId}/technical-acceptance`, { method: 'POST', body, signal }),
@@ -1033,7 +1033,7 @@ export const inventoryApi = {
 
 export const financeApi = {
   invoices: (signal?: AbortSignal, query: PageQuery = {}) => request<PaginatedResult<SupplierInvoice>>('/finance/invoices', { signal }, pageQuery({ page: 1, pageSize: 100, ...query })),
-  createInvoice: (body: { purchaseOrderId: number; invoiceNumber: string; quantity: number; unitPrice: number; amount: number; documentReference?: string | null }, signal?: AbortSignal) =>
+  createInvoice: (body: { purchaseOrderId: number; invoiceNumber: string; quantity: number; unitPrice: number; amount: number; documentReference?: string | null; tonnes?: number | null; pricePerTonne?: number | null }, signal?: AbortSignal) =>
     request<SupplierInvoice>('/finance/invoices', { method: 'POST', body, signal }),
   reviewInvoice: (id: number, notes?: string, signal?: AbortSignal) =>
     request<SupplierInvoice>(`/finance/invoices/${id}/review`, { method: 'POST', body: { notes: notes || null }, signal }),

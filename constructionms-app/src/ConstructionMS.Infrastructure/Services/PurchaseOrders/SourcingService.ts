@@ -38,6 +38,7 @@ import {
   userProjectAssignments,
   users,
 } from '../../Data/schema'
+import { orderUnit } from '../../Data/OrderUnit'
 import { PurchaseWorkflowAuthorization } from './PurchaseWorkflowAuthorization'
 
 type SourcingRoundRow = typeof sourcingRounds.$inferSelect
@@ -499,7 +500,7 @@ async function loadRoundsAsync(
       requisition: requisitions,
       projectName: projects.name,
       materialName: materials.name,
-      materialUnit: materials.unit,
+      materialUnit: orderUnit,
       createdByUserName: users.fullName,
     })
     .from(sourcingRounds)

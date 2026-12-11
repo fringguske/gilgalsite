@@ -7,6 +7,7 @@ import {
   KeyNotFoundError,
   UnauthorizedAccessError,
 } from '@/ConstructionMS.Application/Common/Exceptions'
+import { TripsLabel, TripsUnit, tonnesText } from '@/ConstructionMS.Application/Materials/Trips'
 import { dec, formatNumber, roundAwayFromZero, sum, toNumber, type Decimal } from '@/ConstructionMS.Application/Common/Money'
 import { INT_MAX, Pagination } from '@/ConstructionMS.Application/Common/Pagination'
 import { mpesaChannelLabels, settleMpesaCharge } from '@/ConstructionMS.Application/Finance/MpesaCharges'
@@ -43,6 +44,7 @@ import { TechnicalAcceptanceOutcomes } from '@/ConstructionMS.Domain/Entities/In
 import { PurchaseOrderWorkflowStates } from '@/ConstructionMS.Domain/Entities/PurchaseOrderWorkflowStates'
 import { InputNormalizer } from '../../Common/InputNormalizer'
 import { PurchaseOrderInvariant } from '../../Common/PurchaseOrderInvariant'
+import { orderUnit } from '../../Data/OrderUnit'
 import { IsolationLevel, type AppDbContext, type DbExecutor } from '../../Data/AppDbContext'
 import {
   cashAccounts,
@@ -69,6 +71,7 @@ import {
   sourcingRoundEvents,
   sourcingRounds,
   supplierInvoices,
+  supplierQuotes,
   suppliers,
   userProjectAssignments,
   users,
@@ -99,8 +102,8 @@ interface LoadedInvoice {
   supplierName: string
   capturedByName: string
   reviewedByName: string | null
-  lines: { quantity: number; unitPrice: number; materialName: string; materialUnit: string }[]
-  receipts: { acceptedQuantity: number; latestOutcome: string | null }[]
+  lines: InvoiceLine[]
+  receipts: { acceptedQuantity: number; acceptedTonnes: number | null; latestOutcome: string | null }[]
 }
 
 export class FinanceWorkflowService implements IFinanceWorkflowService {
@@ -150,6 +153,8 @@ export class FinanceWorkflowService implements IFinanceWorkflowService {
     const unitPrice = InputNormalizer.positive(request.unitPrice, 'UnitPrice', 18, 2)
     const amount = InputNormalizer.positive(request.amount, 'Amount', 18, 2)
     const document = InputNormalizer.optionalText(request.documentReference, 'DocumentReference', 500)
+    const tonnes = request.tonnes == null ? null : InputNormalizer.positive(request.tonnes, 'Tonnes', 18, 3)
+    const pricePerTonne = request.pricePerTonne == null ? null : InputNormalizer.positive(request.pricePerTonne, 'PricePerTonne', 18, 2)
     const invoiceId = await this.db.transaction(async (tx) => {
       const order = singleOrDefault(await tx
         .select()
@@ -173,10 +178,28 @@ export class FinanceWorkflowService implements IFinanceWorkflowService {
         throw new InvalidOperationError(
           'The full purchase-order quantity must be accepted by Stores before its supplier invoice can enter Finance review.')
       }
+      // An order in trips: the invoice gives its tonnes, and its price per tonne when priced per tonne.
+      const [terms] = await tx
+        .select({ quantityUnit: requisitions.quantityUnit, priceBasis: supplierQuotes.priceBasis, pricePerTonne: supplierQuotes.pricePerTonne })
+        .from(purchaseOrders)
+        .innerJoin(requisitions, eq(purchaseOrders.requisitionId, requisitions.id))
+        .innerJoin(supplierQuotes, eq(purchaseOrders.supplierQuoteId, supplierQuotes.id))
+        .where(eq(purchaseOrders.id, order.id))
+        .limit(1)
+      const tripLine = { ...line, quantityUnit: terms?.quantityUnit ?? null, priceBasis: terms?.priceBasis ?? null, pricePerTonne: terms?.pricePerTonne ?? null }
+      const byTrip = tripLine.quantityUnit === TripsUnit
+      const perTonne = chargedPerTonne(tripLine)
+      if (byTrip && tonnes === null) throw new ArgumentError('Enter the tonnes on the invoice.', 'Tonnes')
+      if (!byTrip && tonnes !== null) throw new ArgumentError('Tonnes are entered only for an order in trips.', 'Tonnes')
+      if (perTonne && pricePerTonne === null) throw new ArgumentError('Enter the price per tonne on the invoice.', 'PricePerTonne')
+      if (!perTonne && pricePerTonne !== null) throw new ArgumentError('This order was priced per trip, not per tonne.', 'PricePerTonne')
+      // Priced per tonne, the order's unit price is only the estimate per trip; the invoice keeps it alongside.
+      const invoiceUnitPrice = perTonne ? line.unitPrice : unitPrice
+      const figures = { quantity, unitPrice: invoiceUnitPrice, amount, tonnes, pricePerTonne }
       // The three-way match runs as the invoice is entered. An invoice that does not match is
       // not saved, so a typing mistake can be corrected without using up the invoice number.
-      const comparison = compareInvoice({ quantity, unitPrice, amount }, line, acceptedQuantity)
-      const differences = invoiceDifferences({ quantity, unitPrice, amount }, line, acceptedQuantity, comparison)
+      const comparison = compareInvoice(figures, tripLine, acceptedQuantity)
+      const differences = invoiceDifferences(figures, tripLine, acceptedQuantity, comparison)
       if (differences.length > 0) {
         throw new InvalidOperationError(
           `The invoice does not match: ${differences.join('; ')}. Check the figures, or ask the supplier for a corrected invoice.`)
@@ -204,12 +227,14 @@ export class FinanceWorkflowService implements IFinanceWorkflowService {
           projectId: order.projectId,
           supplierId: order.supplierId,
           quantity,
-          unitPrice,
+          unitPrice: invoiceUnitPrice,
           amount,
           documentReference: document,
           capturedByUserId: actorUserId,
           capturedAt: now,
           status: InvoiceStatuses.PendingReview,
+          tonnes,
+          pricePerTonne,
         })
         .returning()
       await this.events.appendAsync({
@@ -222,11 +247,14 @@ export class FinanceWorkflowService implements IFinanceWorkflowService {
         eventType: 'InvoiceCaptured',
         actorUserId,
         actorRole,
-        details: { quantity, unitPrice, amount, document },
+        details: byTrip
+          ? { quantity, unit: TripsUnit, unitPrice: invoiceUnitPrice, amount, tonnes, pricePerTonne, document }
+          : { quantity, unitPrice, amount, document },
         occurredAt: now,
       }, tx)
+      const matchNote = byTrip ? `${AutomaticMatchNote} ${tonnesNote(tonnes!, deliveredTonnesOf(receipts))}` : AutomaticMatchNote
       await this.recordMatchAsync(
-        tx, invoice!, acceptedQuantity, comparison, order.requisitionId, actorUserId, actorRole, AutomaticMatchNote, now)
+        tx, invoice!, acceptedQuantity, comparison, order.requisitionId, actorUserId, actorRole, matchNote, now)
       return invoice!.id
     }, Serializable)
     return await this.loadInvoiceAsync(invoiceId)
@@ -261,7 +289,9 @@ export class FinanceWorkflowService implements IFinanceWorkflowService {
         throw new InvalidOperationError(
           'The full purchase-order quantity must be accepted by Stores before Finance can complete the match.')
       }
-      await this.recordMatchAsync(tx, invoice, accepted, compareInvoice(invoice, line, accepted),
+      // Invoices waiting here were entered before orders in trips existed, so they are matched as before.
+      const plainLine = { ...line, quantityUnit: null, priceBasis: null, pricePerTonne: null }
+      await this.recordMatchAsync(tx, invoice, accepted, compareInvoice(invoice, plainLine, accepted),
         order!.requisitionId, actorUserId, actorRole, notes, new Date())
     }, Serializable)
     return await this.loadInvoiceAsync(id)
@@ -875,7 +905,7 @@ export class FinanceWorkflowService implements IFinanceWorkflowService {
         actorName: users.fullName,
         actorRole: controlEvents.actorRole,
         materialName: materials.name,
-        materialUnit: materials.unit,
+        materialUnit: orderUnit,
         requestedQuantity: requisitions.quantity,
         detailsJson: sql<string | null>`${controlEvents.detailsJson}::text`,
         occurredAt: controlEvents.occurredAt,
@@ -916,7 +946,7 @@ export class FinanceWorkflowService implements IFinanceWorkflowService {
           actorName: users.fullName,
           actorRole: requisitionApprovalEvents.actorRole,
           materialName: materials.name,
-          materialUnit: materials.unit,
+          materialUnit: orderUnit,
           requestedQuantity: requisitions.quantity,
           detailsJson: sql<string>`${requisitionApprovalEvents.eventDataJson}::text`,
           occurredAt: requisitionApprovalEvents.occurredAt,
@@ -972,7 +1002,7 @@ export class FinanceWorkflowService implements IFinanceWorkflowService {
           actorName: users.fullName,
           actorRole: sourcingRoundEvents.actorRole,
           materialName: materials.name,
-          materialUnit: materials.unit,
+          materialUnit: orderUnit,
           requestedQuantity: requisitions.quantity,
           notes: sourcingRoundEvents.notes,
           occurredAt: sourcingRoundEvents.occurredAt,
@@ -1028,7 +1058,7 @@ export class FinanceWorkflowService implements IFinanceWorkflowService {
           actorName: users.fullName,
           actorRole: purchaseOrderEvents.actorRole,
           materialName: materials.name,
-          materialUnit: materials.unit,
+          materialUnit: orderUnit,
           requestedQuantity: requisitions.quantity,
           detailsJson: purchaseOrderEvents.detailsJson,
           occurredAt: purchaseOrderEvents.occurredAt,
@@ -1475,12 +1505,13 @@ export async function resolveCashAccountForPostingAsync(
 async function loadReceiptOutcomesAsync(
   db: DbExecutor,
   purchaseOrderIds: number[],
-): Promise<{ purchaseOrderId: number; acceptedQuantity: number; latestOutcome: string | null }[]> {
+): Promise<{ purchaseOrderId: number; acceptedQuantity: number; acceptedTonnes: number | null; latestOutcome: string | null }[]> {
   if (purchaseOrderIds.length === 0) return []
   return await db
     .select({
       purchaseOrderId: goodsReceipts.purchaseOrderId,
       acceptedQuantity: goodsReceipts.acceptedQuantity,
+      acceptedTonnes: goodsReceipts.acceptedTonnes,
       latestOutcome: sql<string | null>`(
         SELECT review."Outcome" FROM "GoodsReceiptTechnicalAcceptances" AS review
         WHERE review."GoodsReceiptId" = ${goodsReceipts.id}
@@ -1501,10 +1532,43 @@ interface InvoiceComparison {
   expectedAmount: Decimal
 }
 
-type InvoiceFigures = { quantity: Decimal.Value; unitPrice: Decimal.Value; amount: Decimal.Value }
+type InvoiceFigures = {
+  quantity: Decimal.Value
+  unitPrice: Decimal.Value
+  amount: Decimal.Value
+  tonnes?: Decimal.Value | null
+  pricePerTonne?: Decimal.Value | null
+}
 
-/** The three-way match: invoice against the order price and what Stores accepted as good. */
-function compareInvoice(invoice: InvoiceFigures, line: { unitPrice: Decimal.Value }, accepted: Decimal): InvoiceComparison {
+interface InvoiceLine {
+  quantity: number
+  unitPrice: number
+  materialName: string
+  materialUnit: string
+  quantityUnit: string | null
+  priceBasis: string | null
+  pricePerTonne: number | null
+}
+
+/** An order in trips priced per tonne is charged by the tonne: the invoice's tonnes × the agreed price per tonne. */
+function chargedPerTonne(line: Pick<InvoiceLine, 'quantityUnit' | 'priceBasis'>): boolean {
+  return line.quantityUnit === TripsUnit && line.priceBasis === 'PerTonne'
+}
+
+/**
+ * The three-way match: invoice against the order price and what Stores accepted as good. An order in trips is
+ * matched on the trips; priced per tonne, its total is the invoice's tonnes at the agreed price per tonne.
+ */
+function compareInvoice(invoice: InvoiceFigures, line: Pick<InvoiceLine, 'unitPrice' | 'quantityUnit' | 'priceBasis' | 'pricePerTonne'>, accepted: Decimal): InvoiceComparison {
+  if (chargedPerTonne(line)) {
+    const expectedAmount = roundAwayFromZero(dec(invoice.tonnes ?? 0).times(invoice.pricePerTonne ?? 0), 2)
+    return {
+      quantityMatches: dec(invoice.quantity).eq(accepted),
+      priceMatches: invoice.pricePerTonne != null && line.pricePerTonne != null && dec(invoice.pricePerTonne).eq(line.pricePerTonne),
+      amountMatches: dec(invoice.amount).eq(expectedAmount),
+      expectedAmount,
+    }
+  }
   const expectedAmount = roundAwayFromZero(dec(invoice.quantity).times(invoice.unitPrice), 2)
   return {
     quantityMatches: dec(invoice.quantity).eq(accepted),
@@ -1516,22 +1580,48 @@ function compareInvoice(invoice: InvoiceFigures, line: { unitPrice: Decimal.Valu
 
 function invoiceDifferences(
   invoice: InvoiceFigures,
-  line: { unitPrice: Decimal.Value },
+  line: Pick<InvoiceLine, 'unitPrice' | 'quantityUnit' | 'priceBasis' | 'pricePerTonne'>,
   accepted: Decimal,
   comparison: InvoiceComparison,
 ): string[] {
   const differences: string[] = []
+  const trips = line.quantityUnit === TripsUnit ? ' trips' : ''
   if (!comparison.quantityMatches) {
-    differences.push(`Stores accepted ${dec(accepted).toString()} as good, the invoice charges for ${dec(invoice.quantity).toString()}`)
+    differences.push(`Stores accepted ${dec(accepted).toString()}${trips} as good, the invoice charges for ${dec(invoice.quantity).toString()}${trips}`)
+  }
+  if (chargedPerTonne(line)) {
+    if (!comparison.priceMatches) {
+      differences.push(`the agreed price is KES ${formatNumber(line.pricePerTonne ?? 0)} per tonne, the invoice says KES ${formatNumber(invoice.pricePerTonne ?? 0)}`)
+    }
+    if (!comparison.amountMatches) {
+      differences.push(`${dec(invoice.tonnes ?? 0).toString()} t × ${formatNumber(invoice.pricePerTonne ?? 0)} is KES ${formatNumber(comparison.expectedAmount)}, `
+        + `the invoice total says KES ${formatNumber(invoice.amount)}`)
+    }
+    return differences
   }
   if (!comparison.priceMatches) {
-    differences.push(`the order price is KES ${formatNumber(line.unitPrice)}, the invoice says KES ${formatNumber(invoice.unitPrice)}`)
+    differences.push(`the order price is KES ${formatNumber(line.unitPrice)}${trips ? ' per trip' : ''}, the invoice says KES ${formatNumber(invoice.unitPrice)}`)
   }
   if (!comparison.amountMatches) {
-    differences.push(`${dec(invoice.quantity).toString()} × ${formatNumber(invoice.unitPrice)} is KES ${formatNumber(comparison.expectedAmount)}, `
+    differences.push(`${dec(invoice.quantity).toString()}${trips} × ${formatNumber(invoice.unitPrice)} is KES ${formatNumber(comparison.expectedAmount)}, `
       + `the invoice total says KES ${formatNumber(invoice.amount)}`)
   }
   return differences
+}
+
+/** The tonnes on the delivery notes of the trips Stores accepted (those not rejected at a check). */
+function deliveredTonnesOf(receipts: { acceptedQuantity: number; acceptedTonnes: number | null; latestOutcome: string | null }[]): Decimal | null {
+  const counted = receipts.filter(item => item.acceptedTonnes !== null && item.latestOutcome !== TechnicalAcceptanceOutcomes.Rejected)
+  return counted.length === 0 ? null : sum(counted.map(item => item.acceptedTonnes!))
+}
+
+/** For the CEO: how the invoice's tonnes compare with the delivery notes. */
+function tonnesNote(invoiceTonnes: Decimal.Value, delivered: Decimal | null): string {
+  if (delivered === null) return `Invoice: ${tonnesText(toNumber(invoiceTonnes))}.`
+  const difference = dec(invoiceTonnes).minus(delivered)
+  if (difference.eq(0)) return `Invoice and delivery notes both ${tonnesText(toNumber(delivered))}.`
+  return `Invoice ${tonnesText(toNumber(invoiceTonnes))}, delivery notes ${tonnesText(toNumber(delivered))}: `
+    + `${tonnesText(toNumber(difference.abs()))} ${difference.gt(0) ? 'more' : 'less'} on the invoice.`
 }
 
 function quantityEligibleForInvoice(receipts: { acceptedQuantity: number; latestOutcome: string | null }[]): Decimal {
@@ -1573,9 +1663,15 @@ async function loadInvoicesAsync(db: DbExecutor, filter: SQL | undefined, page: 
       unitPrice: purchaseOrderLines.unitPrice,
       materialName: materials.name,
       materialUnit: materials.unit,
+      quantityUnit: requisitions.quantityUnit,
+      priceBasis: supplierQuotes.priceBasis,
+      pricePerTonne: supplierQuotes.pricePerTonne,
     })
     .from(purchaseOrderLines)
     .innerJoin(materials, eq(purchaseOrderLines.materialId, materials.id))
+    .leftJoin(requisitions, eq(purchaseOrderLines.requisitionId, requisitions.id))
+    .leftJoin(purchaseOrders, eq(purchaseOrderLines.purchaseOrderId, purchaseOrders.id))
+    .leftJoin(supplierQuotes, eq(purchaseOrders.supplierQuoteId, supplierQuotes.id))
     .where(inArray(purchaseOrderLines.purchaseOrderId, orderIds))
     .orderBy(asc(purchaseOrderLines.id))
   const receipts = await loadReceiptOutcomesAsync(db, orderIds)
@@ -1647,7 +1743,7 @@ async function loadPaymentsAsync(db: DbExecutor, filter: SQL | undefined, page: 
       supplierName: suppliers.name,
       materialName: materials.name,
       quantity: supplierInvoices.quantity,
-      unit: materials.unit,
+      unit: sql<string>`CASE WHEN (SELECT request."QuantityUnit" FROM "Requisitions" request WHERE request."Id" = ${purchaseOrderLines.requisitionId}) = ${TripsUnit} THEN ${TripsLabel} ELSE ${materials.unit} END`,
     })
     .from(payments)
     .innerJoin(paymentAuthorizations, eq(payments.paymentAuthorizationId, paymentAuthorizations.id))
@@ -1694,6 +1790,8 @@ function toInvoiceDto(
     dec(receipt.acceptedQuantity).gt(0) && receipt.latestOutcome !== TechnicalAcceptanceOutcomes.Rejected)
   const accepted = invoice.receivedQuantitySnapshot ?? toNumber(sum(relevantReceipts.map(receipt => receipt.acceptedQuantity)))
   const reviewed = invoice.reviewedAt !== null
+  const comparison = compareInvoice(invoice, line, dec(accepted))
+  const deliveredTonnes = deliveredTonnesOf(item.receipts)
   return {
     id: invoice.id,
     invoiceNumber: invoice.invoiceNumber,
@@ -1705,7 +1803,7 @@ function toInvoiceDto(
     supplierId: invoice.supplierId,
     supplierName: item.supplierName,
     materialName: line.materialName,
-    materialUnit: line.materialUnit,
+    materialUnit: line.quantityUnit === TripsUnit ? TripsLabel : line.materialUnit,
     orderedQuantity: line.quantity,
     orderedUnitPrice: line.unitPrice,
     acceptedQuantity: accepted,
@@ -1713,10 +1811,16 @@ function toInvoiceDto(
     unitPrice: invoice.unitPrice,
     amount: invoice.amount,
     documentReference: invoice.documentReference,
+    quantityUnit: line.quantityUnit,
+    priceBasis: line.quantityUnit === TripsUnit ? line.priceBasis ?? 'PerTrip' : null,
+    orderedPricePerTonne: line.pricePerTonne,
+    tonnes: invoice.tonnes,
+    deliveredTonnes: deliveredTonnes === null ? null : toNumber(deliveredTonnes),
+    pricePerTonne: invoice.pricePerTonne,
     status: invoice.status,
-    quantityMatches: reviewed && dec(invoice.quantity).eq(accepted),
-    priceMatches: reviewed && dec(invoice.unitPrice).eq(line.unitPrice),
-    amountMatches: reviewed && dec(invoice.amount).eq(roundAwayFromZero(dec(invoice.quantity).times(invoice.unitPrice), 2)),
+    quantityMatches: reviewed && comparison.quantityMatches,
+    priceMatches: reviewed && comparison.priceMatches,
+    amountMatches: reviewed && comparison.amountMatches,
     requiresTechnicalAcceptance: false,
     technicalAcceptanceStatus: 'NotRequired',
     technicalAcceptanceRequiredCount: 0,

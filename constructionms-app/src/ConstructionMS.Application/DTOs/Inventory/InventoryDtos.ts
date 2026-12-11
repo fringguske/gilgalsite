@@ -9,6 +9,8 @@ export const ReceiveGoodsRequestDto = dto({
   deliveredQuantity: f.decimal().range('0.001', QUANTITY_MAX).decimalPrecision(18, 3),
   acceptedQuantity: f.decimal().range('0', QUANTITY_MAX).decimalPrecision(18, 3),
   evidenceReference: f.string().nullable().stringLength(500),
+  /** For an order in trips: the tonnes on the delivery notes of the trips accepted. These go into stock. */
+  acceptedTonnes: f.decimal().nullable().range('0.001', QUANTITY_MAX).decimalPrecision(18, 3),
 })
 export type ReceiveGoodsRequestDto = InferDto<typeof ReceiveGoodsRequestDto>
 
@@ -100,11 +102,18 @@ export interface GoodsReceiptResponseDto {
   projectName: string
   materialId: number
   materialName: string
+  /** The unit the quantities are in: "trips" for an order in trips, otherwise the material's unit. */
   materialUnit: string
   orderedQuantity: number
   deliveredQuantity: number
   acceptedQuantity: number
   rejectedQuantity: number
+  /** 'Trips' for an order in trips, otherwise null. */
+  quantityUnit: string | null
+  /** The material's own unit, which stock is kept in. */
+  stockUnit: string
+  /** For trips: the tonnes on the delivery notes of the trips accepted, which went into stock. */
+  acceptedTonnes: number | null
   condition: string
   deliveryNoteReference: string
   evidenceReference: string | null

@@ -8,6 +8,10 @@ export const CreateSupplierInvoiceRequestDto = dto({
   unitPrice: f.decimal().range('0.01', '9999999999999999.99').decimalPrecision(18, 2),
   amount: f.decimal().range('0.01', '9999999999999999.99').decimalPrecision(18, 2),
   documentReference: f.string().nullable().stringLength(500),
+  /** For an order in trips: the tonnes on the invoice. */
+  tonnes: f.decimal().nullable().range('0.001', '999999999999999.999').decimalPrecision(18, 3),
+  /** For an order in trips priced per tonne: the invoice's price per tonne. */
+  pricePerTonne: f.decimal().nullable().range('0.01', '9999999999999999.99').decimalPrecision(18, 2),
 })
 export type CreateSupplierInvoiceRequestDto = InferDto<typeof CreateSupplierInvoiceRequestDto>
 
@@ -53,6 +57,7 @@ export interface SupplierInvoiceResponseDto {
   supplierId: number
   supplierName: string
   materialName: string
+  /** The unit the quantities are in: "trips" for an order in trips, otherwise the material's unit. */
   materialUnit: string
   orderedQuantity: number
   orderedUnitPrice: number
@@ -61,6 +66,15 @@ export interface SupplierInvoiceResponseDto {
   unitPrice: number
   amount: number
   documentReference: string | null
+  /** 'Trips' for an order in trips, otherwise null. */
+  quantityUnit: string | null
+  /** For an order in trips: priced 'PerTrip' or 'PerTonne', the agreed price per tonne, and the tonnes. */
+  priceBasis: string | null
+  orderedPricePerTonne: number | null
+  /** The tonnes on the invoice, and on the delivery notes of the trips accepted into the store. */
+  tonnes: number | null
+  deliveredTonnes: number | null
+  pricePerTonne: number | null
   status: string
   quantityMatches: boolean
   priceMatches: boolean

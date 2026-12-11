@@ -450,6 +450,7 @@ export async function loadProgressOrdersAsync(db: DbExecutor, requisitionIds: nu
       purchaseOrderId: goodsReceipts.purchaseOrderId,
       receiptNumber: goodsReceipts.receiptNumber,
       acceptedQuantity: goodsReceipts.acceptedQuantity,
+      acceptedTonnes: goodsReceipts.acceptedTonnes,
       deliveredQuantity: goodsReceipts.deliveredQuantity,
       receivedByUserId: goodsReceipts.receivedByUserId,
       receivedAt: goodsReceipts.receivedAt,

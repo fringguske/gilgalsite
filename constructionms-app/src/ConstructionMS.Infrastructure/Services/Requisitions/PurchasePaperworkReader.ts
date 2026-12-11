@@ -138,7 +138,8 @@ function receiptDetail(receipt: Order['receipts'][number], requiresCheck: boolea
   if (receipt.latestReviewOutcome === TechnicalAcceptanceOutcomes.Rejected) return `${arrived} · engineer rejected`
   if (requiresCheck && receipt.acceptedQuantity > 0 && !receipt.postedToStock
     && !receipt.latestReviewOutcome) return `${arrived} · waiting for engineer check`
-  return `${arrived} · ${quant(receipt.acceptedQuantity, unit)} accepted`
+  const tonnes = receipt.acceptedTonnes === null ? '' : ` · ${quant(receipt.acceptedTonnes, 't')} on the delivery notes`
+  return `${arrived} · ${quant(receipt.acceptedQuantity, unit)} accepted${tonnes}`
 }
 
 function quant(value: number | ReturnType<typeof dec>, unit: string) {

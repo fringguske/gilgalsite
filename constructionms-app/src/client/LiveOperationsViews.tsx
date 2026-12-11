@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'rea
 import { Link, useSearchParams } from 'react-router'
 import { formatNumber } from '@/ConstructionMS.Application/Common/Money'
 import { MpesaChannels, mpesaChannelLabels, mpesaCharge, mpesaPaidToText } from '@/ConstructionMS.Application/Finance/MpesaCharges'
+import { tonnesText, tripsText } from '@/ConstructionMS.Application/Materials/Trips'
 import { todayInKenya, type HistoryPaidRecord, type HistoryPaidRecordFilters } from '@/ConstructionMS.Application/DTOs/Projects/MaterialHistory'
 import {
   ApiError,
@@ -298,7 +299,8 @@ function InventoryEvidenceRegister({ currentUser, receipts, issues, expanded = f
     <div className="record-evidence-list">
       {receipts.map(receipt => <article key={`receipt-${receipt.id}`}>
         <div><strong>{receipt.materialName} · {receipt.receiptNumber}</strong><small>{receipt.projectName} · received {when(receipt.receivedAt)} by {receipt.receivedByName}</small>
-          {expanded && <small>{receipt.acceptedQuantity} {receipt.materialUnit} accepted · {receipt.supplierName}</small>}
+          {receipt.acceptedTonnes !== null && <small>{tripsText(receipt.acceptedQuantity)} accepted · {tonnesText(receipt.acceptedTonnes)} on the delivery notes</small>}
+          {expanded && receipt.acceptedTonnes === null && <small>{receipt.acceptedQuantity} {receipt.materialUnit} accepted · {receipt.supplierName}</small>}
           <PaperworkLink requisitionId={receipt.requisitionId} kind="delivery" id={receipt.id}/>
         </div>
         <EvidenceFiles sourceType="GoodsReceipt" sourceId={receipt.id} kind="DeliveryNote" label="Delivery files" canUpload={currentUser.role === 'Storekeeper' && receipt.receivedByName === currentUser.fullName}/>
@@ -468,7 +470,7 @@ function StorekeeperActions({ currentUser, projectSummaries, orders, receipts, r
   const [receiving, setReceiving] = useState(() => {
     const order = orders.find(item => item.id === Number(searchParams.get('orderId')))
     const remaining = order ? (order.lines[0]?.quantity ?? 0) - committedReceiptQuantity(order, receipts) : 0
-    return { purchaseOrderId: order && remaining > 0 ? String(order.id) : '', delivered: '', accepted: '', evidence: '' }
+    return { purchaseOrderId: order && remaining > 0 ? String(order.id) : '', delivered: '', accepted: '', evidence: '', tonnes: '' }
   })
   const [issuing, setIssuing] = useState({ requisitionId: '', quantity: '', notes: '' })
   const [count, setCount] = useState({ projectId: '', materialId: '', quantity: '', notes: '' })
@@ -487,6 +489,9 @@ function StorekeeperActions({ currentUser, projectSummaries, orders, receipts, r
   const selectedReq = requisitions.find(item => item.id === Number(issuing.requisitionId))
   const selectedOrder = orders.find(item => item.id === Number(receiving.purchaseOrderId))
   const selectedOrderLine = selectedOrder?.lines[0]
+  // An order in trips: count whole trips, and type the tonnes on their delivery notes (that is what goes into stock).
+  const tripsOrder = selectedOrderLine?.quantityUnit === 'Trips'
+  const receivingAccepted = Number(receiving.accepted)
   const selectedBalance = balances.find(item => item.projectId === Number(count.projectId) && item.materialId === Number(count.materialId))
   const receiptTransfer = transfers.find(item => item.id === receiptTransferId)
   const replenishmentProject = projectSummaries.find(item => item.project.id === Number(replenishment.projectId))
@@ -529,10 +534,12 @@ function StorekeeperActions({ currentUser, projectSummaries, orders, receipts, r
       <div className="ops-fields"><label><span>Quantity</span><input type="number" min="0.001" step="0.001" required value={replenishment.quantity} onChange={event => setReplenishment({ ...replenishment, quantity: event.target.value })}/></label><label><span>Unit</span><select disabled value={replenishmentMaterial?.unit ?? ''}><option>{replenishmentMaterial?.unit || 'Choose material'}</option></select></label></div>
       <label><span>Needed in store by</span><input type="date" required value={replenishment.neededByDate} onChange={event => setReplenishment({ ...replenishment, neededByDate: event.target.value })}/></label><label><span>Notes (optional)</span><input maxLength={1000} value={replenishment.notes} onChange={event => setReplenishment({ ...replenishment, notes: event.target.value })}/></label><button className="lav-button primary" disabled={busy}>Request store stock</button>
     </form>}
-    {activeAction === 'receive' && <form className="lav-panel ops-form" onSubmit={event => { event.preventDefault(); void submit(() => inventoryApi.receive({ purchaseOrderId: Number(receiving.purchaseOrderId), deliveredQuantity: Number(receiving.delivered), acceptedQuantity: Number(receiving.accepted), evidenceReference: receiving.evidence || null }), Number(receiving.accepted) > 0 ? 'Delivery saved and the good ones added to the store.' : 'Delivery saved with nothing added to stock.').then(saved => { if (saved) setReceiving({ purchaseOrderId: '', delivered: '', accepted: '', evidence: '' }) }) }}>
+    {activeAction === 'receive' && <form className="lav-panel ops-form" onSubmit={event => { event.preventDefault(); void submit(() => inventoryApi.receive({ purchaseOrderId: Number(receiving.purchaseOrderId), deliveredQuantity: Number(receiving.delivered), acceptedQuantity: receivingAccepted, evidenceReference: receiving.evidence || null, acceptedTonnes: tripsOrder && receivingAccepted > 0 ? Number(receiving.tonnes) : null }), receivingAccepted > 0 ? tripsOrder ? `${tripsText(receivingAccepted)} received and ${tonnesText(Number(receiving.tonnes))} added to the store.` : 'Delivery saved and the good ones added to the store.' : 'Delivery saved with nothing added to stock.').then(saved => { if (saved) setReceiving({ purchaseOrderId: '', delivered: '', accepted: '', evidence: '', tonnes: '' }) }) }}>
       <h2>Receive delivery</h2>
-      <label><span>Order</span><select required value={receiving.purchaseOrderId} onChange={e => setReceiving({ purchaseOrderId: e.target.value, delivered: '', accepted: '', evidence: '' })}><option value="">Choose order</option>{expectedOrders.map(order => { const committed = committedReceiptQuantity(order, receipts); const line = order.lines[0]; return <option value={order.id} key={order.id}>{line?.materialName} · {order.supplierName} · {line ? line.quantity - committed : 0} {line?.materialUnit} outstanding</option> })}</select></label>
-      <div className="ops-fields three"><label><span>Delivered</span><input type="number" min="0.001" step="0.001" required value={receiving.delivered} onChange={e => setReceiving({ ...receiving, delivered: e.target.value, accepted: receiving.accepted === '' || receiving.accepted === receiving.delivered ? e.target.value : receiving.accepted })}/></label><label><span>How many good ones arrived?</span><input type="number" min="0" max={receiving.delivered || undefined} step="0.001" required value={receiving.accepted} onChange={e => setReceiving({ ...receiving, accepted: e.target.value })}/></label><label><span>Unit</span><select disabled value={selectedOrderLine?.materialUnit ?? ''}><option>{selectedOrderLine?.materialUnit || 'Choose order'}</option></select></label></div>
+      <label><span>Order</span><select required value={receiving.purchaseOrderId} onChange={e => setReceiving({ purchaseOrderId: e.target.value, delivered: '', accepted: '', evidence: '', tonnes: '' })}><option value="">Choose order</option>{expectedOrders.map(order => { const committed = committedReceiptQuantity(order, receipts); const line = order.lines[0]; return <option value={order.id} key={order.id}>{line?.materialName} · {order.supplierName} · {line ? line.quantity - committed : 0} {line?.materialUnit} outstanding</option> })}</select></label>
+      <div className="ops-fields three"><label><span>{tripsOrder ? 'Trips delivered' : 'Delivered'}</span><input type="number" min={tripsOrder ? '1' : '0.001'} step={tripsOrder ? '1' : '0.001'} required value={receiving.delivered} onChange={e => setReceiving({ ...receiving, delivered: e.target.value, accepted: receiving.accepted === '' || receiving.accepted === receiving.delivered ? e.target.value : receiving.accepted })}/></label><label><span>{tripsOrder ? 'Good trips accepted' : 'How many good ones arrived?'}</span><input type="number" min="0" max={receiving.delivered || undefined} step={tripsOrder ? '1' : '0.001'} required value={receiving.accepted} onChange={e => setReceiving({ ...receiving, accepted: e.target.value })}/></label>{tripsOrder
+        ? <label><span>Tonnes on the delivery notes</span><input type="number" min="0.001" step="0.001" inputMode="decimal" required={receivingAccepted > 0} disabled={receiving.accepted !== '' && receivingAccepted === 0} placeholder="e.g. 34.2" value={receiving.tonnes} onChange={e => setReceiving({ ...receiving, tonnes: e.target.value })}/><small className="ops-field-hint">Add up the weighing notes of the good trips. This goes into stock.</small></label>
+        : <label><span>Unit</span><select disabled value={selectedOrderLine?.materialUnit ?? ''}><option>{selectedOrderLine?.materialUnit || 'Choose order'}</option></select></label>}</div>
       <label><span>Evidence reference (optional)</span><input placeholder="Photo/file reference" value={receiving.evidence} onChange={e => setReceiving({ ...receiving, evidence: e.target.value })}/></label>
       <button className="lav-button primary" disabled={busy}>Save delivery</button>
     </form>}
@@ -1017,16 +1024,38 @@ function InvoiceCapture({ orders, receipts, invoices, preferredOrderId, onRun }:
   })
   function fieldsFor(order?: PurchaseOrder) {
     const accepted = order ? invoiceEligibleQuantity(order, receipts) : 0
-    const unitPrice = order?.lines[0]?.unitPrice ?? 0
+    const orderLine = order?.lines[0]
+    const unitPrice = orderLine?.unitPrice ?? 0
+    const perTonne = orderLine?.quantityUnit === 'Trips' && orderLine.priceBasis === 'PerTonne'
     return {
       order: order ? String(order.id) : '', number: '', document: '',
       quantity: accepted ? String(accepted) : '', price: unitPrice ? String(unitPrice) : '',
-      amount: accepted && unitPrice ? (accepted * unitPrice).toFixed(2) : '',
+      // Priced per tonne, the total waits for the invoice's tonnes.
+      amount: !perTonne && accepted && unitPrice ? (accepted * unitPrice).toFixed(2) : '',
+      tonnes: '', pricePerTonne: perTonne && orderLine?.pricePerTonne ? String(orderLine.pricePerTonne) : '',
     }
   }
   const [form, setForm] = useState(() => fieldsFor(available.find(order => order.id === preferredOrderId)))
   const line = orders.find(order => order.id === Number(form.order))?.lines[0]
-  return <form className="lav-panel ops-form ops-invoice-form" onSubmit={event => { event.preventDefault(); void onRun(() => financeApi.createInvoice({ purchaseOrderId: Number(form.order), invoiceNumber: form.number, quantity: Number(form.quantity), unitPrice: Number(form.price), amount: Number(form.amount), documentReference: form.document || null }), 'Invoice recorded and matched. It now waits for the CEO to approve payment.').then(saved => { if (saved) setForm(fieldsFor()) }) }}><h2>Capture supplier invoice</h2><div className="ops-fields four"><label><span>Issued PO ready for invoice</span><select required value={form.order} onChange={event => setForm(fieldsFor(available.find(order => order.id === Number(event.target.value))))}><option value="">Choose order</option>{available.map(order => { const accepted = invoiceEligibleQuantity(order, receipts); return <option value={order.id} key={order.id}>{order.purchaseOrderNumber} · {order.supplierName} · {accepted} {order.lines[0]?.materialUnit} accepted</option> })}</select></label><label><span>Invoice number</span><input required value={form.number} onChange={e => setForm({ ...form, number: e.target.value })}/></label><label><span>Quantity {line ? `(${line.materialUnit})` : ''}</span><input type="number" min="0.001" step="0.001" required value={form.quantity} onChange={e => setForm({ ...form, quantity: e.target.value })}/></label><label><span>Unit price</span><input type="number" min="0.01" step="0.01" required value={form.price} onChange={e => setForm({ ...form, price: e.target.value })}/></label><label><span>Invoice amount</span><input type="number" min="0.01" step="0.01" required value={form.amount} onChange={e => setForm({ ...form, amount: e.target.value })}/></label><label><span>Document reference</span><input value={form.document} onChange={e => setForm({ ...form, document: e.target.value })}/></label></div><button className="lav-button primary">Record invoice</button></form>
+  // An order in trips: the invoice gives its tonnes; priced per tonne, its total is tonnes × price per tonne.
+  const tripsOrder = line?.quantityUnit === 'Trips'
+  const perTonne = tripsOrder && line?.priceBasis === 'PerTonne'
+  const withTonnes = (next: typeof form) => {
+    const tonnes = Number(next.tonnes)
+    const price = Number(next.pricePerTonne)
+    return perTonne && tonnes > 0 && price > 0 ? { ...next, amount: (Math.round(tonnes * price * 100) / 100).toFixed(2) } : next
+  }
+  const tonnesGap = tripsOrder && line?.receivedTonnes != null && form.tonnes !== '' ? Number(form.tonnes) - line.receivedTonnes : null
+  return <form className="lav-panel ops-form ops-invoice-form" onSubmit={event => { event.preventDefault(); void onRun(() => financeApi.createInvoice({
+    purchaseOrderId: Number(form.order), invoiceNumber: form.number, quantity: Number(form.quantity),
+    unitPrice: perTonne ? line!.unitPrice ?? Number(form.price) : Number(form.price), amount: Number(form.amount), documentReference: form.document || null,
+    tonnes: tripsOrder ? Number(form.tonnes) : null, pricePerTonne: perTonne ? Number(form.pricePerTonne) : null,
+  }), 'Invoice recorded and matched. It now waits for the CEO to approve payment.').then(saved => { if (saved) setForm(fieldsFor()) }) }}><h2>Capture supplier invoice</h2><div className="ops-fields four"><label><span>Issued PO ready for invoice</span><select required value={form.order} onChange={event => setForm(fieldsFor(available.find(order => order.id === Number(event.target.value))))}><option value="">Choose order</option>{available.map(order => { const accepted = invoiceEligibleQuantity(order, receipts); return <option value={order.id} key={order.id}>{order.purchaseOrderNumber} · {order.supplierName} · {accepted} {order.lines[0]?.materialUnit} accepted</option> })}</select></label><label><span>Invoice number</span><input required value={form.number} onChange={e => setForm({ ...form, number: e.target.value })}/></label><label><span>{tripsOrder ? 'Trips' : `Quantity ${line ? `(${line.materialUnit})` : ''}`}</span><input type="number" min={tripsOrder ? '1' : '0.001'} step={tripsOrder ? '1' : '0.001'} required value={form.quantity} onChange={e => setForm({ ...form, quantity: e.target.value })}/></label>
+    {tripsOrder && <label><span>Tonnes on the invoice</span><input type="number" min="0.001" step="0.001" inputMode="decimal" required value={form.tonnes} onChange={e => setForm(withTonnes({ ...form, tonnes: e.target.value }))}/>{line?.receivedTonnes != null && <small className={`ops-field-hint${tonnesGap !== null && Math.abs(tonnesGap) > 0.0005 ? ' ops-field-warn' : ''}`}>Delivery notes: {tonnesText(line.receivedTonnes)}{tonnesGap !== null && Math.abs(tonnesGap) > 0.0005 ? ` · ${tonnesText(Math.abs(tonnesGap))} ${tonnesGap > 0 ? 'more' : 'less'} on the invoice (the CEO sees this)` : ''}</small>}</label>}
+    {perTonne
+      ? <label><span>Price per tonne</span><input type="number" min="0.01" step="0.01" required value={form.pricePerTonne} onChange={e => setForm(withTonnes({ ...form, pricePerTonne: e.target.value }))}/>{line?.pricePerTonne != null && <small className="ops-field-hint">Agreed: {money(line.pricePerTonne)} per tonne</small>}</label>
+      : <label><span>{tripsOrder ? 'Price per trip' : 'Unit price'}</span><input type="number" min="0.01" step="0.01" required value={form.price} onChange={e => setForm({ ...form, price: e.target.value })}/></label>}
+    <label><span>Invoice amount</span><input type="number" min="0.01" step="0.01" required value={form.amount} onChange={e => setForm({ ...form, amount: e.target.value })}/>{perTonne && <small className="ops-field-hint">Tonnes × price per tonne</small>}</label><label><span>Document reference</span><input value={form.document} onChange={e => setForm({ ...form, document: e.target.value })}/></label></div><button className="lav-button primary">Record invoice</button></form>
 }
 
 function InvoiceCard({ invoice, technicalAcceptances, currentUser, run }: { invoice: SupplierInvoice; technicalAcceptances: TechnicalAcceptanceWorkItem[]; currentUser: CurrentUser; run: (action: () => Promise<unknown>, text: string) => Promise<boolean> }) {
@@ -1047,7 +1076,8 @@ function InvoiceCard({ invoice, technicalAcceptances, currentUser, run }: { invo
   return <article>
     <header><div><span>{invoice.projectName}</span><h3>{invoice.supplierName}</h3><small>Invoice {invoice.invoiceNumber}</small></div><b className={`ops-status ${invoice.status.toLowerCase()}`}>{statusText('SupplierInvoice', invoice.status)}</b></header>
     <strong>{money(invoice.amount)}</strong>
-    <p>{invoice.quantity} {invoice.materialUnit} of {invoice.materialName}</p>
+    <p>{invoiceQuantityText(invoice)}</p>
+    {invoice.tonnes !== null && <p className="invoice-tonnes">{invoiceTonnesText(invoice)}{tonnesComparison(invoice) && <b> · {tonnesComparison(invoice)}</b>}</p>}
     {technicalState}
     <PaperworkLink requisitionId={invoice.requisitionId} kind="invoice" id={invoice.id}/>
     {technicalAcceptances.length > 0 && <div className="invoice-acceptance-files">{technicalAcceptances.map(item => item.technicalAcceptanceId && <EvidenceFiles key={item.technicalAcceptanceId} sourceType="GoodsReceiptTechnicalAcceptance" sourceId={item.technicalAcceptanceId} kind="Inspection" label={`Inspection files · ${item.receiptNumber}`} canUpload={false}/>)}</div>}
@@ -1055,6 +1085,35 @@ function InvoiceCard({ invoice, technicalAcceptances, currentUser, run }: { invo
     <EvidenceFiles sourceType="SupplierInvoice" sourceId={invoice.id} kind="Invoice" label="Invoice files" canUpload={role === 'Finance Officer' && invoice.capturedByName === currentUser.fullName}/>
     <footer><small>Captured by {invoice.capturedByName} · {when(invoice.capturedAt)}</small>{action()}</footer>
   </article>
+}
+
+/** "2 trips of Ballast", "40 bags of Cement 50kg". */
+function invoiceQuantityText(invoice: SupplierInvoice) {
+  return invoice.quantityUnit === 'Trips'
+    ? `${tripsText(invoice.quantity)} of ${invoice.materialName}`
+    : `${invoice.quantity} ${invoice.materialUnit} of ${invoice.materialName}`
+}
+
+/** For an order in trips: "34.5 t at Ksh 900 per tonne" or "50.4 t, Ksh 4,000 a trip". */
+function invoiceTonnesText(invoice: SupplierInvoice) {
+  if (invoice.tonnes === null) return ''
+  return invoice.pricePerTonne !== null
+    ? `${tonnesText(invoice.tonnes)} at ${money(invoice.pricePerTonne)} per tonne`
+    : `${tonnesText(invoice.tonnes)}, ${money(invoice.unitPrice)} a trip`
+}
+
+/** How much more or less the invoice charges than the delivery notes show, when they differ. */
+function tonnesGapText(invoice: SupplierInvoice) {
+  if (invoice.tonnes === null || invoice.deliveredTonnes === null) return null
+  const gap = Math.round((invoice.tonnes - invoice.deliveredTonnes) * 1000) / 1000
+  if (gap === 0) return null
+  return `${tonnesText(Math.abs(gap))} ${gap > 0 ? 'more' : 'less'} on the invoice`
+}
+
+/** The same, naming the delivery notes, for a line that does not already show them. */
+function tonnesComparison(invoice: SupplierInvoice) {
+  const gap = tonnesGapText(invoice)
+  return gap && invoice.deliveredTonnes !== null ? `delivery notes ${tonnesText(invoice.deliveredTonnes)}, ${gap}` : null
 }
 
 /** One invoice in the CEO's queue: approve or reject payment, or authorize a matched invoice. Same server operations as before. */
@@ -1067,11 +1126,13 @@ function InvoiceReview({ invoice, technicalAcceptances, onDecided, onRefresh }: 
   const authorizing = invoice.status === 'ReadyForAuthorization'
   return <article className="review-detail">
     <header>
-      <h3>{invoice.quantity} {invoice.materialUnit} {invoice.materialName}</h3>
+      <h3>{invoiceQuantityText(invoice)}</h3>
       <p>{invoice.supplierName} · {invoice.projectName}</p>
     </header>
     <ReviewFacts facts={[
       ['Amount', money(invoice.amount)],
+      ['Invoice tonnes', invoice.tonnes !== null ? invoiceTonnesText(invoice) : null],
+      ['Delivery notes', invoice.tonnes !== null ? invoice.deliveredTonnes !== null ? `${tonnesText(invoice.deliveredTonnes)} · ${tonnesGapText(invoice) ?? 'same as the invoice'}` : 'No tonnes recorded' : null],
       ['Invoice number', invoice.invoiceNumber],
       ['Stage', statusText('SupplierInvoice', invoice.status)],
       ['Recorded', `${when(invoice.capturedAt)} by ${invoice.capturedByName}`],
