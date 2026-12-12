@@ -992,6 +992,11 @@ function CreateRequisitionForm({ restock, projects, materials, openInitially = f
   const tripsAllowed = restock && isTonneUnit(selectedMaterial?.unit)
   const askingTrips = tripsAllowed && inTrips
   const costCodes = selectedProject?.costCodes.filter((code) => code.isActive) ?? []
+  // A Contractor's restock request starts on the building's General construction budget area; another can be chosen.
+  const defaultCostCode = restock
+    ? costCodes.find((code) => code.code.toUpperCase() === 'GENERAL' || code.name.trim().toLowerCase() === 'general construction')
+    : undefined
+  const chosenCostCodeId = costCodeId || (defaultCostCode ? String(defaultCostCode.id) : '')
   const materialGroups = useMemo(() => {
     const grouped = new Map<string, Material[]>()
     materials.forEach((material) => {
@@ -1029,7 +1034,6 @@ function CreateRequisitionForm({ restock, projects, materials, openInitially = f
           name: proposedMaterial.name.trim(),
           category: proposedMaterial.category.trim() || null,
           unit: proposedUnit,
-          purpose: purpose.trim(),
         })
         onCatalogSubmitted(catalogRequest)
         setMaterialId('')
@@ -1046,7 +1050,7 @@ function CreateRequisitionForm({ restock, projects, materials, openInitially = f
       const created = await requisitionsApi.create({
         projectId: Number(projectId),
         materialId: Number(materialId),
-        costCodeId: Number(costCodeId),
+        costCodeId: Number(chosenCostCodeId),
         quantity: Number(quantity),
         quantityUnit: askingTrips ? TripsUnit : null,
         neededByDate,
@@ -1111,7 +1115,7 @@ function CreateRequisitionForm({ restock, projects, materials, openInitially = f
             {!materialNotListed && <label className="lav-field compact">
               <span>Budget area</span>
               <select
-                value={costCodeId}
+                value={chosenCostCodeId}
                 onChange={(event) => setCostCodeId(event.currentTarget.value)}
                 disabled={!projectId || costCodes.length === 0}
                 required
@@ -1251,17 +1255,15 @@ function CreateRequisitionForm({ restock, projects, materials, openInitially = f
               />
             </label>
             </>}
-            <label className="lav-field compact span-two">
-              <span>{materialNotListed ? 'Purpose' : restock ? 'Restock reason (optional)' : 'Work area or purpose (optional)'}</span>
+            {!materialNotListed && <label className="lav-field compact span-two">
+              <span>{restock ? 'Restock reason (optional)' : 'Work area or purpose (optional)'}</span>
               <input
                 value={purpose}
                 onChange={(event) => setPurpose(event.currentTarget.value)}
-                minLength={materialNotListed ? 3 : undefined}
                 maxLength={500}
                 placeholder={restock ? 'Example: Low stock for upcoming works' : 'Example: Ground-floor columns'}
-                required={materialNotListed}
               />
-            </label>
+            </label>}
             {!materialNotListed && <label className="lav-field compact span-three">
               <span>Notes <small>Optional</small></span>
               <textarea

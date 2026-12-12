@@ -6,7 +6,8 @@ export const CreateMaterialCatalogRequestDto = dto({
   name: f.string().required().stringLength(150, 2),
   category: f.string().nullable().stringLength(100),
   unit: f.string().required().stringLength(30, 1),
-  purpose: f.string().required().stringLength(500, 3),
+  /** Optional: the request form no longer asks for it. */
+  purpose: f.string().nullable().stringLength(500),
 })
 export type CreateMaterialCatalogRequestDto = InferDto<typeof CreateMaterialCatalogRequestDto>
 

@@ -233,7 +233,7 @@ export interface CreateMaterialCatalogRequest {
   name: string
   category?: string | null
   unit: string
-  purpose: string
+  purpose?: string | null
 }
 
 export interface ReviewMaterialCatalogRequest {

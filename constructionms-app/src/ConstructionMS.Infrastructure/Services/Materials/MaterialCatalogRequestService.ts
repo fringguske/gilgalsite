@@ -122,7 +122,8 @@ export class MaterialCatalogRequestService implements IMaterialCatalogRequestSer
     const name = InputNormalizer.requiredText(request.name, 'Name', 2, 150)
     const category = InputNormalizer.optionalText(request.category, 'Category', 100)
     const unit = InputNormalizer.requiredText(request.unit, 'Unit', 1, 30)
-    const purpose = InputNormalizer.requiredText(request.purpose, 'Purpose', 3, 500)
+    // The request form does not ask why; an empty purpose is stored when none is given.
+    const purpose = InputNormalizer.optionalText(request.purpose, 'Purpose', 500) ?? ''
 
     const id = await this.db.transaction(async (tx) => {
       const [project] = await tx

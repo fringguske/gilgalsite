@@ -707,7 +707,7 @@ function MaterialCatalogRequestCard({
         <div><dt>Requested by</dt><dd>{request.submittedByName}</dd></div>
         <div><dt>Submitted</dt><dd>{formatDateTime(request.submittedAt)}</dd></div>
       </dl>
-      <p><strong>Purpose</strong>{request.purpose}</p>
+      {request.purpose && <p><strong>Purpose</strong>{request.purpose}</p>}
 
       {request.status !== 'Pending' && (
         <div className="material-catalog-decision">

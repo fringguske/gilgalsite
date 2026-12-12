@@ -4,7 +4,8 @@
  * Two names are the same item when they only differ in spacing, capitals, punctuation, word order, plurals or how
  * a unit is written: "Cement 50kg", "cement 50 kg", "50 KG Cement" and "Cement (50kgs)" are one item, and so are
  * the units "bag", "Bags" and "sack". Names that are merely close ("Binding wire" and "Binding wire 1mm") are not
- * the same item, but they are shown as suggestions so the person can pick the existing one.
+ * the same item, but they are shown as suggestions so the person can pick the existing one. A short name that is
+ * part of a longer one ("nail" in "3\" General Purpose Nails") is always suggested, like a search.
  */
 
 /** Ways of writing the same unit, inside a name ("50 kgs") or as the unit of measure ("Bags"). */
@@ -119,6 +120,42 @@ export function nameSimilarity(a: string, b: string): number {
   return Math.min(0.99, Math.max(words + containsAll, letters))
 }
 
+/** Edits (insert, delete, change, swap two neighbours) between two short words; stops counting past 2. */
+function editDistance(a: string, b: string): number {
+  if (Math.abs(a.length - b.length) > 1) return 2
+  const rows: number[][] = Array.from({ length: a.length + 1 }, (_, i) => Array.from({ length: b.length + 1 }, (_, j) => (i === 0 ? j : j === 0 ? i : 0)))
+  for (let i = 1; i <= a.length; i += 1) {
+    for (let j = 1; j <= b.length; j += 1) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1
+      let best = Math.min(rows[i - 1]![j]! + 1, rows[i]![j - 1]! + 1, rows[i - 1]![j - 1]! + cost)
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) best = Math.min(best, rows[i - 2]![j - 2]! + 1)
+      rows[i]![j] = best
+    }
+  }
+  return rows[a.length]![b.length]!
+}
+
+/** A typed word found in a word of the name: the same word, its start, the same number, or one slip away. */
+function wordFound(typed: string, word: string): boolean {
+  if (typed === word) return true
+  if (/^\d+(?:\.\d+)?$/.test(typed)) return word.startsWith(typed) && !/\d/.test(word.charAt(typed.length))
+  if (typed.length >= 3 && word.startsWith(typed)) return true
+  return typed.length >= 4 && word.length >= 4 && editDistance(typed, word) <= 1
+}
+
+/**
+ * How well a name answers what was typed, as a search: when every typed word is found in the name ("nail" in
+ * "3\" General Purpose Nails") it is always a match, however long the name is; names that cover more of what was
+ * typed rank higher. Below 1, so a search never counts as the same item.
+ */
+export function searchScore(typed: string, name: string): number {
+  const typedWords = [...new Set(materialNameKey(typed).split(' ').filter(Boolean))]
+  const nameWords = [...new Set(materialNameKey(name).split(' ').filter(Boolean))]
+  if (typedWords.length === 0 || nameWords.length === 0) return 0
+  if (!typedWords.every(typedWord => nameWords.some(word => wordFound(typedWord, word)))) return 0
+  return Math.min(0.95, 0.6 + 0.35 * (typedWords.length / Math.max(typedWords.length, nameWords.length)))
+}
+
 export interface MaterialMatch<T> {
   material: T
   /** 1 for the same item, lower for merely similar names. */
@@ -140,8 +177,9 @@ export function similarMaterials<T extends { name: string; unit: string }>(
   const unitKey = unit.trim() ? materialUnitKey(unit) : null
   return catalogue
     .map(material => {
-      const score = nameSimilarity(name, material.name)
-      const sameName = score === 1
+      const similarity = nameSimilarity(name, material.name)
+      const sameName = similarity === 1
+      const score = sameName ? 1 : Math.max(similarity, searchScore(name, material.name))
       const sameUnit = unitKey === null || materialUnitKey(material.unit) === unitKey
       return { material, score, sameItem: sameName && sameUnit && unitKey !== null, otherUnit: sameName && !sameUnit }
     })

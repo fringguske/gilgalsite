@@ -5,6 +5,7 @@ import {
   materialNameKey,
   materialUnitKey,
   nameSimilarity,
+  searchScore,
   similarMaterials,
 } from '../src/ConstructionMS.Application/Materials/MaterialMatching'
 
@@ -67,4 +68,29 @@ test('close names are suggested, the same item first, unrelated ones not at all'
   assert.deepEqual(similarMaterials('Paint', 'tins', catalogue), [])
   assert.deepEqual(similarMaterials('c', '', catalogue), [])
   assert.ok(nameSimilarity('Y12 bars', 'Y10 bars') < 1)
+})
+
+test('a short name finds the longer catalogue names that contain it, like a search', () => {
+  const catalogue = [
+    { id: 1, name: '2" General purpose nails', unit: 'bags' },
+    { id: 2, name: '3" General Purpose Nails', unit: 'packets' },
+    { id: 3, name: '4" General Purpose Nails', unit: 'packets' },
+    { id: 4, name: 'Roofing nails with washers', unit: 'kg' },
+    { id: 5, name: 'Cement 50kg', unit: 'bags' },
+    { id: 6, name: 'Binding Wire', unit: 'rolls' },
+  ]
+  const ids = (typed: string) => similarMaterials(typed, '', catalogue).map(match => match.material.id).sort()
+  assert.deepEqual(ids('nail'), [1, 2, 3, 4], 'nail finds every nail')
+  assert.deepEqual(ids('Nails'), [1, 2, 3, 4])
+  assert.deepEqual(ids('nai'), [1, 2, 3, 4], 'the start of a word while typing')
+  assert.deepEqual(ids('nial'), [1, 2, 3, 4], 'one slip in the word')
+  assert.deepEqual(ids('3 inch nails'), [2])
+  assert.deepEqual(ids('3 nails'), [2], 'a size without its unit')
+  assert.deepEqual(ids('roofing nail'), [4])
+  assert.deepEqual(ids('wire'), [6])
+  assert.ok(!ids('nail').includes(5) && !ids('nail').includes(6), 'cement and wire are not nails')
+  assert.ok(!similarMaterials('nail', '', catalogue).some(match => match.sameItem), 'a search is never the same item')
+  assert.ok(searchScore('nail', '3" General Purpose Nails') < searchScore('roofing nail', 'Roofing nails with washers'),
+    'names covering more of what was typed rank higher')
+  assert.equal(searchScore('nail', 'Cement 50kg'), 0)
 })
