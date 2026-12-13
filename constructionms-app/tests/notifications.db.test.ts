@@ -9,7 +9,7 @@ import { sql } from 'drizzle-orm'
 import { PushNotificationOptions } from '../src/ConstructionMS.Application/Configuration/PushNotificationOptions'
 import { closeAppDbContext, getAppDbContext, type AppDbContext } from '../src/ConstructionMS.Infrastructure/Data/AppDbContext'
 import type { EmailMessage } from '../src/ConstructionMS.Application/Services/Email/IEmailSender'
-import { NotificationEmailDelivery } from '../src/ConstructionMS.Infrastructure/Services/Notifications/NotificationEmailDelivery'
+import { NotificationEmailDelivery, type EmailTiming } from '../src/ConstructionMS.Infrastructure/Services/Notifications/NotificationEmailDelivery'
 import { NotificationWriter, type NewNotification } from '../src/ConstructionMS.Infrastructure/Services/Notifications/NotificationWriter'
 import { PushDeliveryProcessor } from '../src/ConstructionMS.Infrastructure/Services/Notifications/PushDeliveryProcessor'
 import type { IPushSender, PushSendResult } from '../src/ConstructionMS.Infrastructure/Services/Notifications/PushSender'
@@ -38,6 +38,9 @@ class ScriptedSender implements IPushSender {
     return next
   }
 }
+
+/** No waiting: what is queued goes out on the next run. */
+const sendNow: EmailTiming = { gather: '0 seconds', gap: '0 seconds', dailyHour: 7 }
 
 async function createUser(label: string, roleName = 'Contractor'): Promise<number> {
   const [row] = await db.execute<{ Id: number }>(sql`
@@ -357,7 +360,7 @@ test('no re-send to a device that never confirmed anything, or for a finished ta
   assert.equal(sender.calls.filter(call => call === endpoint).length, before, 'a finished task is not sent again')
 })
 
-test('verified accounts get one email per new notice alongside their device pushes', { skip }, async () => {
+test('a verified account gets an email for a new notice alongside their device pushes', { skip }, async () => {
   const user = await createUser('emailreview', 'Administrator')
   const unverified = await createUser('emailunverified')
   await createDevice(user)
@@ -366,7 +369,7 @@ test('verified accounts get one email per new notice alongside their device push
 
   const messages: EmailMessage[] = []
   const sender = { async sendAsync(message: EmailMessage) { messages.push(message) } }
-  const email = new NotificationEmailDelivery(db, sender)
+  const email = new NotificationEmailDelivery(db, sender, sendNow)
   const both = new NotificationWriter(db, options, email)
   const item = notice(user, 'email-access', {
     taskType: 'AccessReview', targetPath: '/access?requestId=42', pushBody: 'New account request <review>',
@@ -380,7 +383,7 @@ test('verified accounts get one email per new notice alongside their device push
 
   const [first, second, push] = await Promise.all([
     email.processDueAsync(Date.now() + 20_000),
-    new NotificationEmailDelivery(db, sender).processDueAsync(Date.now() + 20_000),
+    new NotificationEmailDelivery(db, sender, sendNow).processDueAsync(Date.now() + 20_000),
     processOnly(new ScriptedSender([]), created!.id),
   ])
   assert.equal(first.sent + second.sent, 1)
@@ -402,7 +405,7 @@ test('email retries independently and rechecks the current verified address and 
       recipients.push(message.to)
       if (recipients.length === 1) throw new Error('Temporary SMTP failure')
     },
-  })
+  }, sendNow)
   const both = new NotificationWriter(db, options, email)
   const retry = await both.createAsync(notice(user, 'email-retry'), 'send')
   const done = await both.createAsync(notice(user, 'email-resolved'), 'send')
@@ -418,4 +421,110 @@ test('email retries independently and rechecks the current verified address and 
   await db.execute(sql`UPDATE "NotificationEmailDeliveries" SET "NextAttemptAt" = now() WHERE "InAppNotificationId" = ${retry!.id}`)
   assert.equal((await email.processDueAsync(Date.now() + 20_000)).sent, 1)
   assert.deepEqual(recipients, [`emailretry-${run}@test.local`, updatedAddress])
+})
+
+
+/** A notice written straight into the table, so its time can be in the past (notices cannot be edited later). */
+async function pastNotice(userId: number, key: string, hoursAgo: number, overrides: { priority?: string; category?: string } = {}): Promise<number> {
+  const [row] = await db.execute<{ Id: number }>(sql`
+    INSERT INTO "InAppNotifications"
+        ("IdempotencyKey", "RecipientUserId", "ProjectId", "TaskKey", "TaskType", "Title", "Message", "TargetPath",
+         "TaskOpenedAt", "TaskDueAt", "CreatedAt", "Kind", "Priority", "Category", "RecipientReason", "PushTitle", "PushBody")
+    VALUES (${`test:${run}:${key}`}, ${userId}, NULL, ${`test:${run}:${key}`}, 'Oversight', 'Fuel bought', 'Gilgal 3: fuel',
+            '/fuel', now() - ${`${hoursAgo} hours`}::interval, now() - ${`${hoursAgo} hours`}::interval,
+            now() - ${`${hoursAgo} hours`}::interval, 'Event', ${overrides.priority ?? 'Informational'},
+            ${overrides.category ?? 'Finance'}, 'Oversight', 'Fuel bought', 'Gilgal 3: KES 7,200 of fuel')
+    RETURNING "Id"`)
+  return Number(row!.Id)
+}
+
+async function emailStatus(notificationId: number) {
+  const [row] = await db.execute<{ Status: string }>(sql`
+    SELECT "Status" FROM "NotificationEmailDeliveries" WHERE "InAppNotificationId" = ${notificationId}`)
+  return row?.Status
+}
+
+test('a burst of notices is one email, and the next one waits an hour', { skip }, async () => {
+  const user = await createUser('emailburst', 'Finance Officer')
+  await db.execute(sql`UPDATE "Users" SET "EmailVerifiedAt" = now() WHERE "Id" = ${user}`)
+  const messages: EmailMessage[] = []
+  const sender = { async sendAsync(message: EmailMessage) { messages.push(message) } }
+  // Gathering starts at once here; an hour between emails, as in production.
+  const email = new NotificationEmailDelivery(db, sender, { gather: '0 seconds', gap: '60 minutes', dailyHour: 7 })
+  const both = new NotificationWriter(db, options, email)
+  for (let index = 0; index < 100; index++) {
+    await both.createAsync(notice(user, `burst-${index}`, { pushBody: `Gilgal 3: REQ-${index} needs your decision.` }), 'send')
+  }
+  await both.createAsync(notice(user, 'burst-invoice', { title: 'Check invoice', pushTitle: 'Check invoice', pushBody: 'Gilgal 3: INV-1' }), 'send')
+  const fyi = await pastNotice(user, 'burst-fyi', 1)
+  await email.enqueueAsync(db, fyi)
+
+  const first = await email.processDueAsync(Date.now() + 30_000)
+  assert.equal(messages.length, 1, 'one email for the whole burst')
+  assert.equal(first.sent, 102)
+  assert.equal(messages[0]!.subject, 'Gilgal Site · 101 things waiting for you and 1 update')
+  assert.match(messages[0]!.text, /Check material request \(100\)/)
+  assert.match(messages[0]!.text, /and 97 more/)
+  assert.match(messages[0]!.text, /Check invoice \(1\)/)
+  assert.match(messages[0]!.text, /For your information \(1\)/)
+  assert.match(messages[0]!.text, /\/tasks/)
+
+  const later = await both.createAsync(notice(user, 'burst-later'), 'send')
+  await email.processDueAsync(Date.now() + 20_000)
+  assert.equal(messages.length, 1, 'a new notice within the hour waits')
+  assert.equal(await emailStatus(later!.id), 'Queued')
+
+  await db.execute(sql`
+    UPDATE "NotificationEmailDeliveries" SET "CompletedAt" = now() - interval '61 minutes'
+    WHERE "Status" = 'Sent' AND "InAppNotificationId" IN (SELECT "Id" FROM "InAppNotifications" WHERE "RecipientUserId" = ${user})`)
+  await email.processDueAsync(Date.now() + 20_000)
+  assert.equal(messages.length, 2, 'after the hour it goes')
+  assert.equal(messages[1]!.subject, 'Gilgal Site · Check material request', 'a single notice keeps its own subject')
+})
+
+test('notices wait to be gathered, security notices go at once, informing ones wait for the morning', { skip }, async () => {
+  const user = await createUser('emailtiming', 'CEO')
+  await db.execute(sql`UPDATE "Users" SET "EmailVerifiedAt" = now(), "Email" = ${`emailtiming-${run}@test.local`} WHERE "Id" = ${user}`)
+  const messages: EmailMessage[] = []
+  const email = new NotificationEmailDelivery(db, { async sendAsync(message: EmailMessage) { messages.push(message) } })
+  const both = new NotificationWriter(db, options, email)
+
+  const task = await both.createAsync(notice(user, 'timing-task'), 'send')
+  const security = await both.createAsync(notice(user, 'timing-password', {
+    kind: 'Event', category: 'Account', recipientReason: 'SecurityConfirmation', priority: 'Urgent',
+    title: 'Password changed', pushTitle: 'Password changed', pushBody: 'Your password was changed.',
+  }), 'send')
+  const today = await pastNotice(user, 'timing-fyi-now', 0)
+  await email.enqueueAsync(db, today)
+  await email.processDueAsync(Date.now() + 20_000)
+  assert.deepEqual(messages.map(message => message.subject), ['Gilgal Site · Password changed'], 'only the security notice goes at once')
+  assert.equal(await emailStatus(task!.id), 'Queued', 'a task waits 10 minutes for others to gather')
+  assert.equal(await emailStatus(security!.id), 'Sent')
+
+  // An informing notice from before this morning's 7am (Nairobi) is due in the daily summary.
+  const yesterday = await pastNotice(user, 'timing-fyi-old', 30)
+  await email.enqueueAsync(db, yesterday)
+  await email.processDueAsync(Date.now() + 20_000)
+  assert.equal(messages.length, 2)
+  assert.equal(messages[1]!.subject, 'Gilgal Site · 1 thing waiting for you and 2 updates',
+    'the morning summary carries the waiting task and both updates')
+  assert.equal(await emailStatus(task!.id), 'Sent')
+  assert.equal(await emailStatus(today), 'Sent')
+})
+
+test('a category the person turned off is not emailed', { skip }, async () => {
+  const user = await createUser('emailmuted', 'Finance Officer')
+  await db.execute(sql`UPDATE "Users" SET "EmailVerifiedAt" = now() WHERE "Id" = ${user}`)
+  await db.execute(sql`INSERT INTO "UserNotificationPreferences" ("UserId", "DisabledPushCategories", "UpdatedAt")
+                       VALUES (${user}, ARRAY['Finance']::text[], now())`)
+  const messages: EmailMessage[] = []
+  const email = new NotificationEmailDelivery(db, { async sendAsync(message: EmailMessage) { messages.push(message) } }, sendNow)
+  const both = new NotificationWriter(db, options, email)
+  const muted = await both.createAsync(notice(user, 'muted-finance', { category: 'Finance' }), 'send')
+  const kept = await both.createAsync(notice(user, 'muted-requisition'), 'send')
+  await email.processDueAsync(Date.now() + 20_000)
+  assert.equal(messages.length, 1)
+  assert.equal(messages[0]!.subject, 'Gilgal Site · Check material request')
+  assert.equal(await emailStatus(muted!.id), 'Skipped')
+  assert.equal(await emailStatus(kept!.id), 'Sent')
 })
