@@ -72,3 +72,23 @@
   .notices-panel > header { padding: .65rem .7rem; }
   .notices-list > li, .notices-block { padding-left: .7rem; padding-right: .7rem; }
 }
+
+/*
+ * The bell panel and the account menu stand apart from the page: the rest of the page dims behind them, and a tap
+ * anywhere on it closes them (Esc too). The top bar is lifted above the sidebar while one is open, so the dimming
+ * covers the whole screen.
+ */
+.menu-backdrop { position: fixed; inset: 0; z-index: 79; width: auto; height: auto; margin: 0; padding: 0; border: 0; background: rgba(12, 27, 32, .45); cursor: default; }
+.live-topbar:has(.menu-backdrop) { z-index: 60; }
+.notification-popover { display: flex; flex-direction: column; max-height: min(600px, calc(100dvh - 90px)); border: 1px solid #183a34; }
+.notification-popover > header { flex: none; background: #183a34; color: #fff; border-bottom: 0; }
+.notification-popover > header h2 { color: #fff; }
+.notification-head-actions { display: flex; align-items: center; gap: .8rem; }
+.notification-popover > header .notification-head-actions button { color: #f2d6a2; }
+.notification-popover > header .notification-close { min-width: 32px; min-height: 32px; padding: 0; color: #fff; font-size: 1.35rem; line-height: 1; }
+.notification-popover .notification-list { flex: 1 1 auto; min-height: 0; max-height: none; }
+.notification-popover > footer { flex: none; background: #f5f8f7; }
+.live-account-menu { border: 1px solid #183a34; }
+@media (max-width: 560px) {
+  .notification-popover { max-height: min(70dvh, calc(100dvh - 120px)); }
+}

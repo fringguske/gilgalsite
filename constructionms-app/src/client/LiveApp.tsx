@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router'
 import {
   ApiError,
@@ -412,6 +412,16 @@ function noticeTag(item: AppNotification) {
   return <em className="notice-state info">{priorityLabel(item)}</em>
 }
 
+/** While a menu is open, Esc closes it (a tap outside closes it through its backdrop). */
+function useEscapeToClose(open: boolean, close: () => void) {
+  useEffect(() => {
+    if (!open) return
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') close() }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [open, close])
+}
+
 function NotificationMenu({ role, onNavigate }: { role: ConstructionRole; onNavigate: (path: string) => void }) {
   const [open, setOpen] = useState(false)
   const [items, setItems] = useState<AppNotification[]>([])
@@ -420,6 +430,8 @@ function NotificationMenu({ role, onNavigate }: { role: ConstructionRole; onNavi
   const [error, setError] = useState<string | null>(null)
   const [refresh, setRefresh] = useState(0)
   const newestSeen = useRef<number | null>(null)
+  const close = useCallback(() => setOpen(false), [])
+  useEscapeToClose(open, close)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -479,7 +491,8 @@ function NotificationMenu({ role, onNavigate }: { role: ConstructionRole; onNavi
 
   return <div className="notification-menu">
     <button className="notification-trigger" aria-label={unreadCount ? `Notifications, ${unreadCount} unread` : 'Notifications'} aria-expanded={open} onClick={() => { if (!open) setRefresh(value => value + 1); setOpen(value => !value) }}><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 20h4"/></svg>{Boolean(unreadCount) && <b>{unreadCount > 99 ? '99+' : unreadCount}</b>}</button>
-    {open && <section className="notification-popover" role="dialog" aria-modal="false" aria-label="Notifications"><header><h2>Notifications</h2>{Boolean(unreadCount) && <button onClick={() => void readAll()}>Mark all read</button>}</header>{loading ? <div className="notification-state">Loading…</div> : error ? <div className="notification-state error"><span>{error}</span><button onClick={() => { setLoading(true); setRefresh(value => value + 1) }}>Try again</button></div> : items.length ? <div className="notification-list">{items.map(item => <button className={`${item.isRead ? '' : 'unread'}${item.isResolved ? ' resolved' : ''}`} key={item.id} onClick={() => void openItem(item)}><span><b>{item.title}</b>{item.projectName && <small>{item.projectName}</small>}</span><span className="notice-tags">{noticeTag(item)}<small>{categoryLabel(item.category)}</small></span><p>{notificationMessage(item)}</p><time dateTime={item.createdAt}>{formatNoticeTime(item.createdAt)}</time></button>)}</div> : <div className="notification-state">No notifications</div>}<footer><button onClick={() => { setOpen(false); onNavigate('/notifications') }}>All notifications and settings</button></footer></section>}
+    {open && <button type="button" className="menu-backdrop" tabIndex={-1} aria-label="Close notifications" onClick={close}/>}
+    {open && <section className="notification-popover" role="dialog" aria-modal="false" aria-label="Notifications"><header><h2>Notifications</h2><span className="notification-head-actions">{Boolean(unreadCount) && <button onClick={() => void readAll()}>Mark all read</button>}<button className="notification-close" aria-label="Close notifications" onClick={close}>×</button></span></header>{loading ? <div className="notification-state">Loading…</div> : error ? <div className="notification-state error"><span>{error}</span><button onClick={() => { setLoading(true); setRefresh(value => value + 1) }}>Try again</button></div> : items.length ? <div className="notification-list">{items.map(item => <button className={`${item.isRead ? '' : 'unread'}${item.isResolved ? ' resolved' : ''}`} key={item.id} onClick={() => void openItem(item)}><span><b>{item.title}</b>{item.projectName && <small>{item.projectName}</small>}</span><span className="notice-tags">{noticeTag(item)}<small>{categoryLabel(item.category)}</small></span><p>{notificationMessage(item)}</p><time dateTime={item.createdAt}>{formatNoticeTime(item.createdAt)}</time></button>)}</div> : <div className="notification-state">No notifications</div>}<footer><button onClick={() => { setOpen(false); onNavigate('/notifications') }}>All notifications and settings</button></footer></section>}
   </div>
 }
 
@@ -515,6 +528,8 @@ function RoleContextNavigation({ role, pathname, search }: { role: ConstructionR
 function Shell({ currentUser, onLogout, onRoleChanged, onUserChanged, onCredentialsChanged }: { currentUser: CurrentUser; onLogout: () => void; onRoleChanged: (user: CurrentUser) => void; onUserChanged: (user: CurrentUser) => void; onCredentialsChanged: (message: string) => void }) {
   const [navOpen, setNavOpen] = useState(false)
   const [accountOpen, setAccountOpen] = useState(false)
+  const closeAccount = useCallback(() => setAccountOpen(false), [])
+  useEscapeToClose(accountOpen, closeAccount)
   const [switchingRole, setSwitchingRole] = useState<ConstructionRole | null>(null)
   const [accountError, setAccountError] = useState<string | null>(null)
   const [usernameOpen, setUsernameOpen] = useState(false)
@@ -582,7 +597,7 @@ function Shell({ currentUser, onLogout, onRoleChanged, onUserChanged, onCredenti
     </aside>
     {navOpen && <button className="live-sidebar-scrim" aria-label="Close navigation" onClick={() => setNavOpen(false)}/>}
     <main className="live-main">
-      <header className="live-topbar"><button className="live-menu-button" aria-label="Open navigation" onClick={() => setNavOpen(true)}>☰</button><span className="live-mobile-brand">CONSTRUCT</span><div className="live-top-actions"><NotificationMenu role={currentUser.role} onNavigate={path => navigate(currentUser.role === 'CEO' && path === '/finance' ? '/finance?section=invoices' : path)}/><div className="live-account"><button className="live-profile" aria-expanded={accountOpen} onClick={() => setAccountOpen(value => !value)}><span>{initials(currentUser.fullName)}</span><div><strong>{currentUser.fullName}</strong><small>{workspaceLabel(currentUser)}</small></div><i aria-hidden="true">⌄</i></button>{accountOpen && <section className="live-account-menu"><header><span>@{currentUser.username}</span><button aria-label="Close account menu" onClick={() => setAccountOpen(false)}>×</button></header>{currentUser.availableRoles.length > 1 && <div className="live-role-list"><strong>{currentUser.canSwitchRoles ? 'Verification role' : 'Work as'}</strong>{currentUser.availableRoles.map(role => <button className={role === currentUser.role ? 'active' : ''} disabled={switchingRole !== null} key={role} onClick={() => void switchRole(role)}><span>{role}</span>{switchingRole === role ? <small>Opening…</small> : role === currentUser.role && <small>Current</small>}</button>)}</div>}{accountError && <p role="alert">{accountError}</p>}<button onClick={() => { setAccountOpen(false); setUsernameOpen(true) }}>Change username</button><button onClick={() => { setAccountOpen(false); setPasswordOpen(true) }}>Change password</button>{currentUser.emailVerificationEnabled && <button onClick={() => { setAccountOpen(false); setEmailOpen(true) }}>{currentUser.emailVerified ? 'Email address' : 'Confirm email address'}</button>}<button className="sign-out" onClick={onLogout}>Sign out</button></section>}</div></div></header>
+      <header className="live-topbar"><button className="live-menu-button" aria-label="Open navigation" onClick={() => setNavOpen(true)}>☰</button><span className="live-mobile-brand">CONSTRUCT</span><div className="live-top-actions"><NotificationMenu role={currentUser.role} onNavigate={path => navigate(currentUser.role === 'CEO' && path === '/finance' ? '/finance?section=invoices' : path)}/><div className="live-account"><button className="live-profile" aria-expanded={accountOpen} onClick={() => setAccountOpen(value => !value)}><span>{initials(currentUser.fullName)}</span><div><strong>{currentUser.fullName}</strong><small>{workspaceLabel(currentUser)}</small></div><i aria-hidden="true">⌄</i></button>{accountOpen && <button type="button" className="menu-backdrop" tabIndex={-1} aria-label="Close account menu" onClick={closeAccount}/>}{accountOpen && <section className="live-account-menu"><header><span>@{currentUser.username}</span><button aria-label="Close account menu" onClick={() => setAccountOpen(false)}>×</button></header>{currentUser.availableRoles.length > 1 && <div className="live-role-list"><strong>{currentUser.canSwitchRoles ? 'Verification role' : 'Work as'}</strong>{currentUser.availableRoles.map(role => <button className={role === currentUser.role ? 'active' : ''} disabled={switchingRole !== null} key={role} onClick={() => void switchRole(role)}><span>{role}</span>{switchingRole === role ? <small>Opening…</small> : role === currentUser.role && <small>Current</small>}</button>)}</div>}{accountError && <p role="alert">{accountError}</p>}<button onClick={() => { setAccountOpen(false); setUsernameOpen(true) }}>Change username</button><button onClick={() => { setAccountOpen(false); setPasswordOpen(true) }}>Change password</button>{currentUser.emailVerificationEnabled && <button onClick={() => { setAccountOpen(false); setEmailOpen(true) }}>{currentUser.emailVerified ? 'Email address' : 'Confirm email address'}</button>}<button className="sign-out" onClick={onLogout}>Sign out</button></section>}</div></div></header>
       <RoleContextNavigation role={currentUser.role} pathname={location.pathname} search={location.search}/>
       <div className="live-content"><Routes>
         <Route path="/" element={<LiveDashboardView currentUser={currentUser} onNavigate={destination => navigate(destinationPaths[destination])}/>}/>
