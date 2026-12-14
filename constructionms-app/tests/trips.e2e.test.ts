@@ -171,7 +171,8 @@ test('lorry loads are asked for in trips and paid by the tonnes on the invoice',
 
   assert.equal((await invoice(perTrip.data.id, { invoiceNumber: `T${run}d`, quantity: 3, unitPrice: 4000, amount: 12000, tonnes: 51, pricePerTonne: 235 })).status, 400,
     'an order priced per trip has no price per tonne')
-  const byTrip = await invoice(perTrip.data.id, { invoiceNumber: `T${run}2`, quantity: 3, unitPrice: 4000, amount: 12000, tonnes: 50.4 })
-  assert.equal(byTrip.status, 201, `per trip invoice: ${byTrip.error}`)
+  // One invoice letter from the quarry lists both the ballast and the hardcore.
+  const byTrip = await invoice(perTrip.data.id, { invoiceNumber: `T${run}1`, quantity: 3, unitPrice: 4000, amount: 12000, tonnes: 50.4 })
+  assert.equal(byTrip.status, 201, `per trip invoice under the same number: ${byTrip.error}`)
   assert.match(byTrip.data.matchNotes ?? '', /0\.6 t less on the invoice/)
 })

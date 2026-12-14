@@ -1478,7 +1478,7 @@ CREATE UNIQUE INDEX "IX_SupplierInvoices_PurchaseOrderId" ON "SupplierInvoices" 
 
 CREATE INDEX "IX_SupplierInvoices_ReviewedByUserId" ON "SupplierInvoices" ("ReviewedByUserId");
 
-CREATE UNIQUE INDEX "IX_SupplierInvoices_SupplierId_InvoiceNumber" ON "SupplierInvoices" ("SupplierId", "InvoiceNumber");
+CREATE UNIQUE INDEX "IX_SupplierInvoices_SupplierId_InvoiceNumber_PurchaseOrderId" ON "SupplierInvoices" ("SupplierId", "InvoiceNumber", "PurchaseOrderId");
 
 INSERT INTO "Materials" ("Name", "Category", "Unit", "StandardPrice", "ReorderLevel", "CreatedAt")
 SELECT seed."Name", seed."Category", seed."Unit", 0, seed."ReorderLevel", TIMESTAMPTZ '2026-08-09 00:00:00+00'

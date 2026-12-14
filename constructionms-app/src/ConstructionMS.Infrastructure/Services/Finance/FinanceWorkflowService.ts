@@ -215,9 +215,13 @@ export class FinanceWorkflowService implements IFinanceWorkflowService {
       const [duplicate] = await tx
         .select({ id: supplierInvoices.id })
         .from(supplierInvoices)
-        .where(and(eq(supplierInvoices.supplierId, order.supplierId), eq(supplierInvoices.invoiceNumber, invoiceNumber)))
+        .where(and(
+          eq(supplierInvoices.supplierId, order.supplierId),
+          eq(supplierInvoices.invoiceNumber, invoiceNumber),
+          eq(supplierInvoices.purchaseOrderId, order.id)))
         .limit(1)
-      if (duplicate) throw new InvalidOperationError('That supplier invoice number is already recorded.')
+      // One invoice letter may list several materials, so the number may repeat across this supplier's orders.
+      if (duplicate) throw new InvalidOperationError('That invoice number is already recorded for this item.')
       const now = new Date()
       const [invoice] = await tx
         .insert(supplierInvoices)
