@@ -107,7 +107,15 @@ function taskDetail(task: MyTask) {
   if (task.taskType === 'OpeningPositionDecision' || task.taskType === 'ControlledCorrectionDecision') {
     return task.detail.split(' · ')[0]
   }
-  return task.detail
+  // Keep "KES" with its amount when the line wraps on a phone.
+  return task.detail.replace(/KES /g, 'KES\u00a0')
+}
+
+// A short tag only when it says something: the CEO's page is already all decisions.
+function taskTag(task: MyTask, role: CurrentUser['role']) {
+  if (task.isOverdue) return 'Overdue'
+  if (task.isException) return 'Needs attention'
+  return role !== 'CEO' && task.priority === 'High' ? 'Urgent' : null
 }
 
 export function MyTasksView({ currentUser }: { currentUser: CurrentUser }) {
@@ -145,7 +153,7 @@ export function MyTasksView({ currentUser }: { currentUser: CurrentUser }) {
       <Loading label="Loading tasks…"/>
     ) : visibleTasks.length ? (
       <section className="task-register" aria-label="Current tasks">
-        {visibleTasks.map(task => <Link className={task.isOverdue || task.isException ? 'attention' : ''} to={safeTarget(task, currentUser.role)} key={task.taskKey}><span><strong>{task.title}</strong><small>{taskDetail(task)}</small><small>{task.projectName ?? 'Company-wide'} · due {dateTime(task.dueAt)}</small></span><b>{task.isOverdue ? 'Overdue' : task.isException ? 'Needs attention' : currentUser.role === 'CEO' ? 'Needs your decision' : task.priority}</b><i aria-hidden="true">→</i></Link>)}
+        {visibleTasks.map(task => <Link className={task.isOverdue || task.isException ? 'attention' : ''} to={safeTarget(task, currentUser.role)} key={task.taskKey}><span><strong>{task.title}</strong><small>{taskDetail(task)}</small><small>{task.projectName ?? 'Company-wide'} · due {dateTime(task.dueAt)}</small></span>{taskTag(task, currentUser.role) && <b>{taskTag(task, currentUser.role)}</b>}<i aria-hidden="true">→</i></Link>)}
       </section>
     ) : (
       <Empty title={exceptionsOnly ? 'No issues need attention' : currentUser.role === 'CEO' ? 'No decisions waiting' : 'No work waiting'} detail={currentUser.role === 'Auditor' ? 'Auditor access is read-only.' : undefined}/>

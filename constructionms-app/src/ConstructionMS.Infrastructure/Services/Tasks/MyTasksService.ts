@@ -248,6 +248,7 @@ export class MyTasksService implements IMyTasksService {
       .select({
         id: supplierInvoices.id,
         invoiceNumber: supplierInvoices.invoiceNumber,
+        item: orderItem(supplierInvoices.purchaseOrderId, supplierInvoices.quantity),
         amount: supplierInvoices.amount,
         projectId: supplierInvoices.projectId,
         projectName: projects.name,
@@ -262,7 +263,7 @@ export class MyTasksService implements IMyTasksService {
     for (const invoice of invoices) {
       this.add(tasks, {
         key: `invoice-ceo:${invoice.id}`, type: 'CeoPaymentException', title: 'Approve supplier payment',
-        detail: `${invoice.supplierName} · Invoice ${invoice.invoiceNumber} · KES ${money(invoice.amount)}`,
+        detail: `${invoice.item ?? `Invoice ${invoice.invoiceNumber}`} · ${invoice.supplierName} · KES ${money(invoice.amount)}`,
         requiredRole: 'CEO', projectId: invoice.projectId, projectName: invoice.projectName,
         sourceType: 'SupplierInvoice', sourceId: invoice.id, targetPath: '/finance',
         openedAt: invoice.reviewedAt ?? invoice.capturedAt, urgent: true,
@@ -395,6 +396,7 @@ export class MyTasksService implements IMyTasksService {
       .select({
         id: purchaseOrders.id,
         purchaseOrderNumber: purchaseOrders.purchaseOrderNumber,
+        item: orderItem(purchaseOrders.id),
         projectId: purchaseOrders.projectId,
         projectName: projects.name,
         supplierName: suppliers.name,
@@ -409,7 +411,7 @@ export class MyTasksService implements IMyTasksService {
       const openedAt = item.submittedAt ?? item.createdAt
       this.add(tasks, {
         key: `po-approval:${item.id}:${ticks(openedAt)}`, type: 'PurchaseOrderApproval', title: 'Approve purchase order',
-        detail: `${item.supplierName} · ${item.purchaseOrderNumber}`, requiredRole: 'CEO',
+        detail: `${item.item ?? item.purchaseOrderNumber} · ${item.supplierName}`, requiredRole: 'CEO',
         projectId: item.projectId, projectName: item.projectName, sourceType: 'PurchaseOrder', sourceId: item.id,
         targetPath: '/purchase-orders', openedAt,
       })
@@ -419,6 +421,7 @@ export class MyTasksService implements IMyTasksService {
       .select({
         id: supplierInvoices.id,
         invoiceNumber: supplierInvoices.invoiceNumber,
+        item: orderItem(supplierInvoices.purchaseOrderId, supplierInvoices.quantity),
         amount: supplierInvoices.amount,
         projectId: supplierInvoices.projectId,
         projectName: projects.name,
@@ -434,7 +437,7 @@ export class MyTasksService implements IMyTasksService {
     for (const item of invoices) {
       this.add(tasks, {
         key: `payment-authorization:${item.id}`, type: 'PaymentAuthorization', title: 'Authorize supplier payment',
-        detail: `${item.supplierName} · Invoice ${item.invoiceNumber} · KES ${money(item.amount)}`,
+        detail: `${item.item ?? `Invoice ${item.invoiceNumber}`} · ${item.supplierName} · KES ${money(item.amount)}`,
         requiredRole: 'CEO', projectId: item.projectId, projectName: item.projectName,
         sourceType: 'SupplierInvoice', sourceId: item.id, targetPath: '/finance',
         openedAt: item.ceoDecisionAt ?? item.reviewedAt ?? item.capturedAt, urgent: true,
@@ -924,6 +927,7 @@ export class MyTasksService implements IMyTasksService {
       .select({
         id: supplierInvoices.id,
         invoiceNumber: supplierInvoices.invoiceNumber,
+        item: orderItem(supplierInvoices.purchaseOrderId, supplierInvoices.quantity),
         amount: supplierInvoices.amount,
         capturedAt: supplierInvoices.capturedAt,
         reviewedAt: supplierInvoices.reviewedAt,
@@ -943,7 +947,7 @@ export class MyTasksService implements IMyTasksService {
       if (item.status === InvoiceStatuses.Mismatch) {
         this.add(tasks, {
           key: `invoice-mismatch:${item.id}`, type: 'InvoiceMismatch', title: 'Follow up invoice mismatch',
-          detail: `${item.supplierName} · Invoice ${item.invoiceNumber} · Check the differences and capture a corrected invoice`,
+          detail: `${item.item ?? `Invoice ${item.invoiceNumber}`} · ${item.supplierName} · Check the differences and capture a corrected invoice`,
           requiredRole: 'Finance Officer', projectId: item.projectId, projectName: item.projectName,
           sourceType: 'SupplierInvoice', sourceId: item.id,
           targetPath: `/finance?section=invoices&view=all&invoiceId=${item.id}`,
@@ -953,7 +957,7 @@ export class MyTasksService implements IMyTasksService {
       }
       this.add(tasks, {
         key: `invoice-match:${item.id}`, type: 'InvoiceMatch', title: 'Run invoice match',
-        detail: `${item.supplierName} · Invoice ${item.invoiceNumber} · KES ${money(item.amount)}`,
+        detail: `${item.item ?? `Invoice ${item.invoiceNumber}`} · ${item.supplierName} · KES ${money(item.amount)}`,
         requiredRole: 'Finance Officer', projectId: item.projectId, projectName: item.projectName,
         sourceType: 'SupplierInvoice', sourceId: item.id, targetPath: '/finance', openedAt: item.capturedAt, urgent: true,
       })
@@ -968,6 +972,7 @@ export class MyTasksService implements IMyTasksService {
         projectName: projects.name,
         supplierName: suppliers.name,
         invoiceNumber: supplierInvoices.invoiceNumber,
+        item: orderItem(supplierInvoices.purchaseOrderId, supplierInvoices.quantity),
       })
       .from(paymentAuthorizations)
       .innerJoin(supplierInvoices, eq(paymentAuthorizations.supplierInvoiceId, supplierInvoices.id))
@@ -982,7 +987,7 @@ export class MyTasksService implements IMyTasksService {
     for (const item of authorizations) {
       this.add(tasks, {
         key: `payment-execute:${item.id}`, type: 'PaymentExecution', title: 'Pay authorized supplier',
-        detail: `${item.supplierName} · Invoice ${item.invoiceNumber} · KES ${money(item.amount)}`,
+        detail: `${item.item ?? `Invoice ${item.invoiceNumber}`} · ${item.supplierName} · KES ${money(item.amount)}`,
         requiredRole: 'Finance Officer', projectId: item.projectId, projectName: item.projectName,
         sourceType: 'PaymentAuthorization', sourceId: item.id, targetPath: '/finance',
         openedAt: item.authorizedAt, urgent: true,
@@ -1134,6 +1139,19 @@ function latestBySequence<T extends { reviewSequence: number }>(items: T[]): T |
 }
 
 /** `amount.ToString("N2", CultureInfo.InvariantCulture)` */
+/** What an order is for, e.g. "Cement 50kg · 5 bags" (an order in trips counts trips). */
+function orderItem(purchaseOrderId: SQL | typeof purchaseOrders.id | typeof supplierInvoices.purchaseOrderId, quantity?: typeof supplierInvoices.quantity) {
+  const amount = quantity === undefined ? sql`line."Quantity"` : sql`${quantity}`
+  return sql<string | null>`(SELECT item."Name" || ' · ' || rtrim(to_char(${amount}, 'FM999999999990.999'), '.') || ' '
+    || CASE WHEN request."QuantityUnit" = 'Trips' THEN 'trips' ELSE item."Unit" END
+    FROM "PurchaseOrderLines" line
+    JOIN "Materials" item ON item."Id" = line."MaterialId"
+    JOIN "PurchaseOrders" ordered ON ordered."Id" = line."PurchaseOrderId"
+    JOIN "Requisitions" request ON request."Id" = ordered."RequisitionId"
+    WHERE line."PurchaseOrderId" = ${purchaseOrderId}
+    ORDER BY line."Id" LIMIT 1)`
+}
+
 function money(amount: number): string {
   return formatNumber(amount, 2)
 }
