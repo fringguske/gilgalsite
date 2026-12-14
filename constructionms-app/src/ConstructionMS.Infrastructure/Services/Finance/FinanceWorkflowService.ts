@@ -301,7 +301,11 @@ export class FinanceWorkflowService implements IFinanceWorkflowService {
     return await this.loadInvoiceAsync(id)
   }
 
-  /** Records a three-way match result and, when it allows payment, the payment authorization. */
+  /**
+   * Records a three-way match result. A matched invoice is ready to pay straight away: the CEO approved the spend
+   * when he approved the order, and an invoice is matched only when it agrees with that order and with what Stores
+   * accepted. There is no second CEO approval for the payment.
+   */
   private async recordMatchAsync(
     tx: DbExecutor,
     invoice: SupplierInvoiceRow,
@@ -315,8 +319,7 @@ export class FinanceWorkflowService implements IFinanceWorkflowService {
   ): Promise<void> {
     const { quantityMatches, priceMatches, amountMatches } = comparison
     const allMatch = quantityMatches && priceMatches && amountMatches
-    // Every matched invoice waits for the CEO, whose approval is the payment authority.
-    const status = !allMatch ? InvoiceStatuses.Mismatch : InvoiceStatuses.AwaitingCeoApproval
+    const status = !allMatch ? InvoiceStatuses.Mismatch : InvoiceStatuses.Authorized
     await tx
       .update(supplierInvoices)
       .set({
@@ -334,12 +337,16 @@ export class FinanceWorkflowService implements IFinanceWorkflowService {
       entityType: 'SupplierInvoice',
       entityId: invoice.id,
       referenceNumber: invoice.invoiceNumber,
-      eventType: allMatch ? 'InvoiceMatchedCeoException' : 'InvoiceMismatch',
+      eventType: allMatch ? 'InvoiceMatched' : 'InvoiceMismatch',
       actorUserId,
       actorRole,
       details: { quantityMatches, priceMatches, amountMatches, accepted: toNumber(accepted), notes },
       occurredAt: now,
     }, tx)
+    if (allMatch) {
+      const authorization = await insertAuthorizationAsync(tx, invoice, actorUserId, MatchedOrderAuthorityNote, now)
+      await this.appendAuthorizedEventAsync(tx, authorization, invoice, requisitionId, actorUserId, actorRole, MatchedOrderAuthorityNote, now)
+    }
   }
 
   async recordCeoDecisionAsync(
@@ -1528,6 +1535,8 @@ async function loadReceiptOutcomesAsync(
 }
 
 const AutomaticMatchNote = 'Matched automatically when the invoice was entered.'
+/** Recorded on the payment authorization of a matched invoice: the authority is the CEO's approval of the order. */
+const MatchedOrderAuthorityNote = 'Matches the order the CEO approved, so it is ready to pay.'
 
 interface InvoiceComparison {
   quantityMatches: boolean
@@ -1832,7 +1841,7 @@ function toInvoiceDto(
     technicalAcceptanceRejectedCount: 0,
     latestTechnicalReviewerName: null,
     latestTechnicalReviewAt: null,
-    requiresCeoApproval: true,
+    requiresCeoApproval: invoice.status === InvoiceStatuses.AwaitingCeoApproval,
     matchNotes: invoice.matchNotes,
     capturedByName: item.capturedByName,
     capturedAt: invoice.capturedAt,
