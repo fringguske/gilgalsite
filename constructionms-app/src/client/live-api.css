@@ -2790,3 +2790,52 @@
 
 /* A hint under one field must not push the other inputs in its row down. */
 .lav-field { align-content: start; }
+
+/* A request that repeats one still in progress: warned before sending, marked for whoever reviews it. */
+.lav-repeat-warning {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid #e8c79a;
+  border-left: 4px solid #b7701f;
+  background: #fdf5ea;
+  color: #4d3412;
+  font-size: 13px;
+}
+
+.lav-repeat-warning p,
+.lav-repeat-warning ul {
+  margin: 0;
+}
+
+.lav-repeat-warning ul {
+  padding-left: 18px;
+}
+
+.lav-repeat-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.lav-repeat-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  background: #fbe6cc;
+  color: #8a4b0c;
+  font-size: 10.5px;
+  font-weight: 800;
+  vertical-align: middle;
+}
+
+.lav-repeat-note {
+  margin: 6px 0;
+  padding: 7px 10px;
+  border-left: 3px solid #b7701f;
+  background: #fdf5ea;
+  color: #4d3412;
+  font-size: 12.5px;
+}

@@ -1,4 +1,4 @@
-import { and, eq, sql } from 'drizzle-orm'
+import { and, eq, isNull, sql } from 'drizzle-orm'
 import { createLogger } from '@/ConstructionMS.Application/Common/Logger'
 import type { NotificationCategory, NotificationPriority } from '@/ConstructionMS.Application/Notifications/NotificationRules'
 import type { AppDbContext } from '../../Data/AppDbContext'
@@ -172,6 +172,9 @@ export function oversightNoticeForEvent(event: WorkflowEvent): EventNotice | nul
       return note('Supplier paid', `${ref} was paid.`, 'A supplier payment was made.', '/finance?section=executed', 'Finance')
     case 'ControlEvents:FuelReceiptRecorded':
       return note('Fuel bought', `${event.variant ?? ref}.`, `${event.variant ?? 'Fuel was bought'}.`, '/fuel', 'Finance')
+    case 'ControlEvents:RequisitionRepeated':
+      return note('Repeated material request', `${ref} asks for ${event.variant ?? 'the same thing as an earlier request'}, which is still in progress.`,
+        'A material request repeats one that is still in progress.', '/requisitions?view=moving', 'Requisitions')
     case 'ControlEvents:BudgetRevised':
       return byAdministrator ? note('Budget changed by the Administrator', `The Administrator set the budget to ${event.variant ?? 'a new amount'}.`,
         'The Administrator changed a project budget.', event.projectId === null ? '/projects' : `/projects?projectId=${event.projectId}&section=budget`, 'Finance') : null
@@ -199,6 +202,23 @@ interface Oversight {
   /** Only events from when oversight notices were switched on are sent, so old ones do not flood the CEO. */
   since: Date
   recipients: number[]
+}
+
+/**
+ * The Finance Officers of the building hear about a request that repeats one still in progress, so they can check
+ * before approving the same thing twice. It is not blocked.
+ */
+export function approverNoticeForEvent(event: WorkflowEvent): EventNotice | null {
+  if (`${event.source}:${event.eventType}` !== 'ControlEvents:RequisitionRepeated') return null
+  const ref = event.reference ?? 'A material request'
+  const project = event.projectName
+  const message = `${ref} asks for ${event.variant ?? 'the same thing as an earlier request'}, which is still in progress. Check before approving it.`
+  return {
+    title: 'Repeated material request', message: project ? `${project}: ${message}` : message,
+    pushTitle: 'Repeated material request', pushBody: project ? `${project}: ${ref} repeats a request still in progress.` : `${ref} repeats a request still in progress.`,
+    targetPath: '/requisitions', category: 'Requisitions', priority: 'ActionRequired', reason: 'AffectedUser',
+    notifySelf: false, requiresProjectAccess: true,
+  }
 }
 
 export class WorkflowEventNotifier {
@@ -240,6 +260,13 @@ export class WorkflowEventNotifier {
     const notice = noticeForEvent(event)
     const personId = notice ? await this.eligibleRecipientAsync(event, notice) : null
     if (notice && personId !== null) deliveries.push({ notice, recipientId: personId })
+    const forApprovers = approverNoticeForEvent(event)
+    if (forApprovers && event.projectId !== null) {
+      for (const recipientId of await this.financeOfficersAsync(event.projectId)) {
+        if (recipientId === event.actorUserId || recipientId === personId) continue
+        deliveries.push({ notice: forApprovers, recipientId })
+      }
+    }
     const overseen = event.occurredAt.getTime() >= oversight.since.getTime() ? oversightNoticeForEvent(event) : null
     if (overseen) {
       for (const recipientId of oversight.recipients) {
@@ -279,6 +306,22 @@ export class WorkflowEventNotifier {
       }
       return created
     })
+  }
+
+  /** Active Finance Officers assigned to the building. */
+  private async financeOfficersAsync(projectId: number): Promise<number[]> {
+    const rows = await this.db
+      .selectDistinct({ id: users.id })
+      .from(users)
+      .innerJoin(roles, eq(roles.id, users.roleId))
+      .innerJoin(userProjectAssignments, eq(userProjectAssignments.userId, users.id))
+      .where(and(
+        eq(users.isActive, true),
+        eq(roles.roleName, 'Finance Officer'),
+        eq(userProjectAssignments.projectId, projectId),
+        eq(userProjectAssignments.isActive, true),
+        isNull(userProjectAssignments.endedAt)))
+    return rows.map(row => row.id)
   }
 
   private async loadOversightAsync(now: Date): Promise<Oversight> {
@@ -355,7 +398,12 @@ export class WorkflowEventNotifier {
                  COALESCE(batch."PositionType",
                           'KES ' || to_char(fuel."Amount", 'FM999,999,999,990.00') || ' of fuel for ' || vehicle."RegistrationNumber"
                             || ' at ' || fuel."StationName",
-                          'KES ' || to_char(budget."ApprovedAmount", 'FM999,999,999,990.00')) AS "Variant",
+                          'KES ' || to_char(budget."ApprovedAmount", 'FM999,999,999,990.00'),
+                          rtrim(to_char(repeat_request."Quantity", 'FM999999999990.999'), '.') || ' '
+                            || CASE WHEN repeat_request."QuantityUnit" = 'Trips' THEN 'trips' ELSE repeat_material."Unit" END
+                            || ' of ' || repeat_material."Name" || ', like '
+                            || (SELECT string_agg('REQ-' || earlier.value, ', ')
+                                FROM jsonb_array_elements_text(c."DetailsJson" -> 'RepeatOf') AS earlier(value))) AS "Variant",
                  c."ActorRole"
           FROM "ControlEvents" c
           JOIN "Projects" p ON p."Id" = c."ProjectId"
@@ -368,12 +416,14 @@ export class WorkflowEventNotifier {
           LEFT JOIN "FuelReceipts" fuel ON c."EntityType" = 'FuelReceipt' AND fuel."Id" = c."EntityId"
           LEFT JOIN "Vehicles" vehicle ON vehicle."Id" = fuel."VehicleId"
           LEFT JOIN "ProjectBudgets" budget ON c."EntityType" = 'ProjectBudget' AND budget."Id" = c."EntityId"
+          LEFT JOIN "Requisitions" repeat_request ON c."EventType" = 'RequisitionRepeated' AND repeat_request."Id" = c."EntityId"
+          LEFT JOIN "Materials" repeat_material ON repeat_material."Id" = repeat_request."MaterialId"
           WHERE c."OccurredAt" >= ${since}::timestamptz
             AND c."EventType" IN ('PettyCashApproved', 'PettyCashRejected', 'PettyCashReconciled', 'StockCountApproved',
                                   'StockCountRejected', 'OpeningStockRejected', 'OpeningPositionApproved',
                                   'OpeningPositionRejected', 'CeoExceptionRejected', 'PettyCashDisbursed', 'PaymentExecuted',
                                   'CashTopUpApproved', 'CashTopUpRejected', 'CashTopUpReleased', 'FuelReceiptRecorded',
-                                  'BudgetRevised')
+                                  'BudgetRevised', 'RequisitionRepeated')
             AND ${unprocessed('c')}
           ORDER BY c."Id" LIMIT ${BatchSize}`)
         break

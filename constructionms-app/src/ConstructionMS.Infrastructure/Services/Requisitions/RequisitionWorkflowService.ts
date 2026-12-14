@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { and, asc, count, desc, eq, exists, inArray, sql, type SQL } from 'drizzle-orm'
+import { and, asc, count, desc, eq, exists, inArray, isNull, ne, sql, type SQL } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import { ArgumentError } from '@/ConstructionMS.Application/Common/Exceptions'
 import { TripsUnit, isTonneUnit } from '@/ConstructionMS.Application/Materials/Trips'
@@ -9,6 +9,7 @@ import { createPaginatedResult, type PaginatedResult } from '@/ConstructionMS.Ap
 import type { PurchasePaperworkDto } from '@/ConstructionMS.Application/DTOs/PurchaseOrders/PurchasePaperworkDto'
 import type { CreateRequisitionV1RequestDto } from '@/ConstructionMS.Application/DTOs/Requisitions/V1/CreateRequisitionV1RequestDto'
 import type { CreateStockReplenishmentRequestDto } from '@/ConstructionMS.Application/DTOs/Requisitions/V1/CreateStockReplenishmentRequestDto'
+import type { OpenDuplicateDto } from '@/ConstructionMS.Application/DTOs/Requisitions/V1/OpenDuplicateDto'
 import type { RequisitionProgressDto } from '@/ConstructionMS.Application/DTOs/Requisitions/V1/RequisitionProgressDto'
 import type { RequisitionWorkflowResponseDto } from '@/ConstructionMS.Application/DTOs/Requisitions/V1/RequisitionWorkflowResponseDto'
 import type { SupervisorDecisionRequestDto } from '@/ConstructionMS.Application/DTOs/Requisitions/V1/SupervisorDecisionRequestDto'
@@ -32,7 +33,7 @@ import {
   users,
 } from '../../Data/schema'
 import { orderUnit } from '../../Data/OrderUnit'
-import { toRoundTripString } from '../ControlEventWriter'
+import { ControlEventWriter, toRoundTripString } from '../ControlEventWriter'
 import { loadPurchasePaperworkAsync } from './PurchasePaperworkReader'
 import { loadRequisitionProgressAsync, type ProgressVisibility } from './RequisitionProgressReader'
 
@@ -284,6 +285,10 @@ export class RequisitionWorkflowService implements IRequisitionWorkflowService {
     const purpose = InputNormalizer.optionalText(request.purpose, 'Purpose', 500) ?? NoPurposeGiven
     const notes = InputNormalizer.optionalText(request.notes, 'Notes', 1_000)
     const actor = actorResult.value!
+    const repeats = await this.openDuplicatesAsync({
+      projectId: request.projectId, materialId: request.materialId, quantity: request.quantity,
+      quantityUnit: null, requestType: RequisitionTypes.SiteUse,
+    }, null)
 
     const requisitionId = await this.db.transaction(async (tx) => {
       const [requisition] = await tx
@@ -323,10 +328,58 @@ export class RequisitionWorkflowService implements IRequisitionWorkflowService {
           notes),
         now,
         null))
+      await recordRepeatAsync(tx, requisition!.id, request.projectId, actor, repeats, now)
       return requisition!.id
     })
 
     return await this.loadCommandResultAsync(actor, requisitionId)
+  }
+
+  async findOpenDuplicatesAsync(
+    actorUserId: number,
+    query: { projectId: number; materialId: number; quantity: number; quantityUnit: string | null },
+  ): Promise<OperationResult<OpenDuplicateDto[]>> {
+    const actorResult = await this.requireActorAsync(actorUserId, ContractorRole, ForemanRole, StorekeeperRole)
+    if (!actorResult.succeeded) return failure(actorResult.errorKind, actorResult.error!)
+    if (!await this.hasProjectAccessAsync(actorUserId, query.projectId)) {
+      return failure(OperationErrorKind.Forbidden, 'You are not assigned to the selected project.')
+    }
+    // The Foreman asks the store for site use; the Contractor and Storekeeper ask for the store to be restocked.
+    const requestType = actorResult.value!.role === ForemanRole ? RequisitionTypes.SiteUse : RequisitionTypes.StockReplenishment
+    return OperationResult.success(await this.openDuplicatesAsync({ ...query, requestType }, null))
+  }
+
+  /**
+   * Requests for the same thing that are still in progress: same building, material, quantity, unit and kind of
+   * request, not rejected and not yet finished (delivered and accounted for), as the In progress list shows them.
+   */
+  private async openDuplicatesAsync(
+    key: { projectId: number; materialId: number; quantity: number; quantityUnit: string | null; requestType: string },
+    excludeId: number | null,
+  ): Promise<OpenDuplicateDto[]> {
+    const rows = await loadRequisitionsAsync(this.db, and(
+      eq(requisitions.projectId, key.projectId),
+      eq(requisitions.materialId, key.materialId),
+      eq(requisitions.requestType, key.requestType),
+      eq(requisitions.quantity, key.quantity),
+      key.quantityUnit ? eq(requisitions.quantityUnit, key.quantityUnit) : isNull(requisitions.quantityUnit),
+      ne(requisitions.status, RequisitionWorkflowStates.Rejected),
+      excludeId === null ? undefined : ne(requisitions.id, excludeId)),
+    { orderBy: [asc(requisitions.createdAt), asc(requisitions.id)], limit: 20 })
+    if (rows.length === 0) return []
+    const progress = await loadRequisitionProgressAsync(this.db, rows, progressVisibility(CeoRole))
+    return rows
+      .filter(row => progress.get(row.requisition.id)?.state === 'InProgress')
+      .map(row => ({
+        id: row.requisition.id,
+        reference: `REQ-${row.requisition.id}`,
+        requestedByName: row.requestedByUserName ?? null,
+        requestedAt: row.requisition.createdAt.toISOString(),
+        quantity: Number(row.requisition.quantity),
+        unit: row.materialUnit ?? '',
+        materialName: row.materialName ?? '',
+        projectName: row.projectName ?? '',
+      }))
   }
 
   async createStockReplenishmentAsync(
@@ -377,6 +430,10 @@ export class RequisitionWorkflowService implements IRequisitionWorkflowService {
     const notes = InputNormalizer.optionalText(request.notes, 'Notes', 1_000)
     const actor = actorResult.value!
     const purpose = InputNormalizer.optionalText(requestedPurpose ?? null, 'Purpose', 500) ?? StoreRestockPurpose
+    const repeats = await this.openDuplicatesAsync({
+      projectId: request.projectId, materialId: request.materialId, quantity: request.quantity,
+      quantityUnit, requestType: RequisitionTypes.StockReplenishment,
+    }, null)
 
     const requisitionId = await this.db.transaction(async (tx) => {
       const [requisition] = await tx
@@ -419,6 +476,7 @@ export class RequisitionWorkflowService implements IRequisitionWorkflowService {
           quantityUnit),
         now,
         null))
+      await recordRepeatAsync(tx, requisition!.id, request.projectId, actor, repeats, now)
       return requisition!.id
     })
 
@@ -983,6 +1041,34 @@ async function updateWorkflowStateAsync(
       eq(requisitions.status, requisition.status)))
     .returning({ id: requisitions.id })
   return changed.length
+}
+
+/**
+ * A request for the same thing as one still in progress: recorded on the new request, so the Finance Officer and the
+ * CEO are told (WorkflowEventNotifier: RequisitionRepeated) and it shows in the request's history. It is not blocked.
+ */
+async function recordRepeatAsync(
+  tx: DbExecutor,
+  requisitionId: number,
+  projectId: number,
+  actor: ActorContext,
+  repeats: readonly OpenDuplicateDto[],
+  now: Date,
+): Promise<void> {
+  if (repeats.length === 0) return
+  await new ControlEventWriter(tx).appendAsync({
+    chainKey: `REQ-REPEAT-${requisitionId}`,
+    requisitionId,
+    projectId,
+    entityType: 'Requisition',
+    entityId: requisitionId,
+    referenceNumber: `REQ-${requisitionId}`,
+    eventType: 'RequisitionRepeated',
+    actorUserId: actor.userId,
+    actorRole: actor.role,
+    details: { RepeatOf: repeats.map(repeat => repeat.id) },
+    occurredAt: now,
+  }, tx)
 }
 
 async function insertEvent(tx: DbExecutor, event: ApprovalEventInsert): Promise<void> {

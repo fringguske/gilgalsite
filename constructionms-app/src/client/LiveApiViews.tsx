@@ -21,6 +21,7 @@ import {
   type Material,
   type MaterialCatalogRequest,
   type ProjectSummary,
+  type OpenDuplicate,
   type Requisition,
   type RequisitionStatus,
   type SupervisorDecision,
@@ -756,6 +757,23 @@ export function LiveRequisitionsView({ currentUser }: LiveRequisitionsViewProps)
   const queueView = (requestedQueue === 'action' && !trackingOnly) || requestedQueue === 'moving' || requestedQueue === 'finished'
     ? requestedQueue
     : requester || trackingOnly ? 'moving' : 'action'
+  // A request that repeats an earlier one still in progress (same building, material, quantity, unit and kind):
+  // marked for whoever reviews it, so the same thing is not approved twice.
+  const repeatsOf = useMemo(() => {
+    const groups = new Map<string, Requisition[]>()
+    for (const item of requisitions) {
+      if (item.progress.state !== 'InProgress') continue
+      const key = `${item.projectId}|${item.materialId}|${item.requestType}|${item.quantity}|${item.quantityUnit ?? ''}`
+      groups.set(key, [...(groups.get(key) ?? []), item])
+    }
+    const found = new Map<number, Requisition[]>()
+    for (const group of groups.values()) {
+      if (group.length < 2) continue
+      const ordered = [...group].sort((left, right) => left.createdAt.localeCompare(right.createdAt) || left.id - right.id)
+      ordered.forEach((item, index) => { if (index > 0) found.set(item.id, ordered.slice(0, index)) })
+    }
+    return found
+  }, [requisitions])
   const filteredRequisitions = requisitions.filter(requisition => {
     if (requestId !== null) return requisition.id === requestId
     if (projectFilter && requisition.projectId !== Number(projectFilter)) return false
@@ -869,7 +887,9 @@ export function LiveRequisitionsView({ currentUser }: LiveRequisitionsViewProps)
                   </select>
                 </label>}
               columns={[
-                { key: 'material', label: 'Material', primary: true, render: (requisition) => requisition.materialName },
+                { key: 'material', label: 'Material', primary: true, render: (requisition) => repeatsOf.has(requisition.id)
+                  ? <>{requisition.materialName} <span className="lav-repeat-tag">Repeat</span></>
+                  : requisition.materialName },
                 { key: 'project', label: 'Project', render: (requisition) => requisition.projectName },
                 { key: 'quantity', label: 'Quantity', render: (requisition) => `${formatNumber(requisition.quantity)} ${requisition.materialUnit}` },
                 { key: 'needed', label: 'Needed by', render: (requisition) => formatDate(requisition.neededByDate) },
@@ -877,6 +897,7 @@ export function LiveRequisitionsView({ currentUser }: LiveRequisitionsViewProps)
               renderDetail={(requisition, controls) => (
                 <RequisitionReview
                   requisition={requisition}
+                  repeats={repeatsOf.get(requisition.id) ?? []}
                   canSeeHistory={currentUser.role === 'CEO' || currentUser.role === 'Auditor'}
                   onRefresh={() => setRefreshKey((value) => value + 1)}
                   onDecided={(updated, message) => { controls.decided(message); upsertRequisition(updated) }}
@@ -911,6 +932,7 @@ export function LiveRequisitionsView({ currentUser }: LiveRequisitionsViewProps)
                     <RequisitionCard
                       key={requisition.id}
                       requisition={requisition}
+                      repeats={repeatsOf.get(requisition.id) ?? []}
                       currentUser={currentUser}
                       projectSummary={projectSummaries[requisition.projectId] ?? null}
                       onChanged={upsertRequisition}
@@ -984,6 +1006,8 @@ function CreateRequisitionForm({ restock, projects, materials, openInitially = f
   const requestSubmitLock = useRef(false)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<{ tone: 'error' | 'success'; text: string } | null>(null)
+  // Earlier requests for the same thing still in progress, found when Send was pressed; sending again needs a yes.
+  const [repeat, setRepeat] = useState<{ key: string; items: OpenDuplicate[] } | null>(null)
   const hasMaterials = materials.length > 0
   const materialNotListed = materialId === missingMaterialValue
 
@@ -997,6 +1021,8 @@ function CreateRequisitionForm({ restock, projects, materials, openInitially = f
     ? costCodes.find((code) => code.code.toUpperCase() === 'GENERAL' || code.name.trim().toLowerCase() === 'general construction')
     : undefined
   const chosenCostCodeId = costCodeId || (defaultCostCode ? String(defaultCostCode.id) : '')
+  const repeatKey = `${projectId}|${materialId}|${quantity}|${askingTrips ? 'trips' : ''}`
+  const repeatShown = repeat !== null && repeat.key === repeatKey ? repeat.items : []
   const materialGroups = useMemo(() => {
     const grouped = new Map<string, Material[]>()
     materials.forEach((material) => {
@@ -1011,8 +1037,12 @@ function CreateRequisitionForm({ restock, projects, materials, openInitially = f
       }))
   }, [materials])
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    void send(false)
+  }
+
+  async function send(sendRepeat: boolean) {
     if (requestSubmitLock.current) return
 
     requestSubmitLock.current = true
@@ -1046,6 +1076,19 @@ function CreateRequisitionForm({ restock, projects, materials, openInitially = f
         setMessage({ tone: 'success', text: 'Material sent to the Administrator to add to the catalogue.' })
         return
       }
+
+      // The same thing asked for while an earlier request is still in progress: say so, and send only on a yes.
+      if (!sendRepeat) {
+        const earlier = await requisitionsApi.openDuplicates({
+          projectId: Number(projectId), materialId: Number(materialId), quantity: Number(quantity),
+          quantityUnit: askingTrips ? TripsUnit : null,
+        }).catch(() => [] as OpenDuplicate[])
+        if (earlier.length > 0) {
+          setRepeat({ key: repeatKey, items: earlier })
+          return
+        }
+      }
+      setRepeat(null)
 
       const created = await requisitionsApi.create({
         projectId: Number(projectId),
@@ -1275,12 +1318,24 @@ function CreateRequisitionForm({ restock, projects, materials, openInitially = f
               />
             </label>}
           </div>
-          <div className="lav-form-actions">
+          {!materialNotListed && repeatShown.length > 0 && <div className="lav-repeat-warning" role="alert">
+            <p><strong>This was already asked for.</strong> {repeatShown.length === 1 ? 'An earlier request for the same thing is' : 'Earlier requests for the same thing are'} still in progress:</p>
+            <ul>{repeatShown.map(item => <li key={item.id}>
+              {item.reference} · {formatNumber(item.quantity)} {item.unit} of {item.materialName}
+              {item.requestedByName ? ` · asked by ${item.requestedByName}` : ''} on {formatDateTime(item.requestedAt)}
+            </li>)}</ul>
+            <p>Send another one only if the site really needs it twice. The Finance Officer and the CEO will see that it repeats an open request.</p>
+            <div className="lav-repeat-actions">
+              <button type="button" className="lav-button secondary" disabled={busy} onClick={() => setRepeat(null)}>Don't send</button>
+              <button type="button" className="lav-button primary" disabled={busy} onClick={() => void send(true)}>Send anyway</button>
+            </div>
+          </div>}
+          {repeatShown.length === 0 && <div className="lav-form-actions">
             <span />
             <button className="lav-button primary" type="submit" disabled={busy}>
               {busy ? 'Sending…' : materialNotListed ? 'Send for review' : 'Send request'}
             </button>
-          </div>
+          </div>}
         </form>
       )}
     </section>
@@ -1289,6 +1344,8 @@ function CreateRequisitionForm({ restock, projects, materials, openInitially = f
 
 interface RequisitionCardProps {
   requisition: Requisition
+  /** Earlier requests for the same thing still in progress. */
+  repeats?: Requisition[]
   currentUser: CurrentUser
   projectSummary: ProjectSummary | null
   onChanged: (requisition: Requisition) => void
@@ -1296,6 +1353,7 @@ interface RequisitionCardProps {
 
 function RequisitionCard({
   requisition,
+  repeats = [],
   currentUser,
   projectSummary,
   onChanged,
@@ -1329,6 +1387,7 @@ function RequisitionCard({
         requestFor,
         `Needed ${formatDate(requisition.neededByDate)}`,
       ]}/>
+      {repeats.length > 0 && <RepeatNote repeats={repeats}/>}
       <p className={`flat-record-outcome ${requisition.progress.state === 'Stopped' ? 'danger' : ''}`}>
         {outcome.text}
         {outcome.reason && <q>{outcome.reason}</q>}
@@ -1604,8 +1663,18 @@ function EngineerCheckForm({ requisition, onChanged }: WorkflowFormProps) {
  * One request in the review queue: what is needed to decide, the two decisions, and the journey and history
  * behind "Progress and history". Uses the same server operation and checks as before.
  */
-function RequisitionReview({ requisition, canSeeHistory, onDecided, onRefresh }: {
+/** "Same as REQ-12 (still in progress)" on a request that repeats an open one. */
+function RepeatNote({ repeats }: { repeats: Requisition[] }) {
+  return <p className="lav-repeat-note">
+    <strong>Repeat:</strong> same as {repeats.map(item => `REQ-${item.id}`).join(', ')}
+    {repeats.length === 1 ? ', which is' : ', which are'} still in progress
+    {repeats[0]?.requestedByUserName ? ` (asked by ${repeats[0].requestedByUserName} on ${formatDateTime(repeats[0].createdAt)})` : ''}.
+  </p>
+}
+
+function RequisitionReview({ requisition, repeats = [], canSeeHistory, onDecided, onRefresh }: {
   requisition: Requisition
+  repeats?: Requisition[]
   canSeeHistory: boolean
   onDecided: (updated: Requisition, message: string) => void
   onRefresh: () => void
@@ -1618,6 +1687,7 @@ function RequisitionReview({ requisition, canSeeHistory, onDecided, onRefresh }:
         <h3>{requisition.materialName}</h3>
         <p>{requisition.projectName} · {formatNumber(requisition.quantity)} {requisition.materialUnit} · {requestFor}</p>
       </header>
+      {repeats.length > 0 && <RepeatNote repeats={repeats}/>}
       <ReviewFacts facts={[
         ['Needed by', formatDate(requisition.neededByDate)],
         ['Budget area', `${requisition.costCode} · ${requisition.costCodeName}`],

@@ -100,8 +100,13 @@ function fakeDevice() {
   }
 }
 
+// Each request asks for a quantity of its own, so requests left from earlier runs are not repeats of these.
+let requestSeq = 0
+const quantityBase = 1000 + (parseInt(run.replace(/[^0-9a-f]/gi, '').slice(0, 6) || '0', 16) % 90_000) * 10
+
 async function createRequest(person: Person, projectId: number, costCodeId: number) {
-  const result = await api(person, 'POST', '/requisitions', { projectId, materialId: 2, costCodeId, quantity: 3, neededByDate: '2027-01-20', purpose: `Rehearsal ${run}` })
+  const quantity = quantityBase + (requestSeq += 1)
+  const result = await api(person, 'POST', '/requisitions', { projectId, materialId: 2, costCodeId, quantity, neededByDate: '2027-01-20', purpose: `Rehearsal ${run}` })
   assert.ok(result.status === 200 || result.status === 201, `create request: ${result.status} ${result.error}`)
   return result.data as { id: number; workflowRevision: number }
 }

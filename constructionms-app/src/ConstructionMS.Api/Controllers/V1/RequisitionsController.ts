@@ -23,6 +23,19 @@ export class RequisitionsControllerImpl extends ControllerBase {
   }
 
   /** Returns one role- and project-scoped requisition. */
+  /** Earlier requests for the same thing still in progress, so the form can warn before sending another. */
+  async getOpenDuplicates(): Promise<ActionResult> {
+    const projectId = this.queryInt('projectId', { defaultValue: null, range: [1, INT_MAX] })
+    const materialId = this.queryInt('materialId', { defaultValue: null, range: [1, INT_MAX] })
+    const quantity = this.queryDecimal('quantity', { defaultValue: null, range: [0.001, 9_999_999_999] })
+    const quantityUnit = this.queryString('quantityUnit', { stringLength: [10] })
+    if (projectId === null || materialId === null || quantity === null) {
+      return this.badRequest(ApiResponse.fail('Choose the project, the material and the quantity.'))
+    }
+    return this.toActionResult(await this.workflow.findOpenDuplicatesAsync(this.currentUserId(),
+      { projectId, materialId, quantity, quantityUnit: quantityUnit?.trim() || null }))
+  }
+
   async getById(): Promise<ActionResult> {
     const id = this.routeInt('id')
     const result = await this.workflow.getByIdAsync(this.currentUserId(), id)
@@ -91,6 +104,7 @@ export const RequisitionsController: ControllerMetadata<RequisitionsControllerIm
   create: services => new RequisitionsControllerImpl(services.requisitionWorkflowService),
   actions: [
     { method: 'GET', template: '', handler: c => c.getAll() },
+    { method: 'GET', template: 'open-duplicates', handler: c => c.getOpenDuplicates() },
     { method: 'GET', template: '{id:int}', handler: c => c.getById() },
     { method: 'GET', template: '{id:int}/paperwork', handler: c => c.getPaperwork() },
     { method: 'POST', template: '', handler: c => c.create() },

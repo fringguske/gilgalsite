@@ -116,6 +116,7 @@ import type {
   NotificationReadResult,
   OpeningPosition,
   OperationalPeriod,
+  OpenDuplicate,
 } from './types'
 
 interface ProblemDetails {
@@ -698,6 +699,12 @@ export const projectsApi = {
 }
 
 export const requisitionsApi = {
+  /** Earlier requests for the same thing still in progress, to warn before sending another. */
+  openDuplicates: (query: { projectId: number; materialId: number; quantity: number; quantityUnit: string | null }, signal?: AbortSignal) =>
+    request<OpenDuplicate[]>(`/requisitions/open-duplicates?${new URLSearchParams({
+      projectId: String(query.projectId), materialId: String(query.materialId), quantity: String(query.quantity),
+      ...(query.quantityUnit ? { quantityUnit: query.quantityUnit } : {}),
+    }).toString()}`, { signal }),
   paperwork: (id: number, signal?: AbortSignal) =>
     request<PurchasePaperworkDto>(`/requisitions/${id}/paperwork`, { signal }),
   list: (query: RequisitionListQuery = {}, signal?: AbortSignal) =>

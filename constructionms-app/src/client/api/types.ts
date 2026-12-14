@@ -1339,3 +1339,15 @@ export interface CreateControlledCorrectionRequest {
   reason: string
   evidenceReference?: string | null
 }
+
+/** An earlier request for the same thing (building, material, quantity and unit) that is still in progress. */
+export interface OpenDuplicate {
+  id: number
+  reference: string
+  requestedByName: string | null
+  requestedAt: IsoDateTime
+  quantity: number
+  unit: string
+  materialName: string
+  projectName: string
+}

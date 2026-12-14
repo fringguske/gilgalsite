@@ -2,6 +2,7 @@ import type { OperationResult } from '@/ConstructionMS.Application/Common/Operat
 import type { PaginatedResult } from '@/ConstructionMS.Application/Common/PaginatedResult'
 import type { PurchasePaperworkDto } from '@/ConstructionMS.Application/DTOs/PurchaseOrders/PurchasePaperworkDto'
 import type { CreateRequisitionV1RequestDto } from '@/ConstructionMS.Application/DTOs/Requisitions/V1/CreateRequisitionV1RequestDto'
+import type { OpenDuplicateDto } from '@/ConstructionMS.Application/DTOs/Requisitions/V1/OpenDuplicateDto'
 import type { CreateStockReplenishmentRequestDto } from '@/ConstructionMS.Application/DTOs/Requisitions/V1/CreateStockReplenishmentRequestDto'
 import type { RequisitionWorkflowResponseDto } from '@/ConstructionMS.Application/DTOs/Requisitions/V1/RequisitionWorkflowResponseDto'
 import type { SupervisorDecisionRequestDto } from '@/ConstructionMS.Application/DTOs/Requisitions/V1/SupervisorDecisionRequestDto'
@@ -23,6 +24,12 @@ export interface IRequisitionWorkflowService {
   getPaperworkAsync(actorUserId: number, requisitionId: number): Promise<OperationResult<PurchasePaperworkDto>>
 
   createAsync(actorUserId: number, request: CreateRequisitionV1RequestDto): Promise<OperationResult<RequisitionWorkflowResponseDto>>
+
+  /** Earlier requests for the same thing that are still in progress, so the requester can be warned before sending. */
+  findOpenDuplicatesAsync(
+    actorUserId: number,
+    query: { projectId: number; materialId: number; quantity: number; quantityUnit: string | null },
+  ): Promise<OperationResult<OpenDuplicateDto[]>>
 
   createStockReplenishmentAsync(
     actorUserId: number,
