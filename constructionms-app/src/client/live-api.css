@@ -2839,3 +2839,19 @@
   color: #4d3412;
   font-size: 12.5px;
 }
+
+/* Administrator's catalogue requests: Approve → Confirm / Cancel in the same place, the card marked done where it is. */
+.material-catalog-card > footer.catalog-quick { flex-wrap: wrap; min-height: 44px; margin-top: 12px; }
+.catalog-quick-prompt { flex: 1 1 220px; color: var(--lav-ink, #17252b); font-weight: 650; }
+.catalog-quick-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 280px; height: 44px; }
+.catalog-quick-actions .lav-button { width: 100%; min-width: 0; height: 44px; margin: 0; justify-content: center; }
+.catalog-quick-done { grid-column: 1 / -1; display: flex; align-items: center; justify-content: center; background: #e7f3ed; color: #1d6b4f; font-weight: 650; }
+.catalog-quick-done.rejected { background: #f8e8e5; color: #a1382c; }
+.material-catalog-card.decided-here > header, .material-catalog-card.decided-here > dl { opacity: .65; }
+.material-catalog-card > form.catalog-quick-reject { margin-top: 10px; padding-top: 10px; }
+.catalog-quick-reject > div { display: flex; justify-content: flex-end; gap: 8px; }
+.catalog-quick-reject input { min-height: 44px; }
+.catalog-quick-error { margin: 0; color: var(--lav-red, #a1382c); font-size: .85rem; }
+@media (max-width: 640px) {
+  .catalog-quick-actions { width: 100%; }
+}

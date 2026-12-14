@@ -562,7 +562,6 @@ export function MaterialCatalogueView({ currentUser }: { currentUser: CurrentUse
   const [requests, setRequests] = useState<MaterialCatalogRequest[]>([])
   const [loadError, setLoadError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
-  const [notice, setNotice] = useState<string | null>(null)
   const allowed = currentUser.role === 'Administrator'
 
   useEffect(() => {
@@ -581,17 +580,11 @@ export function MaterialCatalogueView({ currentUser }: { currentUser: CurrentUse
   return (
     <div className="lav-view">
       <header className="lav-page-head"><div><h1>Material catalogue</h1></div></header>
-      {notice && <Notice tone="success">{notice} <button type="button" onClick={() => setNotice(null)}>Dismiss</button></Notice>}
       {loading ? <LoadingBlock label="Loading material requests…" /> : (
         <MaterialCatalogReview
           requests={requests}
           loadError={loadError}
-          onReviewed={(updated) => {
-            setRequests((current) => current.map((item) => item.id === updated.id ? updated : item))
-            setNotice(updated.status === 'Approved' && updated.approvedMaterialName
-              ? `Approved as ${updated.approvedMaterialName}${updated.approvedMaterialUnit ? ` (${updated.approvedMaterialUnit})` : ''}.`
-              : `Material request ${updated.status.toLowerCase()}.`)
-          }}
+          onReviewed={(updated) => setRequests((current) => current.map((item) => item.id === updated.id ? updated : item))}
         />
       )}
     </div>
@@ -607,8 +600,11 @@ function MaterialCatalogReview({
   loadError: string | null
   onReviewed: (request: MaterialCatalogRequest) => void
 }) {
-  const pending = requests.filter((request) => request.status === 'Pending')
-  const reviewed = requests.filter((request) => request.status !== 'Pending')
+  // A request decided here stays where it was, marked done, until the page is opened again, so nothing jumps.
+  const [decidedHere, setDecidedHere] = useState<number[]>([])
+  const pending = requests.filter((request) => request.status === 'Pending' || decidedHere.includes(request.id))
+  const reviewed = requests.filter((request) => request.status !== 'Pending' && !decidedHere.includes(request.id))
+  const waiting = requests.filter((request) => request.status === 'Pending').length
   // The catalogue, to show the reviewer items a request may already be.
   const [catalogue, setCatalogue] = useState<Material[]>([])
   useEffect(() => {
@@ -624,7 +620,7 @@ function MaterialCatalogReview({
     <section className="lav-panel material-catalog-review">
       <header className="lav-panel-head">
         <div><h2>Material catalog requests</h2></div>
-        <span className="lav-count-chip">{pending.length} waiting</span>
+        <span className="lav-count-chip">{waiting} waiting</span>
       </header>
 
       {loadError && <Notice tone="error">Material catalog requests could not be loaded. {loadError}</Notice>}
@@ -634,7 +630,8 @@ function MaterialCatalogReview({
         {!loadError && pending.length === 0
           ? <div className="material-catalog-empty">No pending catalog requests.</div>
           : pending.map((request) => (
-            <MaterialCatalogRequestCard key={request.id} request={request} catalogue={catalogue} canReview onReviewed={onReviewed} />
+            <MaterialCatalogRequestCard key={request.id} request={request} catalogue={catalogue} canReview
+              onReviewed={(updated) => { setDecidedHere((ids) => ids.includes(updated.id) ? ids : [...ids, updated.id]); onReviewed(updated) }} />
           ))}
       </div>
 
@@ -652,6 +649,10 @@ function MaterialCatalogReview({
   )
 }
 
+/**
+ * One catalogue request. Approve turns into Confirm / Cancel in the same place (no note to write), and once the
+ * server confirms the card says so where it is. Rejecting still asks for the reason, which the requester is told.
+ */
 function MaterialCatalogRequestCard({
   request,
   catalogue,
@@ -663,30 +664,34 @@ function MaterialCatalogRequestCard({
   canReview: boolean
   onReviewed: (request: MaterialCatalogRequest) => void
 }) {
-  const [decision, setDecision] = useState<'approve' | 'reject' | null>(null)
+  const [mode, setMode] = useState<'approve' | 'reject' | null>(null)
   // When set, approving records the request as this catalogue item instead of adding a new one.
   const [existing, setExisting] = useState<Material | null>(null)
-  const [notes, setNotes] = useState('')
+  const [reason, setReason] = useState('')
+  const [decidedHere, setDecidedHere] = useState(false)
   const reviewLock = useRef(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const reviewing = canReview && (request.status === 'Pending' || decidedHere)
+  const done = reviewing && request.status !== 'Pending'
 
-  async function review(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!decision || reviewLock.current) return
+  async function decide(approve: boolean) {
+    if (reviewLock.current) return
     reviewLock.current = true
     setBusy(true)
     setError(null)
     try {
       const updated = await materialCatalogRequestsApi.review(request.id, {
-        approve: decision === 'approve',
-        notes: notes.trim(),
-        existingMaterialId: decision === 'approve' && existing ? existing.id : null,
+        approve,
+        // The server keeps a note with every decision; an approval needs none from the Administrator.
+        notes: approve
+          ? existing ? `Already in the catalogue as ${existing.name} (${existing.unit}).` : 'Added to the catalogue.'
+          : reason.trim(),
+        existingMaterialId: approve && existing ? existing.id : null,
       })
+      setDecidedHere(true)
+      setMode(null)
       onReviewed(updated)
-      setDecision(null)
-      setExisting(null)
-      setNotes('')
     } catch (requestError) {
       setError(errorMessage(requestError))
     } finally {
@@ -695,8 +700,10 @@ function MaterialCatalogRequestCard({
     }
   }
 
+  const cancel = () => { setMode(null); setExisting(null); setError(null) }
+
   return (
-    <article className={`material-catalog-card status-${request.status.toLowerCase()}`}>
+    <article className={`material-catalog-card status-${request.status.toLowerCase()}${done ? ' decided-here' : ''}`}>
       <header>
         <div><h3>{request.name}</h3><span>{request.unit}</span></div>
         <b>{statusText('MaterialCatalogRequest', request.status)}</b>
@@ -709,7 +716,7 @@ function MaterialCatalogRequestCard({
       </dl>
       {request.purpose && <p><strong>Purpose</strong>{request.purpose}</p>}
 
-      {request.status !== 'Pending' && (
+      {!reviewing && request.status !== 'Pending' && (
         <div className="material-catalog-decision">
           <strong>{request.status} by {request.reviewedByName}</strong>
           {request.status === 'Approved' && request.approvedMaterialName && (
@@ -719,44 +726,61 @@ function MaterialCatalogRequestCard({
         </div>
       )}
 
-      {canReview && request.status === 'Pending' && !decision && (
+      {reviewing && (
         <SimilarMaterials
           name={request.name}
           unit={request.unit}
           materials={catalogue}
           useLabel="Use this instead"
           onUse={(material) => {
+            if (done || busy || mode === 'reject') return
             setExisting(material)
-            setDecision('approve')
-            setNotes(`Already in the catalogue as ${material.name} (${material.unit}).`)
+            setMode('approve')
+            setError(null)
           }}
         />
       )}
 
-      {canReview && request.status === 'Pending' && !decision && (
-        <footer>
-          <button type="button" className="lav-button secondary" onClick={() => setDecision('reject')}>Reject</button>
-          <button type="button" className="lav-button primary" onClick={() => setDecision('approve')}>Approve material</button>
+      {reviewing && (
+        <footer className="catalog-quick">
+          <span className="catalog-quick-prompt">
+            {done
+              ? request.status === 'Approved' && request.approvedMaterialName
+                ? `In the catalogue as ${request.approvedMaterialName}${request.approvedMaterialUnit ? ` (${request.approvedMaterialUnit})` : ''}.`
+                : null
+              : mode === 'approve'
+                ? existing ? `Use ${existing.name} (${existing.unit}), already in the catalogue?` : 'Add it to the catalogue?'
+                : null}
+          </span>
+          <div className="catalog-quick-actions">
+            {done
+              ? <span className={`catalog-quick-done${request.status === 'Rejected' ? ' rejected' : ''}`} role="status">{request.status === 'Rejected' ? '✕ Rejected' : '✓ Approved'}</span>
+              : mode === 'approve'
+                ? <>
+                  <button type="button" className="lav-button secondary" disabled={busy} onClick={cancel}>Cancel</button>
+                  <button type="button" className="lav-button primary" disabled={busy} onClick={() => void decide(true)}>{busy ? 'Saving…' : 'Confirm'}</button>
+                </>
+                : <>
+                  <button type="button" className="lav-button secondary" disabled={busy || mode === 'reject'} onClick={() => { setMode('reject'); setReason(''); setError(null) }}>Reject</button>
+                  <button type="button" className="lav-button primary" disabled={busy || mode === 'reject'} onClick={() => { setExisting(null); setMode('approve'); setError(null) }}>Approve</button>
+                </>}
+          </div>
         </footer>
       )}
 
-      {decision && (
-        <form onSubmit={review}>
-          {error && <Notice tone="error">{error}</Notice>}
-          {decision === 'approve' && existing && (
-            <p className="material-catalog-existing">
-              Approve as <strong>{existing.name}</strong> ({existing.unit}), already in the catalogue. No new item is added.{' '}
-              <button type="button" onClick={() => { setExisting(null); setNotes('') }}>Add as a new item instead</button>
-            </p>
-          )}
-          <label className="lav-field">
-            <span>{decision === 'approve' ? 'Approval note' : 'Reason for rejection'}</span>
-            <textarea required minLength={3} maxLength={1000} rows={2} value={notes} onChange={(event) => setNotes(event.currentTarget.value)} />
-          </label>
-          <div>
-            <button type="button" className="lav-button secondary" onClick={() => { setDecision(null); setExisting(null) }}>Cancel</button>
-            <button className="lav-button primary" disabled={busy}>{busy ? 'Saving…' : 'Confirm'}</button>
-          </div>
+      {reviewing && !done && (mode === 'reject' || error) && (
+        <form className="catalog-quick-reject" onSubmit={(event) => { event.preventDefault(); if (mode === 'reject') void decide(false) }}>
+          {mode === 'reject' && <>
+            <label className="lav-field">
+              <span>Why not? The requester is told.</span>
+              <input autoFocus required minLength={3} maxLength={1000} disabled={busy} value={reason} onChange={(event) => setReason(event.currentTarget.value)} />
+            </label>
+            <div>
+              <button type="button" className="lav-button secondary" disabled={busy} onClick={cancel}>Cancel</button>
+              <button className="lav-button danger" disabled={busy || reason.trim().length < 3}>{busy ? 'Saving…' : 'Confirm rejection'}</button>
+            </div>
+          </>}
+          {error && <p className="catalog-quick-error" role="alert">{error}</p>}
         </form>
       )}
     </article>
