@@ -53,7 +53,7 @@ import { statusText } from './statusLabels'
 import { hasCashDifference, needsReorder, openProjectIds } from './executiveExceptions'
 import './flat-records.css'
 import { FlatMeta } from './FlatRecord'
-import { DecisionActions, ReviewFacts, ReviewQueue } from './ReviewQueue'
+import './quick-approvals.css'
 
 function messageOf(error: unknown) {
   return error instanceof ApiError || error instanceof Error ? error.message : 'The action could not be completed.'
@@ -1002,27 +1002,10 @@ export function LiveFinanceView({ currentUser }: { currentUser: CurrentUser }) {
   return <div className="lav-view ops-view money-view"><header className="lav-page-head"><div><h1>{role === 'CEO' ? 'Money' : role === 'Auditor' ? 'Money records' : 'Invoices and payments'}</h1></div></header>{loadError && <Notice tone="error">{loadError} <button type="button" onClick={() => { setLoadError(null); setRefresh(value => value + 1) }}>Try again</button></Notice>}{error && <Notice tone="error">{error}</Notice>}{notice && <Notice tone="success">{notice}</Notice>}{!loading && loadWarning && <Notice>{loadWarning}</Notice>}
     {loading ? <Loading>Loading finance records…</Loading> : loadError ? null : <>
     {role === 'Finance Officer' && financeSection === 'invoices' && <InvoiceCapture key={preferredOrderId ?? 'blank'} orders={orders} receipts={receipts} invoices={invoices} preferredOrderId={preferredOrderId} onRun={run}/>}
-    {role === 'CEO' && financeSection === 'invoices' && invoiceId === null && <ReviewQueue
-      title="Needs your approval"
-      noun="invoice"
+    {role === 'CEO' && financeSection === 'invoices' && invoiceId === null && <QuickApprovals
       items={invoicesForCeo}
-      getId={invoice => invoice.id}
-      columns={[
-        { key: 'material', label: 'Material', primary: true, render: invoice => invoice.materialName },
-        { key: 'supplier', label: 'Supplier', render: invoice => invoice.supplierName },
-        { key: 'project', label: 'Project', render: invoice => invoice.projectName },
-        { key: 'amount', label: 'Amount', render: invoice => money(invoice.amount) },
-      ]}
-      renderDetail={(invoice, controls) => <InvoiceReview
-        invoice={invoice}
-        onRefresh={() => setRefresh(value => value + 1)}
-        onDecided={(updated, message) => {
-          controls.decided(message)
-          setInvoices(items => items.map(item => item.id === updated.id ? updated : item))
-          setNotice(null)
-          setError(null)
-        }}
-      />}
+      openLink={invoiceLink}
+      onDecided={updated => setInvoices(items => items.map(item => item.id === updated.id ? updated : item))}
     />}
     {invoiceId !== null && showInvoices && <button type="button" className="ops-text-action" onClick={backToInvoices}>← All invoices</button>}
     {showInvoices && <section className="lav-panel ops-panel"><header className="lav-panel-head"><div><h2>{role === 'Finance Officer' && !showAllInvoiceRecords ? 'Invoices to match' : 'Supplier invoices'}</h2></div>{role === 'Finance Officer' && invoiceId === null ? <button type="button" className="ops-text-action" onClick={() => { if (showAllInvoiceRecords) { const next = new URLSearchParams(searchParams); next.delete('view'); setSearchParams(next, { replace: true }); setShowAllInvoices(false) } else setShowAllInvoices(true) }}>{showAllInvoiceRecords ? 'Show invoices to match' : 'View all invoices'}</button> : <strong>{invoiceRecords.length} {invoiceRecords.length === 1 ? 'record' : 'records'}</strong>}</header>{listingAllInvoices && <InvoicePaymentFilterNav value={paymentFilter} groups={invoicesByPayment} onChange={choosePaymentFilter}/>}{invoiceRecords.length ? invoiceId !== null
@@ -1202,56 +1185,107 @@ function tonnesComparison(invoice: SupplierInvoice) {
   return gap && invoice.deliveredTonnes !== null ? `delivery notes ${tonnesText(invoice.deliveredTonnes)}, ${gap}` : null
 }
 
-/** One invoice in the CEO's queue: approve or reject payment, or authorize a matched invoice. Same server operations as before. */
-function InvoiceReview({ invoice, onDecided, onRefresh }: {
+/**
+ * The CEO's payments waiting for a decision, decided straight from the list: Approve turns into Confirm / Cancel in
+ * the same place, and once the server confirms, the row says so where it is. Nothing opens, scrolls or moves.
+ * Rejecting still asks for the reason (the Finance Officer is told why); approving needs no note.
+ */
+function QuickApprovals({ items, openLink, onDecided }: {
+  items: SupplierInvoice[]
+  openLink: (invoice: SupplierInvoice) => string
+  onDecided: (updated: SupplierInvoice) => void
+}) {
+  // Decided rows stay in their place, marked done, until the page is opened again, so the list never jumps.
+  const [kept, setKept] = useState<SupplierInvoice[]>([])
+  const [order, setOrder] = useState<number[]>(() => items.map(item => item.id))
+  useEffect(() => {
+    setOrder(current => {
+      const added = items.filter(item => !current.includes(item.id)).map(item => item.id)
+      return added.length ? [...current, ...added] : current
+    })
+  }, [items])
+  const byId = new Map([...kept, ...items].map(item => [item.id, item]))
+  const rows = order.map(id => byId.get(id)).filter((item): item is SupplierInvoice => item !== undefined)
+  return <section className="quick-approvals" aria-label="Needs your approval">
+    <header><h2>Needs your approval <span>({items.length})</span></h2></header>
+    {rows.length === 0
+      ? <p className="quick-empty">No payment is waiting for you.</p>
+      : <ul>{rows.map(invoice => <QuickApprovalRow key={invoice.id} invoice={invoice} openLink={openLink} onDecided={updated => {
+        setKept(list => [...list.filter(item => item.id !== invoice.id), invoice])
+        onDecided(updated)
+      }}/>)}</ul>}
+  </section>
+}
+
+function QuickApprovalRow({ invoice, openLink, onDecided }: {
   invoice: SupplierInvoice
-  onDecided: (updated: SupplierInvoice, message: string) => void
-  onRefresh: () => void
+  openLink: (invoice: SupplierInvoice) => string
+  onDecided: (updated: SupplierInvoice) => void
 }) {
   const authorizing = invoice.status === 'ReadyForAuthorization'
-  return <article className="review-detail">
-    <header>
-      <h3>{invoiceQuantityText(invoice)}</h3>
-      <p>{invoice.supplierName} · {invoice.projectName}</p>
-    </header>
-    <ReviewFacts facts={[
-      ['Amount', money(invoice.amount)],
-      ['Invoice tonnes', invoice.tonnes !== null ? invoiceTonnesText(invoice) : null],
-      ['Delivery notes', invoice.tonnes !== null ? invoice.deliveredTonnes !== null ? `${tonnesText(invoice.deliveredTonnes)} · ${tonnesGapText(invoice) ?? 'same as the invoice'}` : 'No tonnes recorded' : null],
-      ['Invoice number', invoice.invoiceNumber],
-      ['Stage', statusText('SupplierInvoice', invoice.status)],
-      ['Recorded', `${when(invoice.capturedAt)} by ${invoice.capturedByName}`],
-      ['Match', invoice.reviewedAt ? [invoice.quantityMatches ? 'quantity matches' : 'quantity differs', invoice.priceMatches ? 'price matches' : 'price differs', invoice.amountMatches ? 'total matches' : 'total differs'].join(', ') : null],
-      ['Engineer check', invoice.requiresTechnicalAcceptance && invoice.technicalAcceptanceStatus === 'Rejected' ? `${invoice.technicalAcceptanceRejectedCount} ${invoice.technicalAcceptanceRejectedCount === 1 ? 'delivery' : 'deliveries'} rejected` : null],
-    ]}/>
-    <DecisionActions
-      onRefresh={onRefresh}
-      options={authorizing
-        ? [{ key: 'authorize', label: 'Authorize payment', tone: 'primary', note: 'none', prompt: 'Authorize this payment? The Finance Officer can then pay it.', confirmLabel: 'Confirm authorization' }]
-        : [
-          { key: 'approve', label: 'Approve payment', tone: 'primary', note: 'optional', prompt: 'Approve this payment? It becomes ready to pay.', confirmLabel: 'Confirm approval', notePlaceholder: 'Approved for payment' },
-          { key: 'reject', label: 'Reject', tone: 'danger', note: 'required', prompt: 'Reject this payment?', confirmLabel: 'Confirm rejection', notePlaceholder: 'Why is it not approved?' },
-        ]}
-      onSubmit={async (action, note) => {
-        if (action === 'authorize') {
-          const updated = await financeApi.authorize(invoice.id)
-          onDecided(updated, 'Payment authorized.')
-        } else if (action === 'approve') {
-          const updated = await financeApi.ceoDecision(invoice.id, true, note || 'Approved for payment')
-          onDecided(updated, 'Payment approved. It is now ready to pay.')
-        } else {
-          const updated = await financeApi.ceoDecision(invoice.id, false, note)
-          onDecided(updated, 'Payment rejected.')
-        }
-      }}
-    />
-    <details className="review-section">
-      <summary>Related records</summary>
-      <div>
-        <PaperworkLink requisitionId={invoice.requisitionId} kind="invoice" id={invoice.id}/>
-      </div>
-    </details>
-  </article>
+  const [mode, setMode] = useState<'approve' | 'reject' | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [done, setDone] = useState<string | null>(null)
+  const [reason, setReason] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const reasonId = useId()
+  async function decide(approve: boolean) {
+    if (saving) return
+    setSaving(true)
+    setError(null)
+    try {
+      const updated = authorizing
+        ? await financeApi.authorize(invoice.id)
+        : await financeApi.ceoDecision(invoice.id, approve, approve ? 'Approved for payment' : reason.trim())
+      setDone(!approve ? 'Rejected' : authorizing ? 'Authorized' : 'Approved')
+      setMode(null)
+      onDecided(updated)
+    } catch (cause) {
+      setError(messageOf(cause))
+    } finally {
+      setSaving(false)
+    }
+  }
+  const tonnes = tonnesComparison(invoice)
+  const warnings = [
+    tonnes ? `Invoice ${tonnesText(invoice.tonnes!)}, ${tonnes}` : null,
+    invoice.requiresTechnicalAcceptance && invoice.technicalAcceptanceStatus === 'Rejected'
+      ? `The engineer rejected ${invoice.technicalAcceptanceRejectedCount} ${invoice.technicalAcceptanceRejectedCount === 1 ? 'delivery' : 'deliveries'}`
+      : null,
+  ].filter(Boolean)
+  const approveLabel = authorizing ? 'Authorize' : 'Approve'
+  return <li className={`quick-row ${done ? 'done' : ''} ${done === 'Rejected' ? 'rejected' : ''}`}>
+    <div className="quick-info">
+      <Link to={openLink(invoice)}><strong>{invoiceQuantityText(invoice)}</strong></Link>
+      <small>{invoice.supplierName} · {invoice.projectName}</small>
+      {warnings.map(text => <small key={text} className="quick-warning">{text}</small>)}
+    </div>
+    <b className="quick-amount">{money(invoice.amount)}</b>
+    <div className="quick-actions">
+      {done
+        ? <span className="quick-done" role="status">{done === 'Rejected' ? '✕' : '✓'} {done}</span>
+        : mode === 'approve'
+          ? <>
+            <button type="button" className="lav-button primary" disabled={saving} onClick={() => void decide(true)}>{saving ? 'Saving…' : 'Confirm'}</button>
+            <button type="button" className="lav-button secondary" disabled={saving} onClick={() => { setMode(null); setError(null) }}>Cancel</button>
+          </>
+          : <>
+            <button type="button" className="lav-button primary" disabled={saving || mode === 'reject'} onClick={() => { setMode('approve'); setError(null) }}>{approveLabel}</button>
+            {!authorizing && <button type="button" className="lav-button danger-outline" disabled={saving || mode === 'reject'} onClick={() => { setMode('reject'); setReason(''); setError(null) }}>Reject</button>}
+          </>}
+    </div>
+    {(mode === 'reject' || error) && <div className="quick-below">
+      {mode === 'reject' && <form className="quick-reject" onSubmit={event => { event.preventDefault(); void decide(false) }}>
+        <label htmlFor={reasonId}>Why is it not approved? The Finance Officer is told.</label>
+        <input id={reasonId} autoFocus required minLength={3} maxLength={1000} disabled={saving} value={reason} onChange={event => setReason(event.currentTarget.value)}/>
+        <div>
+          <button type="submit" className="lav-button danger" disabled={saving || reason.trim().length < 3}>{saving ? 'Saving…' : 'Confirm rejection'}</button>
+          <button type="button" className="lav-button secondary" disabled={saving} onClick={() => { setMode(null); setError(null) }}>Cancel</button>
+        </div>
+      </form>}
+      {error && <p className="quick-error" role="alert">{error}</p>}
+    </div>}
+  </li>
 }
 
 interface MpesaFormState { channel: MpesaChannel; paybillNumber: string; accountNumber: string; tillNumber: string; phoneNumber: string; cost: string }
