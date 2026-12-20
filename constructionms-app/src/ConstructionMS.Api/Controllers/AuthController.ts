@@ -6,7 +6,7 @@ import { toCurrentUserJson, type CurrentUserDto } from '@/ConstructionMS.Applica
 import { LoginRequestDto } from '@/ConstructionMS.Application/DTOs/Auth/LoginRequestDto'
 import {
   ChangeEmailRequestDto, ConfirmEmailRequestDto, ResetPasswordRequestDto, SendPasswordChangeCodeRequestDto,
-  SendPasswordResetCodeRequestDto,
+  SendPasswordResetCodeRequestDto, VerifyLoginRequestDto,
 } from '@/ConstructionMS.Application/DTOs/Auth/EmailVerificationDtos'
 import { RegisterAccessRequestDto } from '@/ConstructionMS.Application/DTOs/Auth/RegisterAccessRequestDto'
 import { SwitchRoleRequestDto } from '@/ConstructionMS.Application/DTOs/Auth/SwitchRoleRequestDto'
@@ -15,6 +15,7 @@ import type { IAuthenticationService } from '@/ConstructionMS.Application/Servic
 import type { ICredentialService } from '@/ConstructionMS.Application/Services/Auth/ICredentialService'
 import { ApiResponse } from '../Common/ApiResponse'
 import { signIn, signOut } from '../Common/Authentication'
+import { clearPendingLogin, isRemembered, pendingLogin, rememberBrowser, startLogin } from '../Common/LoginCookies'
 import { ControllerBase, type ActionResult, type ControllerMetadata } from '../Common/ControllerBase'
 
 export class AuthControllerImpl extends ControllerBase {
@@ -38,8 +39,40 @@ export class AuthControllerImpl extends ControllerBase {
       return this.unauthorized(ApiResponse.fail('Invalid username or password.'))
     }
 
+    if (!user.emailVerified || !await isRemembered(this.httpContext, user)) {
+      return this.sendLoginCode(user)
+    }
+    clearPendingLogin(this.httpContext)
     await this.signInAsync(user)
+    return this.ok(ApiResponse.ok(toCurrentUserJson(user)))
+  }
 
+  private async sendLoginCode(user: CurrentUserDto, previousCodeId?: number): Promise<ActionResult> {
+    const { codeId, sent } = await this.httpContext.services.emailVerificationService.sendLoginCodeAsync(user, previousCodeId)
+    await startLogin(this.httpContext, user, codeId, sent.expiresAt)
+    return this.statusCode(202, ApiResponse.ok({
+      verificationRequired: true,
+      ...sent,
+      sentTo: sent.sentTo.replace(/^(.).*@/, '$1•••@'),
+    }))
+  }
+
+  async resendLoginCode(): Promise<ActionResult> {
+    const pending = await pendingLogin(this.httpContext)
+    if (!pending) return this.unauthorized(ApiResponse.fail('Go back and sign in again to request a code.'))
+    return this.sendLoginCode(pending.user, pending.codeId)
+  }
+
+  async verifyLogin(): Promise<ActionResult> {
+    const request = await this.fromBody(VerifyLoginRequestDto)
+    const pending = await pendingLogin(this.httpContext)
+    if (!pending) return this.unauthorized(ApiResponse.fail('This sign-in has expired. Go back and sign in again.'))
+    const { user, codeId } = pending
+    await this.httpContext.services.emailVerificationService.verifyLoginAsync(user, codeId, request.verificationCode)
+    user.emailVerified = true
+    await this.signInAsync(user)
+    clearPendingLogin(this.httpContext)
+    if (request.rememberBrowser) await rememberBrowser(this.httpContext, user)
     return this.ok(ApiResponse.ok(toCurrentUserJson(user)))
   }
 
@@ -129,6 +162,7 @@ export class AuthControllerImpl extends ControllerBase {
   }
 
   async logout(): Promise<ActionResult> {
+    clearPendingLogin(this.httpContext)
     signOut(this.httpContext)
     return this.noContent()
   }
@@ -154,6 +188,8 @@ export const AuthController: ControllerMetadata<AuthControllerImpl> = {
   actions: [
     { method: 'POST', template: 'register', allowAnonymous: true, rateLimit: 'login', handler: c => c.register() },
     { method: 'POST', template: 'login', allowAnonymous: true, rateLimit: 'login', handler: c => c.login() },
+    { method: 'POST', template: 'login/verify', allowAnonymous: true, rateLimit: 'verification-code', handler: c => c.verifyLogin() },
+    { method: 'POST', template: 'login/resend', allowAnonymous: true, rateLimit: 'login', handler: c => c.resendLoginCode() },
     { method: 'GET', template: 'me', handler: c => c.me() },
     { method: 'POST', template: 'role-context', handler: c => c.switchRole() },
     { method: 'POST', template: 'change-username', handler: c => c.changeUsername() },

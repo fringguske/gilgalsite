@@ -27,6 +27,7 @@ import type {
   FuelReceipt,
   FuelReceiptList,
   LoginRequest,
+  LoginChallenge,
   RecordFuelReceiptRequest,
   Vehicle,
   VehicleOwnership,
@@ -389,7 +390,13 @@ function pageQuery(query: PageQuery = {}): Record<string, QueryValue> {
 
 export const authApi = {
   login: (payload: LoginRequest, signal?: AbortSignal) =>
-    request<CurrentUser>('/auth/login', { method: 'POST', body: payload, signal }),
+    request<CurrentUser | LoginChallenge>('/auth/login', { method: 'POST', body: payload, signal }),
+
+  verifyLogin: (payload: { verificationCode: string; rememberBrowser: boolean }, signal?: AbortSignal) =>
+    request<CurrentUser>('/auth/login/verify', { method: 'POST', body: payload, signal }),
+
+  resendLoginCode: (signal?: AbortSignal) =>
+    request<LoginChallenge>('/auth/login/resend', { method: 'POST', signal }),
 
   register: (payload: RegisterAccessRequest, signal?: AbortSignal) =>
     request<AccessRequest>('/auth/register', { method: 'POST', body: payload, signal }),

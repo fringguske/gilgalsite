@@ -28,6 +28,8 @@ export class AuthenticationService implements IAuthenticationService {
       .select({
         id: users.id,
         passwordHash: users.passwordHash,
+        credentialVersion: users.credentialVersion,
+        email: users.email,
         roleName: roles.roleName,
       })
       .from(users)
@@ -51,7 +53,9 @@ export class AuthenticationService implements IAuthenticationService {
     }
 
     const actor = await this.actorRoleResolver.resolveAsync(user.id, user.roleName)
-    return actor === null ? null : this.buildCurrentUserAsync(actor)
+    // The password must belong to the same account state used for the login cookies.
+    if (!actor || actor.credentialVersion !== user.credentialVersion || actor.email !== user.email) return null
+    return this.buildCurrentUserAsync(actor)
   }
 
   async getCurrentUserAsync(userId: number, effectiveRole: string | null = null): Promise<CurrentUserDto | null> {

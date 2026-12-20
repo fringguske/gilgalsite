@@ -29,6 +29,11 @@ export const ConfirmEmailRequestDto = dto({
 })
 export type ConfirmEmailRequestDto = InferDto<typeof ConfirmEmailRequestDto>
 
+export const VerifyLoginRequestDto = dto({
+  verificationCode: f.string().required().regex(VerificationCodePattern, VerificationCodeMessage),
+  rememberBrowser: f.bool(),
+})
+
 const UsernamePattern = '^[a-zA-Z0-9][a-zA-Z0-9._-]*$'
 
 /** Forgotten password, step 1: emails a code to the account's confirmed address, if it has one. */

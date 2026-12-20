@@ -82,6 +82,10 @@ export interface LoginRequest {
   password: string
 }
 
+export interface LoginChallenge extends VerificationCodeSent {
+  verificationRequired: true
+}
+
 export interface ChangePasswordRequest {
   currentPassword: string
   newPassword: string

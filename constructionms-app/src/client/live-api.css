@@ -585,6 +585,19 @@
   margin-bottom: 15px;
 }
 
+.lav-remember-browser {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  cursor: pointer;
+  margin-bottom: 16px;
+}
+
+.lav-remember-browser input {
+  accent-color: var(--lav-forest);
+}
+
 .lav-login-help {
   margin: 16px 0 0;
   color: #7b8882;
@@ -602,6 +615,7 @@
 
 .lav-login-note strong {
   color: var(--lav-ink);
+  overflow-wrap: anywhere;
 }
 
 .lav-login-links {

@@ -8,6 +8,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import bcrypt from 'bcryptjs'
 import postgres from 'postgres'
+import { trustedTestBrowser } from './trustedTestBrowser'
 
 const baseUrl = process.env.TEST_BASE_URL?.replace(/\/$/, '')
 const databaseUrl = process.env.TEST_DATABASE_URL
@@ -44,8 +45,8 @@ async function api<T = never>(person: Person, method: string, path: string, body
 async function createPerson(key: string, role: string, projectIds: number[]): Promise<Person> {
   const username = `rep${key}${run}`.toLowerCase()
   const [row] = await sql<{ Id: number }[]>`
-    INSERT INTO "Users" ("FullName", "PhoneNumber", "Email", "Username", "PasswordHash", "IsActive", "CreatedAt", "RoleId", "CredentialVersion")
-    SELECT ${`Repeat ${key}`}, '0700000000', ${`${username}@test.local`}, ${username}, ${bcrypt.hashSync(password, 10)}, TRUE, now() - interval '2 days', "Id", 1
+    INSERT INTO "Users" ("FullName", "PhoneNumber", "Email", "Username", "PasswordHash", "IsActive", "CreatedAt", "RoleId", "CredentialVersion", "EmailVerifiedAt")
+    SELECT ${`Repeat ${key}`}, '0700000000', ${`${username}@test.local`}, ${username}, ${bcrypt.hashSync(password, 10)}, TRUE, now() - interval '2 days', "Id", 1, now()
     FROM "Roles" WHERE "RoleName" = ${role}
     RETURNING "Id"`
   const id = Number(row!.Id)
@@ -55,7 +56,7 @@ async function createPerson(key: string, role: string, projectIds: number[]): Pr
   }
   const login = await fetch(`${baseUrl}/api/v1/auth/login`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': `10.36.${ipCounter++ % 250}.${run.charCodeAt(1) % 250}` },
+    headers: { Cookie: await trustedTestBrowser(baseUrl!, Number(row!.Id), username), 'Content-Type': 'application/json', 'X-Forwarded-For': `10.36.${ipCounter++ % 250}.${run.charCodeAt(1) % 250}` },
     body: JSON.stringify({ username, password }),
   })
   assert.equal(login.status, 200, `login ${key}`)

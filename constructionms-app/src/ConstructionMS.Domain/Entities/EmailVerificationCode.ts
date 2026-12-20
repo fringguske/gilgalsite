@@ -2,6 +2,7 @@
 export const EmailVerificationPurposes = Object.freeze({
   ChangePassword: 'ChangePassword',
   VerifyEmail: 'VerifyEmail',
+  Login: 'Login',
   /** Forgotten password: the code alone authorises a new password, so it only goes to confirmed addresses. */
   ResetPassword: 'ResetPassword',
 })

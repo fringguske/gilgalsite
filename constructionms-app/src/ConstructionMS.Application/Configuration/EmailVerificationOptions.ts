@@ -1,7 +1,7 @@
 /**
  * Verification codes are emailed over SMTP, so any provider works: Gmail with an app password,
- * Google Workspace, Resend, Brevo and so on. When none of the SMTP settings is set the feature is
- * off: password changes need only the current password, as before.
+ * Google Workspace, Resend, Brevo and so on. Without SMTP, an unrecognized browser
+ * cannot complete sign-in.
  */
 export interface EmailVerificationOptions {
   enabled: boolean

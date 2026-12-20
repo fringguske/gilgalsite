@@ -5,6 +5,7 @@
  * was already on screen is kept: never a password, and never the code.
  */
 export type PendingVerification =
+  | { flow: 'Login'; username: string; sentTo: string; expiresAt: string; resendAvailableAt: string; rememberBrowser: boolean }
   | { flow: 'ResetPasswordSignIn'; username: string; expiresAt: string }
   | { flow: 'ChangePassword'; username: string; forgotCurrentPassword: boolean; sentTo: string; expiresAt: string }
   | { flow: 'ConfirmEmail'; username: string; sentTo: string; expiresAt: string }

@@ -17,6 +17,7 @@ import {
   projectsApi,
   requisitionsApi,
   type CurrentUser,
+  type LoginChallenge,
   type DashboardResponse,
   type Material,
   type MaterialCatalogRequest,
@@ -301,9 +302,11 @@ export function LiveLoginView({ onAuthenticated, onBack, initialMode = 'signin' 
   const codeId = useId()
   // A reload while the person reads the email returns them to the code step, not to the start.
   const [resumedReset] = useState(() => initialMode === 'signup' ? null : PendingVerification.read('ResetPasswordSignIn'))
+  const [login, setLogin] = useState(() => initialMode === 'signin' ? PendingVerification.read('Login') : null)
+  const [now, setNow] = useState(Date.now)
   const [mode, setMode] = useState<'signin' | 'signup' | 'reset'>(resumedReset ? 'reset' : initialMode)
   const [email, setEmail] = useState('')
-  const [username, setUsername] = useState(resumedReset?.username ?? '')
+  const [username, setUsername] = useState(resumedReset?.username ?? login?.username ?? '')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [code, setCode] = useState('')
@@ -313,9 +316,44 @@ export function LiveLoginView({ onAuthenticated, onBack, initialMode = 'signin' 
   const [message, setMessage] = useState<string | null>(null)
   // Forgotten password: step 1 asks for the username, step 2 for the emailed code and the new password.
   const choosingNewPassword = mode === 'reset' && resetCodeExpiresAt !== null
+  const resendIn = login ? Math.ceil((Date.parse(login.resendAvailableAt) - now) / 1000) : 0
+  const loginExpired = login && Date.parse(login.expiresAt) <= now
+
+  useEffect(() => {
+    if (!login || loginExpired) return
+    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [login, loginExpired])
+
+  function showLoginCode(challenge: LoginChallenge) {
+    const pending = {
+      flow: 'Login' as const, username: username.trim(), rememberBrowser: login?.rememberBrowser ?? true,
+      sentTo: challenge.sentTo, expiresAt: challenge.expiresAt, resendAvailableAt: challenge.resendAvailableAt,
+    }
+    setNow(Date.now())
+    setLogin(pending)
+    PendingVerification.save(pending)
+    setPassword('')
+    setCode('')
+  }
+
+  async function resendLoginCode() {
+    setBusy(true)
+    setError(null)
+    setMessage(null)
+    try {
+      showLoginCode(await authApi.resendLoginCode())
+      setMessage('New code sent. Use the latest email.')
+    } catch (cause) {
+      setError(errorMessage(cause))
+    } finally {
+      setBusy(false)
+    }
+  }
 
   function switchMode(next: 'signin' | 'signup' | 'reset') {
     setMode(next)
+    setLogin(null)
     setError(null)
     setMessage(null)
     setPassword('')
@@ -375,8 +413,15 @@ export function LiveLoginView({ onAuthenticated, onBack, initialMode = 'signin' 
         switchMode('signin')
         setMessage('Password reset. Sign in with your new password.')
       } else {
-        const user = await authApi.login({ username: username.trim(), password })
-        onAuthenticated(user)
+        const result = login
+          ? await authApi.verifyLogin({ verificationCode: code, rememberBrowser: login.rememberBrowser })
+          : await authApi.login({ username: username.trim(), password })
+        if ('verificationRequired' in result) {
+          showLoginCode(result)
+        } else {
+          PendingVerification.clear()
+          onAuthenticated(result)
+        }
       }
     } catch (requestError) {
       setError(errorMessage(requestError))
@@ -401,17 +446,21 @@ export function LiveLoginView({ onAuthenticated, onBack, initialMode = 'signin' 
 
       <section className="lav-login-panel">
         <form className="lav-login-card" onSubmit={submit}>
-          <div className="lav-login-tabs" role="tablist" aria-label="Account access">
-            <button type="button" className={mode === 'signin' ? 'active' : ''} onClick={() => switchMode('signin')}>Sign in</button>
-            <button type="button" className={mode === 'signup' ? 'active' : ''} onClick={() => switchMode('signup')}>Create account</button>
-          </div>
+          {!login && <div className="lav-login-tabs" role="tablist" aria-label="Account access">
+            <button type="button" disabled={busy} className={mode === 'signin' ? 'active' : ''} onClick={() => switchMode('signin')}>Sign in</button>
+            <button type="button" disabled={busy} className={mode === 'signup' ? 'active' : ''} onClick={() => switchMode('signup')}>Create account</button>
+          </div>}
           <header>
             {mode !== 'signup' && <span className="lav-kicker">{mode === 'signin' ? 'Staff access' : 'Forgot password'}</span>}
-            <h2>{mode === 'signin' ? 'Sign in' : mode === 'signup' ? 'Create account' : 'Reset your password'}</h2>
+            <h2>{login ? 'Check your email' : mode === 'signin' ? 'Sign in' : mode === 'signup' ? 'Create account' : 'Reset your password'}</h2>
           </header>
 
           {error && <Notice tone="error">{error}</Notice>}
           {message && <Notice tone="success">{message}</Notice>}
+          {login && (loginExpired
+            ? <Notice tone="error">Your code expired. Go back and sign in again for a new code.</Notice>
+            : <p className="lav-login-note">We don’t recognize this browser. Enter the 6-digit code sent to <strong>{login.sentTo}</strong> by {PendingVerification.formatExpiry(login.expiresAt)}. Check your spam folder if it hasn’t arrived.</p>
+          )}
           {mode === 'signup' && (
             <p className="lav-login-note">An administrator will approve your role before you can sign in.</p>
           )}
@@ -424,7 +473,7 @@ export function LiveLoginView({ onAuthenticated, onBack, initialMode = 'signin' 
 
           {mode === 'signup' && (
             <label className="lav-field" htmlFor={emailId}>
-              <span>Email address <small>· codes to change or reset your password are sent here</small></span>
+              <span>Email address <small>· for sign-in and password codes</small></span>
               <input
                 id={emailId}
                 type="email"
@@ -440,7 +489,7 @@ export function LiveLoginView({ onAuthenticated, onBack, initialMode = 'signin' 
             </label>
           )}
 
-          {!choosingNewPassword && <label className="lav-field" htmlFor={usernameId}>
+          {!login && !choosingNewPassword && <label className="lav-field" htmlFor={usernameId}>
             <span>Username</span>
             <input
               id={usernameId}
@@ -458,12 +507,13 @@ export function LiveLoginView({ onAuthenticated, onBack, initialMode = 'signin' 
             />
           </label>}
 
-          {choosingNewPassword && (
+          {(choosingNewPassword || login) && (
             <label className="lav-field" htmlFor={codeId}>
               <span>Verification code</span>
               <input
                 id={codeId}
                 name="verification-code"
+                disabled={!!loginExpired}
                 value={code}
                 onChange={(event) => setCode(event.currentTarget.value.replace(/\D/g, ''))}
                 autoComplete="one-time-code"
@@ -478,7 +528,16 @@ export function LiveLoginView({ onAuthenticated, onBack, initialMode = 'signin' 
             </label>
           )}
 
-          {(mode !== 'reset' || choosingNewPassword) && <label className="lav-field" htmlFor={passwordId}>
+          {login && <label className="lav-remember-browser">
+            <input type="checkbox" checked={login.rememberBrowser} disabled={busy || !!loginExpired} onChange={event => {
+              const updated = { ...login, rememberBrowser: event.currentTarget.checked }
+              setLogin(updated)
+              PendingVerification.save(updated)
+            }} />
+            Remember this browser for 30 days
+          </label>}
+
+          {!login && (mode !== 'reset' || choosingNewPassword) && <label className="lav-field" htmlFor={passwordId}>
             <span>{mode === 'signup' ? 'Set password' : mode === 'reset' ? 'New password' : 'Password'}</span>
             <input
               id={passwordId}
@@ -510,15 +569,21 @@ export function LiveLoginView({ onAuthenticated, onBack, initialMode = 'signin' 
             </label>
           )}
 
-          <button className="lav-button primary wide" type="submit" disabled={busy}>
-            {busy
+          <button className="lav-button primary wide" type="submit" disabled={busy || !!loginExpired}>
+            {login ? (busy ? 'Please wait…' : 'Verify and sign in') : busy
               ? (mode === 'signin' ? 'Signing in…' : mode === 'signup' ? 'Sending request…' : choosingNewPassword ? 'Resetting…' : 'Sending code…')
               : (mode === 'signin' ? 'Sign in' : mode === 'signup' ? 'Create account' : choosingNewPassword ? 'Reset password' : 'Send code')}
           </button>
 
-          {mode === 'signin' && (
+          {login && <div className="lav-login-links">
+            {!loginExpired && <button type="button" disabled={busy || resendIn > 0} onClick={resendLoginCode}>
+              {resendIn > 0 ? `Resend in ${resendIn}s` : 'Resend code'}
+            </button>}
+            <button type="button" disabled={busy} onClick={() => switchMode('signin')}>Back to sign in</button>
+          </div>}
+          {mode === 'signin' && !login && (
             <div className="lav-login-links">
-              <button type="button" onClick={() => switchMode('reset')}>Forgot password?</button>
+              <button type="button" disabled={busy} onClick={() => switchMode('reset')}>Forgot password?</button>
             </div>
           )}
 
@@ -536,7 +601,8 @@ export function LiveLoginView({ onAuthenticated, onBack, initialMode = 'signin' 
             </div>
           )}
 
-          {mode === 'signin' && (
+          {login && <p className="lav-login-help">On a shared device, uncheck “Remember this browser”. If you can’t access this email, contact your Administrator.</p>}
+          {mode === 'signin' && !login && (
             <p className="lav-login-help">Cannot sign in? Ask the Administrator to confirm that your request is approved.</p>
           )}
         </form>

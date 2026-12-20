@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS "EmailVerificationCodes" (
     "FailedAttempts" integer NOT NULL DEFAULT 0,
     "ConsumedAt" timestamp with time zone,
     CONSTRAINT "PK_EmailVerificationCodes" PRIMARY KEY ("Id"),
-    CONSTRAINT "CK_EmailVerificationCodes_Purpose" CHECK ("Purpose" IN ('ChangePassword', 'VerifyEmail', 'ResetPassword')),
+    CONSTRAINT "CK_EmailVerificationCodes_Purpose" CHECK ("Purpose" IN ('ChangePassword', 'VerifyEmail', 'ResetPassword', 'Login')),
     CONSTRAINT "CK_EmailVerificationCodes_Email" CHECK ("Email" LIKE '_%@_%'),
     CONSTRAINT "CK_EmailVerificationCodes_Expiry" CHECK ("ExpiresAt" > "CreatedAt"),
     CONSTRAINT "CK_EmailVerificationCodes_FailedAttempts" CHECK ("FailedAttempts" >= 0),
