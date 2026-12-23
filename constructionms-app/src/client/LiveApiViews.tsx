@@ -1267,6 +1267,7 @@ function CreateRequisitionForm({ restock, projects, materials, openInitially = f
                 <option value="">
                   {hasMaterials ? 'Choose material' : 'No materials available'}
                 </option>
+                {restock && <option value={missingMaterialValue}>+ Add new material to catalogue</option>}
                 {materialGroups.map((group) => (
                   <optgroup label={group.category} key={group.category}>
                     {group.items.map((material) => (
@@ -1276,7 +1277,7 @@ function CreateRequisitionForm({ restock, projects, materials, openInitially = f
                     ))}
                   </optgroup>
                 ))}
-                <option value={missingMaterialValue}>{restock ? 'Material not listed? Add to catalogue' : 'Material not listed'}</option>
+                {!restock && <option value={missingMaterialValue}>Material not listed</option>}
               </select>
             </label>
             {materialNotListed ? (
@@ -1370,6 +1371,9 @@ function CreateRequisitionForm({ restock, projects, materials, openInitially = f
               />
             </label>
             </>}
+            {materialNotListed && restock && (
+              <p className="lav-field compact span-two">This material will be saved to the shared catalogue and selected for this request immediately.</p>
+            )}
             {!materialNotListed && <label className="lav-field compact span-two">
               <span>{restock ? 'Restock reason (optional)' : 'Work area or purpose (optional)'}</span>
               <input
