@@ -115,16 +115,28 @@ test('an Administrator works as the CEO and makes the CEO decisions under their 
     await sql`INSERT INTO "UserProjectAssignments" ("UserId", "ProjectId", "AssignedByUserId", "IsActive", "CreatedAt")
               VALUES (${person.id}, ${projectId}, NULL, TRUE, now())`
   }
-  const [material] = await sql<{ Id: number }[]>`
-    INSERT INTO "Materials" ("Name", "Category", "Unit", "StandardPrice", "ReorderLevel", "CreatedAt")
-    VALUES (${`Cement ${run}`}, 'Cement & binders', 'bags', 0, 0, now()) RETURNING "Id"`
+  // Contractors add missing products directly, but only for an assigned project.
+  const path = '/material-catalog-requests/for-requisition'
+  const product = { projectId, name: `Cement ${run}`, category: 'Cement & binders', unit: 'bags' }
+  assert.equal((await api(finance, 'POST', path, product)).status, 403)
+  assert.equal((await api(contractor, 'POST', path, { ...product, projectId: 1 })).status, 403)
+  const material = await api<{ id: number; requiresTechnicalAcceptance: boolean }>(contractor, 'POST', path, product)
+  assert.equal(material.status, 201, material.error)
+  assert.equal(material.data.requiresTechnicalAcceptance, true)
+  assert.equal((await api(contractor, 'POST', path, { ...product, unit: 'Bag' })).status, 409)
+  const pending = await sql`SELECT "Id" FROM "MaterialCatalogRequests" WHERE "ProjectId" = ${projectId}`
+  assert.equal(pending.length, 0)
+  const events = await sql`SELECT "ActorUserId" FROM "ControlEvents" WHERE "EventType" = 'MaterialAddedByContractor'
+    AND "ProjectId" = ${projectId} AND "EntityId" = ${material.data.id}`
+  assert.equal(events.length, 1)
+  assert.equal(Number(events[0]!.ActorUserId), contractor.id)
   const [supplier] = await sql<{ Id: number }[]>`
     INSERT INTO "Suppliers" ("Name", "IsBlacklisted", "CreatedAt") VALUES (${`Hardware ${run}`}, FALSE, now()) RETURNING "Id"`
   // A contractor can enter paperwork after the dates on it.
   const neededByDate = inDays(-3)
   const expectedDeliveryDate = inDays(-2)
   const request = await api<{ id: number; workflowRevision: number; neededByDate: string }>(contractor, 'POST', '/requisitions', {
-    projectId, materialId: Number(material!.Id), costCodeId: area.data.id, quantity: 40, quantityUnit: null,
+    projectId, materialId: material.data.id, costCodeId: area.data.id, quantity: 40, quantityUnit: null,
     neededByDate, purpose: 'Foundation', notes: null,
   })
   assert.equal(request.status, 201, `request: ${request.error}`)

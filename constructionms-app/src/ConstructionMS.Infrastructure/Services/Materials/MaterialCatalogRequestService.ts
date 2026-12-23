@@ -22,7 +22,7 @@ import { InputNormalizer } from '../../Common/InputNormalizer'
 import { IsolationLevel, type AppDbContext, type DbExecutor } from '../../Data/AppDbContext'
 import { materialCatalogRequests, materials, projects, userProjectAssignments, users } from '../../Data/schema'
 import { ControlEventWriter } from '../ControlEventWriter'
-import { alreadyInCatalogue, findEquivalentMaterialAsync } from './MaterialService'
+import { alreadyInCatalogue, findEquivalentMaterialAsync, findEquivalentMaterialIdAsync } from './MaterialService'
 
 type CatalogRequestRow = typeof materialCatalogRequests.$inferSelect
 
@@ -112,6 +112,64 @@ export class MaterialCatalogRequestService implements IMaterialCatalogRequestSer
     })
   }
 
+  private async requireActiveProject(tx: DbExecutor, projectId: number, userId: number) {
+    const [project] = await tx
+      .select({ status: projects.status })
+      .from(projects)
+      .where(eq(projects.id, projectId))
+      .limit(1)
+    if (!project) {
+      throw new ArgumentError('The selected project does not exist.', 'ProjectId')
+    }
+
+    if (project.status !== 'Active') {
+      throw new InvalidOperationError('The selected project is not active.')
+    }
+
+    const [assignment] = await tx
+      .select({ id: userProjectAssignments.id })
+      .from(userProjectAssignments)
+      .where(and(
+        eq(userProjectAssignments.userId, userId),
+        eq(userProjectAssignments.projectId, projectId),
+        eq(userProjectAssignments.isActive, true)))
+      .limit(1)
+    if (!assignment) {
+      throw new UnauthorizedAccessError('You are not assigned to the selected project.')
+    }
+  }
+
+  async addForRequisitionAsync(request: CreateMaterialCatalogRequestDto, actorUserId: number, actorRole: string) {
+    const actor = await this.requireRoleAsync(actorUserId, actorRole, [ContractorRole])
+    const projectId = InputNormalizer.positiveInt(request.projectId, 'ProjectId')
+    const name = InputNormalizer.requiredText(request.name, 'Name', 2, 150)
+    const category = InputNormalizer.optionalText(request.category, 'Category', 100)
+    const unit = InputNormalizer.requiredText(request.unit, 'Unit', 1, 30)
+
+    return this.db.transaction(async tx => {
+      await this.requireActiveProject(tx, projectId, actor.userId)
+      if (await findEquivalentMaterialIdAsync(tx, name, unit)) {
+        throw new InvalidOperationError('This material is already in the catalogue. Select it from the material list.')
+      }
+
+      const now = new Date()
+      const [material] = await tx.insert(materials).values({
+        name, category, unit, standardPrice: 0, reorderLevel: 0, requiresTechnicalAcceptance: true, createdAt: now,
+      }).returning()
+      await this.events.appendAsync({
+        chainKey: `material:${material!.id}`, requisitionId: null, projectId,
+        entityType: 'Material', entityId: material!.id, referenceNumber: `MAT-${material!.id}`,
+        eventType: 'MaterialAddedByContractor', actorUserId: actor.userId, actorRole: actor.effectiveRole,
+        details: { Name: name, Category: category, Unit: unit }, occurredAt: now,
+      }, tx)
+      return {
+        id: material!.id, name, category, unit, standardPrice: material!.standardPrice,
+        reorderLevel: material!.reorderLevel, requiresTechnicalAcceptance: material!.requiresTechnicalAcceptance,
+        createdAt: material!.createdAt,
+      }
+    }, { isolationLevel: IsolationLevel.Serializable })
+  }
+
   async submitAsync(
     request: CreateMaterialCatalogRequestDto,
     actorUserId: number,
@@ -126,30 +184,7 @@ export class MaterialCatalogRequestService implements IMaterialCatalogRequestSer
     const purpose = InputNormalizer.optionalText(request.purpose, 'Purpose', 500) ?? ''
 
     const id = await this.db.transaction(async (tx) => {
-      const [project] = await tx
-        .select({ status: projects.status })
-        .from(projects)
-        .where(eq(projects.id, projectId))
-        .limit(1)
-      if (!project) {
-        throw new ArgumentError('The selected project does not exist.', 'ProjectId')
-      }
-
-      if (project.status !== 'Active') {
-        throw new InvalidOperationError('The selected project is not active.')
-      }
-
-      const [assignment] = await tx
-        .select({ id: userProjectAssignments.id })
-        .from(userProjectAssignments)
-        .where(and(
-          eq(userProjectAssignments.userId, actor.userId),
-          eq(userProjectAssignments.projectId, projectId),
-          eq(userProjectAssignments.isActive, true)))
-        .limit(1)
-      if (!assignment) {
-        throw new UnauthorizedAccessError('You are not assigned to the selected project.')
-      }
+      await this.requireActiveProject(tx, projectId, actor.userId)
 
       // Already in the catalogue under another spelling: use that one, do not add it again.
       const existing = await findEquivalentMaterialAsync(tx, name, unit)

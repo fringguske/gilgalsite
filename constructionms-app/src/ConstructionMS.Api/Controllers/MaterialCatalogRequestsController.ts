@@ -19,6 +19,12 @@ export class MaterialCatalogRequestsControllerImpl extends ControllerBase {
     return this.ok(ApiResponse.ok(result))
   }
 
+  async addForRequisition(): Promise<ActionResult> {
+    const request = await this.fromBody(CreateMaterialCatalogRequestDto)
+    const result = await this.materialCatalogRequests.addForRequisitionAsync(request, this.currentUserId(), this.currentRole())
+    return this.statusCode(201, ApiResponse.ok(result))
+  }
+
   async submit(): Promise<ActionResult> {
     const request = await this.fromBody(CreateMaterialCatalogRequestDto)
     const result = await this.materialCatalogRequests.submitAsync(request, this.currentUserId(), this.currentRole())
@@ -39,6 +45,7 @@ export const MaterialCatalogRequestsController: ControllerMetadata<MaterialCatal
   roles: ['Contractor', 'Foreman', 'Finance Officer', 'Administrator', 'CEO', 'Auditor'],
   actions: [
     { method: 'GET', template: '', handler: c => c.getAll() },
+    { method: 'POST', template: 'for-requisition', roles: ['Contractor'], handler: c => c.addForRequisition() },
     { method: 'POST', template: '', roles: ['Contractor', 'Foreman'], handler: c => c.submit() },
     { method: 'POST', template: '{id:int}/decision', roles: ['Administrator'], handler: c => c.review() },
   ],

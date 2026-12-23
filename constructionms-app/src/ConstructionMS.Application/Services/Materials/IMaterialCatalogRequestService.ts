@@ -1,3 +1,4 @@
+import type { MaterialResponseDto } from '../../DTOs/Materials/MaterialResponseDto'
 import type { PaginatedResult } from '../../Common/PaginatedResult'
 import type {
   CreateMaterialCatalogRequestDto,
@@ -13,6 +14,12 @@ export interface IMaterialCatalogRequestService {
     actorUserId: number,
     actorRole: string,
   ): Promise<PaginatedResult<MaterialCatalogRequestResponseDto>>
+
+  addForRequisitionAsync(
+    request: CreateMaterialCatalogRequestDto,
+    actorUserId: number,
+    actorRole: string,
+  ): Promise<MaterialResponseDto>
 
   submitAsync(
     request: CreateMaterialCatalogRequestDto,

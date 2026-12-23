@@ -907,6 +907,7 @@ export function LiveRequisitionsView({ currentUser }: LiveRequisitionsViewProps)
               materials={materials}
               openInitially={searchParams.get('new') === '1'}
               onCreated={upsertRequisition}
+              onMaterialAdded={material => setMaterials(current => [...current, material])}
               onCatalogSubmitted={(request) => setCatalogRequests((current) => [request, ...current])}
             />
           )}
@@ -1025,6 +1026,7 @@ interface CreateRequisitionFormProps {
   materials: Material[]
   openInitially?: boolean
   onCreated: (requisition: Requisition) => void
+  onMaterialAdded: (material: Material) => void
   onCatalogSubmitted: (request: MaterialCatalogRequest) => void
 }
 
@@ -1048,7 +1050,7 @@ const commonMaterialUnits = [
   'units',
 ]
 
-function CreateRequisitionForm({ restock, projects, materials, openInitially = false, onCreated, onCatalogSubmitted }: CreateRequisitionFormProps) {
+function CreateRequisitionForm({ restock, projects, materials, openInitially = false, onCreated, onMaterialAdded, onCatalogSubmitted }: CreateRequisitionFormProps) {
   const [open, setOpen] = useState(openInitially)
   const [projectId, setProjectId] = useState('')
   const [materialId, setMaterialId] = useState('')
@@ -1121,13 +1123,21 @@ function CreateRequisitionForm({ restock, projects, materials, openInitially = f
         if (!proposedUnit) {
           throw new Error('Choose or enter the material unit.')
         }
-        const catalogRequest = await materialCatalogRequestsApi.submit({
+        const product = {
           projectId: Number(projectId),
           name: proposedMaterial.name.trim(),
           category: proposedMaterial.category.trim() || null,
           unit: proposedUnit,
-        })
-        onCatalogSubmitted(catalogRequest)
+        }
+        if (restock) {
+          const material = await materialCatalogRequestsApi.addForRequisition(product)
+          onMaterialAdded(material)
+          setMaterialId(String(material.id))
+          setProposedMaterial({ name: '', category: '', unit: '', customUnit: '' })
+          setMessage({ tone: 'success', text: `${material.name} added and selected. Complete the restock request below.` })
+          return
+        }
+        onCatalogSubmitted(await materialCatalogRequestsApi.submit(product))
         setMaterialId('')
         setCostCodeId('')
         setQuantity('')
@@ -1246,6 +1256,7 @@ function CreateRequisitionForm({ restock, projects, materials, openInitially = f
                 onChange={(event) => {
                   const nextMaterialId = event.currentTarget.value
                   setMaterialId(nextMaterialId)
+                  if (nextMaterialId === missingMaterialValue && restock) return
                   if (nextMaterialId === missingMaterialValue) setCostCodeId('')
                   setQuantity('')
                   setNeededByDate('')
@@ -1265,7 +1276,7 @@ function CreateRequisitionForm({ restock, projects, materials, openInitially = f
                     ))}
                   </optgroup>
                 ))}
-                <option value={missingMaterialValue}>Material not listed</option>
+                <option value={missingMaterialValue}>{restock ? 'Material not listed? Add to catalogue' : 'Material not listed'}</option>
               </select>
             </label>
             {materialNotListed ? (
@@ -1394,7 +1405,7 @@ function CreateRequisitionForm({ restock, projects, materials, openInitially = f
           {repeatShown.length === 0 && <div className="lav-form-actions">
             <span />
             <button className="lav-button primary" type="submit" disabled={busy}>
-              {busy ? 'Sending…' : materialNotListed ? 'Send for review' : 'Send request'}
+              {busy ? 'Sending…' : materialNotListed ? (restock ? 'Add to catalogue and continue' : 'Send for review') : 'Send request'}
             </button>
           </div>}
         </form>

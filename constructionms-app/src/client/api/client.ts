@@ -565,6 +565,9 @@ export const materialCatalogRequestsApi = {
       pageQuery(query),
     ),
 
+  addForRequisition: (payload: CreateMaterialCatalogRequest) =>
+    request<Material>('/material-catalog-requests/for-requisition', { method: 'POST', body: payload }),
+
   submit: (payload: CreateMaterialCatalogRequest, signal?: AbortSignal) =>
     request<MaterialCatalogRequest>('/material-catalog-requests', {
       method: 'POST',
