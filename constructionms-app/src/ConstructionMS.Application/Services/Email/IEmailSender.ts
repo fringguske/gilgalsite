@@ -1,3 +1,7 @@
+import { ServiceUnavailableError } from '../../Common/Exceptions'
+
+export class MailboxNotFoundError extends ServiceUnavailableError {}
+
 export interface EmailMessage {
   to: string
   subject: string

@@ -327,7 +327,8 @@ export function LiveLoginView({ onAuthenticated, onBack, initialMode = 'signin' 
 
   function showLoginCode(challenge: LoginChallenge) {
     const pending = {
-      flow: 'Login' as const, username: username.trim(), rememberBrowser: login?.rememberBrowser ?? true,
+      flow: 'Login' as const, username: username.trim(), administratorAssisted: challenge.administratorAssisted,
+      rememberBrowser: challenge.administratorAssisted ? false : login?.rememberBrowser ?? true,
       sentTo: challenge.sentTo, expiresAt: challenge.expiresAt, resendAvailableAt: challenge.resendAvailableAt,
     }
     setNow(Date.now())
@@ -342,8 +343,9 @@ export function LiveLoginView({ onAuthenticated, onBack, initialMode = 'signin' 
     setError(null)
     setMessage(null)
     try {
-      showLoginCode(await authApi.resendLoginCode())
-      setMessage('New code sent. Use the latest email.')
+      const challenge = await authApi.resendLoginCode()
+      showLoginCode(challenge)
+      setMessage(challenge.administratorAssisted ? 'New code sent to your administrator.' : 'New code sent. Use the latest email.')
     } catch (cause) {
       setError(errorMessage(cause))
     } finally {
@@ -452,13 +454,15 @@ export function LiveLoginView({ onAuthenticated, onBack, initialMode = 'signin' 
           </div>}
           <header>
             {mode !== 'signup' && <span className="lav-kicker">{mode === 'signin' ? 'Staff access' : 'Forgot password'}</span>}
-            <h2>{login ? 'Check your email' : mode === 'signin' ? 'Sign in' : mode === 'signup' ? 'Create account' : 'Reset your password'}</h2>
+            <h2>{login ? (login.administratorAssisted ? 'Contact your administrator' : 'Check your email') : mode === 'signin' ? 'Sign in' : mode === 'signup' ? 'Create account' : 'Reset your password'}</h2>
           </header>
 
           {error && <Notice tone="error">{error}</Notice>}
           {message && <Notice tone="success">{message}</Notice>}
           {login && (loginExpired
             ? <Notice tone="error">Your code expired. Go back and sign in again for a new code.</Notice>
+            : login.administratorAssisted
+            ? <p className="lav-login-note">We couldn’t deliver the code to your email. Contact your administrator to confirm your identity and get the 6-digit code. Enter it by {PendingVerification.formatExpiry(login.expiresAt)}.</p>
             : <p className="lav-login-note">We don’t recognize this browser. Enter the 6-digit code sent to <strong>{login.sentTo}</strong> by {PendingVerification.formatExpiry(login.expiresAt)}. Check your spam folder if it hasn’t arrived.</p>
           )}
           {mode === 'signup' && (
@@ -528,7 +532,7 @@ export function LiveLoginView({ onAuthenticated, onBack, initialMode = 'signin' 
             </label>
           )}
 
-          {login && <label className="lav-remember-browser">
+          {login && !login.administratorAssisted && <label className="lav-remember-browser">
             <input type="checkbox" checked={login.rememberBrowser} disabled={busy || !!loginExpired} onChange={event => {
               const updated = { ...login, rememberBrowser: event.currentTarget.checked }
               setLogin(updated)

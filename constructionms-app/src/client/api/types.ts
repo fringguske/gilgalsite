@@ -84,6 +84,7 @@ export interface LoginRequest {
 
 export interface LoginChallenge extends VerificationCodeSent {
   verificationRequired: true
+  administratorAssisted: boolean
 }
 
 export interface ChangePasswordRequest {

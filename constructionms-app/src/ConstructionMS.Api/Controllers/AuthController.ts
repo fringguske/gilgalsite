@@ -48,12 +48,13 @@ export class AuthControllerImpl extends ControllerBase {
   }
 
   private async sendLoginCode(user: CurrentUserDto, previousCodeId?: number): Promise<ActionResult> {
-    const { codeId, sent } = await this.httpContext.services.emailVerificationService.sendLoginCodeAsync(user, previousCodeId)
+    const { codeId, sent, administratorAssisted } = await this.httpContext.services.emailVerificationService.sendLoginCodeAsync(user, previousCodeId)
     await startLogin(this.httpContext, user, codeId, sent.expiresAt)
     return this.statusCode(202, ApiResponse.ok({
       verificationRequired: true,
       ...sent,
-      sentTo: sent.sentTo.replace(/^(.).*@/, '$1•••@'),
+      administratorAssisted,
+      sentTo: administratorAssisted ? 'your Administrator' : sent.sentTo.replace(/^(.).*@/, '$1•••@'),
     }))
   }
 
@@ -68,11 +69,11 @@ export class AuthControllerImpl extends ControllerBase {
     const pending = await pendingLogin(this.httpContext)
     if (!pending) return this.unauthorized(ApiResponse.fail('This sign-in has expired. Go back and sign in again.'))
     const { user, codeId } = pending
-    await this.httpContext.services.emailVerificationService.verifyLoginAsync(user, codeId, request.verificationCode)
-    user.emailVerified = true
+    const { administratorAssisted } = await this.httpContext.services.emailVerificationService.verifyLoginAsync(user, codeId, request.verificationCode)
+    if (!administratorAssisted) user.emailVerified = true
     await this.signInAsync(user)
     clearPendingLogin(this.httpContext)
-    if (request.rememberBrowser) await rememberBrowser(this.httpContext, user)
+    if (!administratorAssisted && request.rememberBrowser) await rememberBrowser(this.httpContext, user)
     return this.ok(ApiResponse.ok(toCurrentUserJson(user)))
   }
 

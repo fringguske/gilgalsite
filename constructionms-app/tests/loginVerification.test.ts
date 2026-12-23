@@ -8,7 +8,7 @@ import { isRemembered, rememberBrowser } from '../src/ConstructionMS.Api/Common/
 import { readSessionToken, sessionCookieName } from '../src/ConstructionMS.Api/Common/SessionCookie'
 import { handleRequest } from '../src/ConstructionMS.Api/Router'
 import type { CurrentUserDto } from '../src/ConstructionMS.Application/DTOs/Auth/CurrentUserDto'
-import type { EmailMessage } from '../src/ConstructionMS.Application/Services/Email/IEmailSender'
+import { MailboxNotFoundError, type EmailMessage } from '../src/ConstructionMS.Application/Services/Email/IEmailSender'
 import { closeAppDbContext, getAppDbContext } from '../src/ConstructionMS.Infrastructure/Data/AppDbContext'
 import { SmtpEmailSender } from '../src/ConstructionMS.Infrastructure/Services/Email/SmtpEmailSender'
 import { ServiceUnavailableError } from '../src/ConstructionMS.Application/Common/Exceptions'
@@ -166,4 +166,54 @@ test('expired codes and pending logins after a password change are rejected', { 
   const fresh = await api('login', { username, password })
   await getAppDbContext().execute(sql`UPDATE "Users" SET "CredentialVersion" = "CredentialVersion" + 1 WHERE "Id" = ${id}`)
   assert.equal((await verify(fresh.cookie(session + '.Login'), lastCode())).status, 401)
+})
+
+test('a missing mailbox routes only the login code to a verified administrator', { skip }, async t => {
+  const admin = await account()
+  const user = await account()
+  const previous = process.env.LOGIN_FALLBACK_ADMIN_EMAIL
+  process.env.LOGIN_FALLBACK_ADMIN_EMAIL = admin.email
+  t.after(() => {
+    if (previous === undefined) delete process.env.LOGIN_FALLBACK_ADMIN_EMAIL
+    else process.env.LOGIN_FALLBACK_ADMIN_EMAIL = previous
+  })
+  const attempts: string[] = []
+  t.mock.method(SmtpEmailSender.prototype, 'sendAsync', async (message: EmailMessage) => {
+    attempts.push(message.to)
+    if (message.to === user.email) throw new MailboxNotFoundError('Unknown mailbox')
+    inbox.push(message)
+  })
+  const login = () => api('login', { username: user.username, password })
+  assert.equal((await login()).status, 409)
+  assert.deepEqual(attempts, [user.email])
+  const db = getAppDbContext()
+  await db.execute(sql`UPDATE "Users" SET "EmailVerifiedAt" = now() WHERE "Id" = ${admin.id}`)
+  const challenge = await login()
+  assert.equal(challenge.status, 202)
+  assert.equal(challenge.data.administratorAssisted, true)
+  assert.equal(challenge.data.sentTo, 'your Administrator')
+  assert.deepEqual(attempts.slice(1), [user.email, admin.email])
+  assert.ok(inbox.at(-1)?.text.includes(user.username))
+  const pending = challenge.cookie(session + '.Login')
+  const code = lastCode()
+  const result = await verify(pending, code, true)
+  assert.equal(result.status, 200)
+  assert.equal(result.data.id, user.id)
+  assert.equal(result.data.emailVerified, false)
+  assert.equal(result.cookie(session + '.Browser.' + user.id), '')
+  assert.equal((await api('me', undefined, result.cookie(session))).data.emailVerified, false)
+  assert.equal((await verify(pending, code)).status, 403)
+
+  await allowResend(user.id)
+  await db.execute(sql`UPDATE "Users" SET "Email" = '' WHERE "Id" = ${user.id}`)
+  attempts.length = 0
+  const missing = await login()
+  assert.equal(missing.status, 202)
+  assert.deepEqual(attempts, [admin.email])
+  await allowResend(user.id)
+  const resend = await api('login/resend', undefined, missing.cookie(session + '.Login'))
+  assert.equal(resend.status, 202)
+  assert.deepEqual(attempts, [admin.email, admin.email])
+  await db.execute(sql`UPDATE "Users" SET "Email" = ${user.email} WHERE "Id" = ${user.id}`)
+  assert.equal((await verify(resend.cookie(session + '.Login'), lastCode())).status, 401)
 })

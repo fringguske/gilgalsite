@@ -1,13 +1,26 @@
 import { createHmac, randomInt, timingSafeEqual } from 'node:crypto'
-import { and, desc, eq, lt, ne } from 'drizzle-orm'
+import { and, desc, eq, isNotNull, lt, ne } from 'drizzle-orm'
 import { InvalidOperationError, UnauthorizedAccessError } from '@/ConstructionMS.Application/Common/Exceptions'
 import type { VerificationCodeSentDto } from '@/ConstructionMS.Application/DTOs/Auth/EmailVerificationDtos'
-import type { EmailMessage, IEmailSender } from '@/ConstructionMS.Application/Services/Email/IEmailSender'
+import { MailboxNotFoundError, type EmailMessage, type IEmailSender } from '@/ConstructionMS.Application/Services/Email/IEmailSender'
 import type { EmailVerificationPurpose } from '@/ConstructionMS.Domain/Entities/EmailVerificationCode'
 import type { CurrentUserDto } from '@/ConstructionMS.Application/DTOs/Auth/CurrentUserDto'
 import { SecurityAuditEventTypes, SecurityAuditSources } from '@/ConstructionMS.Domain/Entities/SecurityAuditEvent'
-import type { AppDbContext, AppDbTransaction } from '../../Data/AppDbContext'
-import { emailVerificationCodes, securityAuditEvents, users } from '../../Data/schema'
+import type { AppDbContext, AppDbTransaction, DbExecutor } from '../../Data/AppDbContext'
+import { emailVerificationCodes, roles, securityAuditEvents, users } from '../../Data/schema'
+
+const LoginAddress = /^[^\s<>,;@:"()\\]+@[^\s<>,;@:"()\\]+\.[^\s<>,;@:"()\\]+$/
+
+function administratorMessage(to: string, user: CurrentUserDto, code: string): EmailMessage {
+  const username = user.username.replace(/[^a-zA-Z0-9._-]/g, '?')
+  const notice = 'Confirm the person’s identity independently before helping them sign in. Ask them to correct their email address. If you cannot verify the request, ignore this email.'
+  return {
+    to,
+    subject: 'Administrator assistance requested for sign-in',
+    text: `Sign-in code for ${username} (account #${user.id}):\n\n${code}\n\nExpires in 10 minutes. ${notice}`,
+    html: `<p>Sign-in code for <strong>${username}</strong> (account #${user.id}):</p><h2>${code}</h2><p>Expires in 10 minutes. ${notice}</p>`,
+  }
+}
 
 const Minute = 60_000
 const CodeLifetimeMs = 10 * Minute
@@ -67,16 +80,30 @@ export class EmailVerificationService {
 
   async sendLoginCodeAsync(user: CurrentUserDto, previousCodeId?: number) {
     const email = user.email.trim().toLowerCase()
-    if (!/^[^\s<>,;@]+@[^\s<>,;@]+\.[^\s<>,;@]+$/.test(email)) {
+    return this.issueCodeAsync(user.id, 'Login', email, previousCodeId, user)
+  }
+
+  private async administratorEmail(user: CurrentUserDto, db: DbExecutor = this.db): Promise<string> {
+    const configured = process.env.LOGIN_FALLBACK_ADMIN_EMAIL?.trim().toLowerCase()
+    const candidates = await db.select({ email: users.normalizedEmail }).from(users)
+      .innerJoin(roles, eq(users.roleId, roles.id))
+      .where(and(
+        eq(roles.roleName, 'Administrator'), eq(users.isActive, true), isNotNull(users.emailVerifiedAt),
+        ne(users.id, user.id), ne(users.normalizedEmail, user.email.trim().toLowerCase()),
+        configured ? eq(users.normalizedEmail, configured) : undefined,
+      )).limit(2)
+    const address = candidates[0]?.email
+    if (candidates.length !== 1 || !address || !LoginAddress.test(address)) {
       throw new InvalidOperationError('Ask your Administrator to correct the email address on your account.')
     }
-    return this.issueCodeAsync(user.id, 'Login', email, previousCodeId)
+    return address
   }
 
   private async issueCodeAsync(
-    userId: number, purpose: EmailVerificationPurpose, email: string, previousCodeId?: number,
+    userId: number, purpose: EmailVerificationPurpose, email: string, previousCodeId?: number, login?: CurrentUserDto,
   ) {
     const emailSender = this.requireEmailSender()
+    let recipient = login && !LoginAddress.test(email) ? await this.administratorEmail(login) : email
     const code = randomInt(0, 1_000_000).toString().padStart(6, '0')
     const now = new Date()
 
@@ -122,8 +149,8 @@ export class EmailVerificationService {
         .values({
           userId,
           purpose,
-          email,
-          codeHash: hashCode(userId, purpose, email, code),
+          email: recipient,
+          codeHash: hashCode(userId, purpose, recipient, code),
           createdAt: now,
           expiresAt: new Date(now.getTime() + CodeLifetimeMs),
         })
@@ -132,7 +159,20 @@ export class EmailVerificationService {
     })
 
     try {
-      await emailSender.sendAsync({ to: email, ...composeEmail(purpose, code) })
+      if (recipient === email) {
+        try {
+          await emailSender.sendAsync({ to: email, ...composeEmail(purpose, code) })
+        } catch (error) {
+          if (!login || !(error instanceof MailboxNotFoundError)) throw error
+          recipient = await this.administratorEmail(login)
+          await this.db.update(emailVerificationCodes)
+            .set({ email: recipient, codeHash: hashCode(userId, purpose, recipient, code) })
+            .where(eq(emailVerificationCodes.id, codeId))
+        }
+      }
+      if (login && recipient !== email) {
+        await emailSender.sendAsync(administratorMessage(recipient, login, code))
+      }
     } catch (error) {
       // A code that never arrived must not count against the person's limits.
       await this.db.delete(emailVerificationCodes).where(eq(emailVerificationCodes.id, codeId))
@@ -141,8 +181,9 @@ export class EmailVerificationService {
 
     return {
       codeId,
+      administratorAssisted: recipient !== email,
       sent: {
-        sentTo: email,
+        sentTo: recipient,
         expiresAt: new Date(now.getTime() + CodeLifetimeMs),
         resendAvailableAt: new Date(now.getTime() + ResendIntervalMs),
       },
@@ -157,8 +198,9 @@ export class EmailVerificationService {
     return this.consumeAsync(userId, purpose, code)
   }
 
-  async verifyLoginAsync(user: CurrentUserDto, codeId: number, code: string): Promise<void> {
-    await this.consumeAsync(user.id, 'Login', code, { user, codeId })
+  async verifyLoginAsync(user: CurrentUserDto, codeId: number, code: string) {
+    const recipient = await this.consumeAsync(user.id, 'Login', code, { user, codeId })
+    return { administratorAssisted: recipient !== user.email.trim().toLowerCase() }
   }
 
   private async consumeAsync(
@@ -176,7 +218,7 @@ export class EmailVerificationService {
         if (!active) return { failure: RestartLogin }
       }
       const latest = await latestCode(tx, userId, purpose)
-      if (login && (latest?.id !== login.codeId || latest.email !== login.user.email.trim().toLowerCase())) {
+      if (login && latest?.id !== login.codeId) {
         return { failure: RestartLogin }
       }
       if (!latest || latest.consumedAt !== null) {
@@ -187,6 +229,12 @@ export class EmailVerificationService {
       }
       if (latest.failedAttempts >= MaxFailedAttempts) {
         return { failure: TooManyAttempts }
+      }
+
+      // The pending cookie binds the original address. Recheck the administrator before granting access.
+      const assisted = login && latest.email !== login.user.email.trim().toLowerCase()
+      if (assisted && latest.email !== await this.administratorEmail(login.user, tx)) {
+        return { failure: RestartLogin }
       }
 
       if (!hashesMatch(latest.codeHash, hashCode(userId, purpose, latest.email, code))) {
@@ -202,7 +250,7 @@ export class EmailVerificationService {
         .update(emailVerificationCodes)
         .set({ consumedAt: now })
         .where(eq(emailVerificationCodes.id, latest.id))
-      if (login && !login.user.emailVerified) {
+      if (login && !assisted && !login.user.emailVerified) {
         await tx.update(users).set({ emailVerifiedAt: now }).where(eq(users.id, userId))
         await tx.insert(securityAuditEvents).values({
           eventType: SecurityAuditEventTypes.EmailVerified,

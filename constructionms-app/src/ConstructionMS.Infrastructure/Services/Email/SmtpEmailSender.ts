@@ -2,7 +2,7 @@ import nodemailer, { type Transporter } from 'nodemailer'
 import { ServiceUnavailableError } from '@/ConstructionMS.Application/Common/Exceptions'
 import type { ILogger } from '@/ConstructionMS.Application/Common/Logger'
 import type { EmailVerificationOptions } from '@/ConstructionMS.Application/Configuration/EmailVerificationOptions'
-import type { EmailMessage, IEmailSender } from '@/ConstructionMS.Application/Services/Email/IEmailSender'
+import { MailboxNotFoundError, type EmailMessage, type IEmailSender } from '@/ConstructionMS.Application/Services/Email/IEmailSender'
 
 const TimeoutMs = 10_000
 const DeliveryFailedMessage = 'The email could not be sent right now. Try again in a few minutes.'
@@ -41,7 +41,7 @@ export class SmtpEmailSender implements IEmailSender {
       })
     } catch (error) {
       // Only the server's answer is logged (wrong password, blocked account, ...), never the email, which holds the code.
-      const failure = error as { code?: unknown; responseCode?: unknown; response?: unknown; message?: unknown }
+      const failure = error as { command?: unknown; code?: unknown; responseCode?: unknown; response?: unknown; message?: unknown }
       const reason = typeof failure.response === 'string' ? failure.response
         : typeof failure.message === 'string' ? failure.message : ''
       this.logger.error('The SMTP server did not accept the email ({Code}).', {
@@ -49,6 +49,12 @@ export class SmtpEmailSender implements IEmailSender {
         ResponseCode: typeof failure.responseCode === 'number' ? failure.responseCode : null,
         Reason: reason.slice(0, 300),
       })
+      // A bare 550 can also mean a policy refusal. Require a permanent address failure.
+      if (failure.command === 'RCPT TO' && typeof failure.responseCode === 'number'
+        && failure.responseCode >= 500 && failure.responseCode < 600
+        && /^(?:5\d\d[ -])?5\.1\.[123]\b|\b(?:user unknown|unknown user|no such (?:user|mailbox)|(?:user|recipient|mailbox|address) (?:not found|does not exist))\b/i.test(reason)) {
+        throw new MailboxNotFoundError(DeliveryFailedMessage)
+      }
       throw new ServiceUnavailableError(DeliveryFailedMessage)
     }
   }
