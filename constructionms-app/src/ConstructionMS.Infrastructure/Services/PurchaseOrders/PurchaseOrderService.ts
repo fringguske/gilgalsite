@@ -151,7 +151,7 @@ export class PurchaseOrderService implements IPurchaseOrderService {
       this.db, this.actorRoleResolver, actorUserId, actorRole, PurchaseWorkflowAuthorization.FinanceOfficer)
     InputNormalizer.positiveInt(dto.requisitionId, 'RequisitionId')
     InputNormalizer.positiveInt(dto.supplierQuoteId, 'SupplierQuoteId')
-    const deliveryDate = requireCurrentOrFutureDate(dto.expectedDeliveryDate)
+    const deliveryDate = requireDeliveryDate(dto.expectedDeliveryDate)
 
     const [quote] = await this.db
       .select({
@@ -249,7 +249,7 @@ export class PurchaseOrderService implements IPurchaseOrderService {
     InputNormalizer.positiveInt(dto.requisitionId, 'RequisitionId')
     InputNormalizer.positiveInt(dto.supplierId, 'SupplierId')
     const unitPrice = InputNormalizer.positive(dto.unitPrice, 'UnitPrice', 18, 2)
-    const deliveryDate = requireCurrentOrFutureDate(dto.expectedDeliveryDate)
+    const deliveryDate = requireDeliveryDate(dto.expectedDeliveryDate)
     const supplierReference = InputNormalizer.optionalText(dto.supplierReference, 'SupplierReference', 100)
     const notes = InputNormalizer.optionalText(dto.notes, 'Notes', 1_000)
 
@@ -577,7 +577,7 @@ export class PurchaseOrderService implements IPurchaseOrderService {
       throw new InvalidOperationError('The source round must be open before correction.')
     }
 
-    const deliveryDate = requireCurrentOrFutureDate(dto.expectedDeliveryDate)
+    const deliveryDate = requireDeliveryDate(dto.expectedDeliveryDate)
     const reason = requireReason(dto.reason)
     const newLocation = InputNormalizer.optionalText(dto.deliveryLocation, 'DeliveryLocation', 300)
       ?? order.projectLocation
@@ -1057,13 +1057,9 @@ function ensureSupplierCanProceed(order: WorkflowOrder, allowExpiredQuote = fals
   }
 }
 
-function requireCurrentOrFutureDate(value: string | null): string {
-  if (value === null) {
+function requireDeliveryDate(value: string | null): string {
+  if (value === null || value === '0001-01-01') {
     throw new ArgumentError('An expected delivery date is required.', 'value')
-  }
-
-  if (value < utcToday()) {
-    throw new ArgumentError('The expected delivery date cannot be in the past.', 'value')
   }
 
   return value

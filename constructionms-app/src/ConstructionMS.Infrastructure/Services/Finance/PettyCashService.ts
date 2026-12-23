@@ -107,7 +107,7 @@ export class PettyCashService implements IPettyCashService {
         `Petty cash is limited to KES ${formatNumber(PettyCashService.RequestLimit, 0)}; use procurement for larger spending.`)
     }
     const purpose = InputNormalizer.requiredText(request.purpose, 'Purpose', 3, 500)
-    if (request.neededByDate < utcToday()) throw new ArgumentError('Needed-by date cannot be in the past.')
+    if (request.neededByDate === '0001-01-01') throw new ArgumentError('A needed-by date is required.')
     await this.requireProjectAccessAsync(this.db, actorUserId, request.projectId)
     if (await this.hasUnreconciledRequestAsync(actorUserId)) {
       throw new InvalidOperationError('Reconcile or close your existing petty-cash request before requesting another float.')
@@ -811,10 +811,6 @@ async function loadRequestsAsync(
           },
     }
   })
-}
-
-function utcToday(): string {
-  return new Date().toISOString().slice(0, 10)
 }
 
 /** `$"{prefix}-{now:yyMMdd}-{Guid.NewGuid():N}"[..30]` */

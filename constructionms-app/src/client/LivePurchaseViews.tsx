@@ -532,7 +532,7 @@ function PlaceOrderForm({
             </label>}
             <label className="lav-field compact">
               <span>Expected delivery</span>
-              <input type="date" min={localDate()} required value={expectedDeliveryDate} onChange={(event) => setExpectedDeliveryDate(event.currentTarget.value)} />
+              <input type="date" required value={expectedDeliveryDate} onChange={(event) => setExpectedDeliveryDate(event.currentTarget.value)} />
             </label>
             <label className="lav-field compact span-two">
               <span>Deliver to <small>Defaults to the project location</small></span>
@@ -1263,7 +1263,7 @@ function OrderActionForm({
         <div className="lav-form-grid lav-purchase-form-grid">
           <label className="lav-field compact">
             <span>Expected delivery</span>
-            <input type="date" min={localDate()} value={deliveryDate} onChange={(event) => setDeliveryDate(event.currentTarget.value)} required />
+            <input type="date" value={deliveryDate} onChange={(event) => setDeliveryDate(event.currentTarget.value)} required />
           </label>
           <label className="lav-field compact span-two">
             <span>Delivery location</span>

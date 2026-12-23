@@ -1165,10 +1165,6 @@ function validateRequestFields(
     return failure(OperationErrorKind.Validation, 'A needed-by date is required.')
   }
 
-  if (neededByDate < new Date().toISOString().slice(0, 10)) {
-    return failure(OperationErrorKind.Validation, 'The needed-by date cannot be in the past.')
-  }
-
   return OperationResult.success(true)
 }
 

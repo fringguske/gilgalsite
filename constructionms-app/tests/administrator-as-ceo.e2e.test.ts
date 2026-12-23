@@ -120,19 +120,24 @@ test('an Administrator works as the CEO and makes the CEO decisions under their 
     VALUES (${`Cement ${run}`}, 'Cement & binders', 'bags', 0, 0, now()) RETURNING "Id"`
   const [supplier] = await sql<{ Id: number }[]>`
     INSERT INTO "Suppliers" ("Name", "IsBlacklisted", "CreatedAt") VALUES (${`Hardware ${run}`}, FALSE, now()) RETURNING "Id"`
-  const request = await api<{ id: number; workflowRevision: number }>(contractor, 'POST', '/requisitions', {
+  // A contractor can enter paperwork after the dates on it.
+  const neededByDate = inDays(-3)
+  const expectedDeliveryDate = inDays(-2)
+  const request = await api<{ id: number; workflowRevision: number; neededByDate: string }>(contractor, 'POST', '/requisitions', {
     projectId, materialId: Number(material!.Id), costCodeId: area.data.id, quantity: 40, quantityUnit: null,
-    neededByDate: inDays(5), purpose: 'Foundation', notes: null,
+    neededByDate, purpose: 'Foundation', notes: null,
   })
   assert.equal(request.status, 201, `request: ${request.error}`)
+  assert.equal(request.data.neededByDate, neededByDate)
   const decided = await api(admin, 'POST', `/requisitions/${request.data.id}/decision`,
     { decision: 'Approve', comments: null, expectedRevision: request.data.workflowRevision })
   assert.equal(decided.status, 200, `request decision: ${decided.error}`)
-  const order = await api<{ id: number }>(finance, 'POST', '/purchase-orders/place', {
-    requisitionId: request.data.id, supplierId: Number(supplier!.Id), unitPrice: 850, expectedDeliveryDate: inDays(5),
+  const order = await api<{ id: number; expectedDeliveryDate: string }>(finance, 'POST', '/purchase-orders/place', {
+    requisitionId: request.data.id, supplierId: Number(supplier!.Id), unitPrice: 850, expectedDeliveryDate,
     deliveryLocation: null, supplierReference: null, notes: null,
   })
   assert.equal(order.status, 201, `order: ${order.error}`)
+  assert.equal(order.data.expectedDeliveryDate, expectedDeliveryDate)
   const approved = await api<{ status: string }>(admin, 'POST', `/purchase-orders/${order.data.id}/approve`, {})
   assert.equal(approved.status, 200, `approval: ${approved.error}`)
   assert.equal(approved.data.status, 'Issued')
